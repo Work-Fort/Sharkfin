@@ -373,6 +373,14 @@ const (
 	SettingWakeProofKey       = WakeProofKeySettingPrefix
 )
 
+// SettingReferenceCursorKey is the key that authenticates the cursors of the
+// references of a message. Like the media signing keys, only the daemon reads and
+// writes it.
+const (
+	ReferenceCursorKeySettingPrefix = "reference_cursor_key"
+	SettingReferenceCursorKey       = ReferenceCursorKeySettingPrefix
+)
+
 // SettingSearchCursorKey is the key that authenticates the cursors of message
 // search. Like the media signing keys, only the daemon reads and writes it.
 const (
@@ -383,6 +391,7 @@ const (
 // IsSecretSetting reports whether a setting must never leave the server.
 func IsSecretSetting(key string) bool {
 	return strings.HasPrefix(key, MediaSigningKeySettingPrefix) || strings.HasPrefix(key, WakeProofKeySettingPrefix) ||
+		strings.HasPrefix(key, ReferenceCursorKeySettingPrefix) ||
 		strings.HasPrefix(key, SearchCursorKeySettingPrefix)
 }
 
@@ -769,6 +778,7 @@ type DMInfo struct {
 
 type AllDMInfo struct {
 	ChannelID     int64
+	ChannelUUID   string
 	ChannelName   string
 	User1Username string // removed User1ID, User2ID — not needed
 	User2Username string

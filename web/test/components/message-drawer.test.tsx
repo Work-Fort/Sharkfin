@@ -64,6 +64,21 @@ describe('MessageDrawer', () => {
     expect(onInsertReference).toHaveBeenCalledExactlyOnceWith('@alice #ops#3');
   });
 
+  it('lists the references once it has closed, for a message that has a number', () => {
+    vi.useFakeTimers();
+    const onShowReferences = vi.fn();
+    const { onClose, press } = show({ onShowReferences });
+    press('References');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onShowReferences).not.toHaveBeenCalled();
+    vi.runAllTimers();
+    expect(onShowReferences).toHaveBeenCalledExactlyOnceWith(7);
+    dispose!();
+    expect(show({ onShowReferences, message: { ...MESSAGE, seq: undefined } }).labels('.sf-msg-drawer__actions void-button')).toEqual([
+      'Copy text', 'Copy link',
+    ]);
+  });
+
   it('opens a feed message in its channel', () => {
     vi.useFakeTimers();
     const onViewInChannel = vi.fn();

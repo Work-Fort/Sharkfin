@@ -682,6 +682,16 @@ The web app tells the server when a card as the agent sent it fails to draw (RES
 
 `sharkfin decisions` prints the cards for you, `--untargeted` those that name nobody, `--all` both, and `--sent` those you sent. `--limit` is the most cards to print of each kind, and `--json` prints the response.
 
+## Message References (`sharkfin references`)
+
+`GET /api/v1/channels/{channel}/messages/{seq}/references` lists the later messages that link to `#channel#seq`, from every channel and direct message the caller can read (`ListMessageReferencesResponse` of `workfort/sharkfin/v1/message_references_api.proto`). It needs the `history` permission and marks nothing as read. The web app has it as **References** in a message's menu, the CLI as `sharkfin references <channel#N>`, MCP as `list_message_references`, and the Go and TypeScript clients as `ListMessageReferences` and `listMessageReferences`.
+
+- **Query:** `limit` (default 50, at most 200), `order` (`asc`, the default: oldest first; or `desc`), and `cursor` (`next_cursor` of the page before, for the same caller, message and order; the limit may change). A changed cursor is refused (`400`).
+- **`404`** is the answer for a message that doesn't exist and for one that the caller can't read, on every page.
+- **What counts:** `#channel#N` and `#channel/N` outside inline code and fenced code blocks, with a channel's name, alias or UUID. Each message is listed once.
+- **When it is resolved:** when the message is stored, to a message that exists then. Renaming the channel changes nothing, and a channel that takes the old name later doesn't get the old links. Backups keep the resolved links.
+- **Older messages:** the upgrade resolves their links only where the name can't have led to another channel at the time. In a channel that was renamed, links by a name from before it is known to have had it are left out. So are links in messages from before messages had numbers, unless `sharkfin admin rewrite-refs` was run.
+
 ## Message Search (`GET /api/v1/messages/search`, `sharkfin search`)
 
 Finds messages by their words in every channel and direct message the caller can read, joined or not, archived or not, newest first (`SearchMessagesResponse` of `workfort/sharkfin/v1/message_search_api.proto`, which has the full rules). The web app opens it from **Search messages** in the sidebar; the MCP tool is `search_messages`, and the clients have `searchMessages` (TypeScript) and `SearchMessages` (Go). It needs the `history` permission and marks nothing as read.

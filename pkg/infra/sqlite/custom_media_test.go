@@ -35,7 +35,7 @@ func TestMigration056(t *testing.T) {
 
 	files, err := fs.Sub(embedMigrations, "migrations")
 	require.NoError(t, err)
-	provider, err := goose.NewProvider(goose.DialectSQLite3, s.db, files)
+	provider, err := goose.NewProvider(goose.DialectSQLite3, s.db, files, goose.WithGoMigrations(backfillReferences))
 	require.NoError(t, err)
 	for range 2 {
 		_, err = provider.DownTo(t.Context(), 55)

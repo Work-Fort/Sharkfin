@@ -1207,6 +1207,38 @@ export interface DecisionsPage {
   nextCursor?: string;
 }
 
+/** The order of listMessageReferences by the time a message was sent: "asc" is oldest first, "desc" newest first. */
+export type MessageReferencesOrder = "asc" | "desc";
+
+export interface ListMessageReferencesOptions {
+  /** Page size (server default 50, at most 200). May differ between pages. */
+  limit?: number;
+  /** Default "asc". */
+  order?: MessageReferencesOrder;
+  /** nextCursor of the page before, for the same message and order. */
+  cursor?: string;
+}
+
+/** One later message that links to the target. */
+export interface MessageReference {
+  message: FeedMessage;
+  /** Channel of the message, not of the target. Stays the same when the channel is renamed. */
+  channelUuid: string;
+  /** Absent: show message.channel. */
+  channelDisplayName?: string;
+}
+
+/** One page of references, in the order asked for. */
+export interface MessageReferencesPage {
+  targetChannelUuid: string;
+  /** The channel's name now. */
+  targetChannel: string;
+  targetSeq: number;
+  references: MessageReference[];
+  /** Absent on the last page. */
+  nextCursor?: string;
+}
+
 export interface SearchMessagesOptions {
   /** Current name or UUID of the only channel or DM to search. */
   channel?: string;

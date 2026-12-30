@@ -20,6 +20,8 @@ interface MessageDrawerProps {
   /** The custom emojis to react with. */
   customMedia?: CustomMediaStore;
   onInsertReference?: (ref: string) => void;
+  /** Lists the later messages that link to this one. */
+  onShowReferences?: (messageId: number) => void;
   /** Latest feed: offers to open the message in its channel. */
   onViewInChannel?: (target: DeepLinkTarget) => void;
   onClose: () => void;
@@ -148,6 +150,15 @@ export function MessageDrawer(props: MessageDrawerProps) {
                     {action(
                       () => (copied() === 'link' ? 'Copied' : 'Copy link'),
                       () => copy('link', buildMessagePermalink(props.channel!, messageRef())),
+                    )}
+                  </Show>
+                  <Show when={props.onShowReferences && msg().seq && msg().id != null}>
+                    {action(
+                      () => 'References',
+                      () => {
+                        const id = msg().id!;
+                        closeThen(() => props.onShowReferences?.(id));
+                      },
                     )}
                   </Show>
                   <Show when={props.onViewInChannel && props.channel}>

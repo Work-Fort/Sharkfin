@@ -51,6 +51,8 @@ interface MessageAreaProps {
   onInsertReference?: (ref: string) => void;
   onShowInfo?: (messageId: number) => void;
   infoMessageId?: number | null;
+  /** Lists the later messages that link to a message. */
+  onShowReferences?: (messageId: number) => void;
   canReact?: boolean;
   onToggleReaction?: (messageId: number, emoji: ReactionSelector) => void;
   /** The custom emojis to react with. */
@@ -1049,6 +1051,7 @@ export function MessageArea(props: MessageAreaProps) {
                     onNavigateDeepLink={props.onNavigateDeepLink}
                     onInsertReference={props.onInsertReference}
                     onShowInfo={props.onShowInfo}
+                    onShowReferences={props.onShowReferences}
                     onOverlayOpenChange={onOverlayOpenChange}
                     infoActive={props.infoMessageId != null && row().id === props.infoMessageId}
                   />
@@ -1128,6 +1131,7 @@ export function MessageArea(props: MessageAreaProps) {
         onToggleReaction={props.onToggleReaction}
         customMedia={props.customMedia}
         onInsertReference={props.onInsertReference}
+        onShowReferences={props.onShowReferences}
         onViewInChannel={props.feedMode ? props.onNavigateDeepLink : undefined}
         onClose={closeDrawer}
       />

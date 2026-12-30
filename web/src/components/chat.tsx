@@ -21,6 +21,7 @@ import { getClient } from '../client';
 import { ChannelHeader } from './channel-header';
 import { MessageArea } from './message-area';
 import { MessageInfoPanel } from './message-info-panel';
+import { ReferencesDialog, type ReferencesTarget } from './references-dialog';
 import { TypingIndicator } from './typing-indicator';
 import { InputBar } from './input-bar';
 import { CommandCardRow } from './command-card';
@@ -231,6 +232,14 @@ function ChatContent(props: { route?: string; username?: string }) {
     const list = feedActive() ? feed!.messages() : messages.messages();
     return list.find((m) => m.id === id);
   };
+  // Whose references are listed (the References dialog), or null when closed.
+  const [referencesTarget, setReferencesTarget] = createSignal<ReferencesTarget | null>(null);
+  function showReferences(messageId: number) {
+    const message = (feedActive() ? feed!.messages() : messages.messages()).find((m) => m.id === messageId);
+    if (!message?.seq) return;
+    const channel = feedActive() ? message.channel : channels.activeChannel();
+    if (channel) setReferencesTarget({ channel, seq: message.seq });
+  }
   let stopHighlightCountdown = () => {};
   // The highlight the running countdown will clear.
   let timedHighlight: Highlight | undefined;
@@ -1238,6 +1247,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                 onNavigateDeepLink={navigateToDeepLink}
                 onShowInfo={(id) => setInfoMessageId((cur) => (cur === id ? null : id))}
                 infoMessageId={infoMessageId()}
+                onShowReferences={showReferences}
                 onInsertReference={
                   !isArchivedChannel() && canSend() && (isActiveDM() || activeChannelObj()?.member)
                     ? handleInsertReference
@@ -1508,6 +1518,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                   onNavigateDeepLink={navigateToDeepLink}
                   onShowInfo={(id) => setInfoMessageId((cur) => (cur === id ? null : id))}
                   infoMessageId={infoMessageId()}
+                  onShowReferences={showReferences}
                   canReact={canSend()}
                   customMedia={stores.customMedia}
                   onToggleReaction={(messageId, emoji) => void feed!.toggleReaction(messageId, emoji)}
@@ -1535,6 +1546,21 @@ function ChatContent(props: { route?: string; username?: string }) {
         </div>
       </Show>
         <Show when={stores.attachmentShares}>{(shares) => <ShareLinkDialog shares={shares()} />}</Show>
+        <ReferencesDialog
+          target={referencesTarget()}
+          channels={channels.channels()}
+          dms={channels.dms()}
+          knownUsers={knownUsers()}
+          usersByName={usersByName()}
+          handlesBySlug={handlesBySlug()}
+          knownChannels={knownChannels()}
+          channelAliases={channelAliases()}
+          currentUsername={activeUsername()}
+          currentUserType={usersByName().get(activeUsername())?.type}
+          refreshLink={stores.attachmentLinks?.refresh}
+          onNavigateDeepLink={navigateToDeepLink}
+          onClose={() => setReferencesTarget(null)}
+        />
         <QuickSwitcher
           open={switcherOpen()}
           channels={channels.channels()}

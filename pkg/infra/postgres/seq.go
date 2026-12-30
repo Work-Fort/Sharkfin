@@ -94,8 +94,19 @@ func (s *Store) UpdateMessageBodies(bodies map[int64]string) error {
 	}
 	defer tx.Rollback()
 	for id, body := range bodies {
+		var before string
+		err := tx.QueryRow("SELECT body FROM messages WHERE id = $1 FOR UPDATE", id).Scan(&before)
+		if err == sql.ErrNoRows {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read message %d body: %w", id, err)
+		}
 		if _, err := tx.Exec("UPDATE messages SET body = $1 WHERE id = $2", body, id); err != nil {
 			return fmt.Errorf("update message %d body: %w", id, err)
+		}
+		if err := editReferencesTx(tx, id, before, body); err != nil {
+			return err
 		}
 	}
 	if err := tx.Commit(); err != nil {

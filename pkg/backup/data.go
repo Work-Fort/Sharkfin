@@ -31,6 +31,9 @@ type Backup struct {
 	// MediaShareLinks are the public links to attachments, active or not.
 	// Older backups lack them, and restore none.
 	MediaShareLinks []BackupMediaShareLink `json:"media_share_links,omitempty"`
+	// MessageReferences are the links to other messages, as they were resolved.
+	// Older backups lack it (nil): then only links beyond doubt are resolved.
+	MessageReferences []BackupMessageReference `json:"message_references"`
 	// SidebarOrders are the users' orders of sub-channels. Older backups lack
 	// them, and restore every sub-channel in alphabetical order.
 	SidebarOrders []BackupSidebarOrder `json:"sidebar_orders,omitempty"`
@@ -73,6 +76,15 @@ type BackupSetupGrant struct {
 	RevokedAt        *time.Time `json:"revoked_at,omitempty"`
 	RevokedBy        string     `json:"revoked_by,omitempty"`
 	RevokedByKind    string     `json:"revoked_by_kind,omitempty"`
+}
+
+// BackupMessageReference is a domain.StoredReference.
+type BackupMessageReference struct {
+	// MessageID is the ID of the message with the link in this backup.
+	MessageID int `json:"message_id"`
+	// ChannelUUID and Seq are those of the message it leads to.
+	ChannelUUID string `json:"channel_uuid"`
+	Seq         int64  `json:"seq"`
 }
 
 // BackupSidebarOrder is how a user has sorted the sub-channels of a channel. It
@@ -204,6 +216,8 @@ type BackupRole struct {
 
 // BackupDM represents a direct message channel in the backup.
 type BackupDM struct {
+	// UUID is missing in older backups; then the restored DM gets a new one.
+	UUID        string `json:"uuid,omitempty"`
 	User1       string `json:"user1"`
 	User2       string `json:"user2"`
 	ChannelName string `json:"channel_name"`

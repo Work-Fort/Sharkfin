@@ -779,7 +779,7 @@ func (s *Store) ListDMsForUser(identityID string) ([]domain.DMInfo, error) {
 // ListAllDMs returns all DM channels with both participants (admin view).
 func (s *Store) ListAllDMs() ([]domain.AllDMInfo, error) {
 	rows, err := s.db.Query(`
-		SELECT c.id, c.name, i.username
+		SELECT c.id, c.uuid, c.name, i.username
 		FROM channels c
 		JOIN channel_members cm ON c.id = cm.channel_id
 		JOIN identities i ON cm.identity_id = i.id
@@ -800,9 +800,9 @@ func (s *Store) ListAllDMs() ([]domain.AllDMInfo, error) {
 	var order []string
 	for rows.Next() {
 		var chID int64
-		var chName string
+		var chUUID, chName string
 		var username string
-		if err := rows.Scan(&chID, &chName, &username); err != nil {
+		if err := rows.Scan(&chID, &chUUID, &chName, &username); err != nil {
 			return nil, fmt.Errorf("scan dm: %w", err)
 		}
 		e, ok := dmMap[chName]
@@ -810,6 +810,7 @@ func (s *Store) ListAllDMs() ([]domain.AllDMInfo, error) {
 			e = &entry{
 				info: domain.AllDMInfo{
 					ChannelID:   chID,
+					ChannelUUID: chUUID,
 					ChannelName: chName,
 				},
 				index: len(order),

@@ -218,6 +218,9 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 		if err != nil {
 			return fmt.Errorf("get dm channel %q: %w", chName, err)
 		}
+		if err := s.SetChannelUUID(ch.ID, dm.UUID); err != nil {
+			return fmt.Errorf("restore dm uuid %q: %w", chName, err)
+		}
 		channelIDByName[dm.ChannelName] = ch.ID
 	}
 
@@ -273,6 +276,25 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 			return fmt.Errorf("import message %d: %w", msg.ID, err)
 		}
 		exportIDToRealID[msg.ID] = realID
+	}
+
+	// 6'. Links to messages, as they were resolved.
+	if b.MessageReferences == nil {
+		if err := s.BackfillMessageReferences(); err != nil {
+			return fmt.Errorf("restore message references: %w", err)
+		}
+	} else {
+		refs := make([]domain.StoredReference, 0, len(b.MessageReferences))
+		for _, r := range b.MessageReferences {
+			id, ok := exportIDToRealID[r.MessageID]
+			if !ok {
+				return fmt.Errorf("message reference: message %d is not in the backup", r.MessageID)
+			}
+			refs = append(refs, domain.StoredReference{SourceMessageID: id, TargetChannelUUID: r.ChannelUUID, TargetSeq: r.Seq})
+		}
+		if err := s.ImportMessageReferences(refs); err != nil {
+			return fmt.Errorf("restore message references: %w", err)
+		}
 	}
 
 	// 6a. Public share links, with the attachments they point to.

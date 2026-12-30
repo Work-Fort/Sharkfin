@@ -138,6 +138,8 @@ interface MessageProps {
   onOverlayOpenChange?: (open: boolean, row: HTMLElement) => void;
   /** Opens the right-side Message Info drawer for this message. */
   onShowInfo?: (messageId: number) => void;
+  /** Lists the later messages that link to this one. */
+  onShowReferences?: (messageId: number) => void;
   /** True while this message is shown in the Message Info drawer. */
   infoActive?: boolean;
   currentUsername?: string;
@@ -800,6 +802,8 @@ export function Message(props: MessageProps) {
                           copyWithFeedback('link', buildMessagePermalink(props.channel!, messageRef()));
                         } else if (action === 'info') {
                           props.onShowInfo?.(props.messageId!);
+                        } else if (action === 'references') {
+                          props.onShowReferences?.(props.messageId!);
                         }
                       },
                     })}
@@ -812,6 +816,9 @@ export function Message(props: MessageProps) {
                         </Show>
                       </Show>
                       <void-menu-item value="copy">Copy link to clipboard</void-menu-item>
+                      <Show when={props.onShowReferences && props.messageSeq}>
+                        <void-menu-item value="references">References</void-menu-item>
+                      </Show>
                       <Show when={props.onShowInfo}>
                         <void-menu-item value="info">Message info</void-menu-item>
                       </Show>

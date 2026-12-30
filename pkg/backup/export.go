@@ -2,7 +2,9 @@
 package backup
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -84,6 +86,7 @@ func ExportData(s domain.Store) (*Backup, error) {
 	}
 	for _, dm := range dms {
 		b.DMs = append(b.DMs, BackupDM{
+			UUID:        dm.ChannelUUID,
 			User1:       dm.User1Username,
 			User2:       dm.User2Username,
 			ChannelName: dm.ChannelName,
@@ -125,10 +128,7 @@ func ExportData(s domain.Store) (*Backup, error) {
 		allChannelIDs = append(allChannelIDs, dm.ChannelID)
 	}
 
-	// Map from DB message ID to sequential export ID.
-	dbIDToExportID := make(map[int64]int)
-	exportSeq := 1
-
+	var all []domain.Message
 	for _, chID := range allChannelIDs {
 		var afterID int64
 		for {
@@ -139,36 +139,54 @@ func ExportData(s domain.Store) (*Backup, error) {
 			if len(msgs) == 0 {
 				break
 			}
-			for _, m := range msgs {
-				exportID := exportSeq
-				exportSeq++
-				dbIDToExportID[m.ID] = exportID
+			all = append(all, msgs...)
+			afterID = msgs[len(msgs)-1].ID
+		}
+	}
+	// In the order of all channels together, which a restore keeps: it decides
+	// between messages of the same time.
+	slices.SortFunc(all, func(a, b domain.Message) int { return cmp.Compare(a.ID, b.ID) })
 
-				var threadExportID *int
-				if m.ThreadID != nil {
-					if tid, ok := dbIDToExportID[*m.ThreadID]; ok {
-						threadExportID = &tid
-					}
-				}
+	// Map from DB message ID to sequential export ID.
+	dbIDToExportID := make(map[int64]int, len(all))
+	for i, m := range all {
+		exportID := i + 1
+		dbIDToExportID[m.ID] = exportID
 
-				mentions := m.Mentions
-				if mentions == nil {
-					mentions = []string{}
-				}
-
-				b.Messages = append(b.Messages, BackupMessage{
-					ID:               exportID,
-					Seq:              m.Seq,
-					Channel:          channelNameByID[m.ChannelID],
-					From:             m.From,
-					Body:             m.Body,
-					ThreadID:         threadExportID,
-					Mentions:         mentions,
-					MentionsExplicit: m.MentionsExplicit,
-					CreatedAt:        m.CreatedAt,
-				})
-				afterID = m.ID
+		var threadExportID *int
+		if m.ThreadID != nil {
+			if tid, ok := dbIDToExportID[*m.ThreadID]; ok {
+				threadExportID = &tid
 			}
+		}
+
+		mentions := m.Mentions
+		if mentions == nil {
+			mentions = []string{}
+		}
+
+		b.Messages = append(b.Messages, BackupMessage{
+			ID:               exportID,
+			Seq:              m.Seq,
+			Channel:          channelNameByID[m.ChannelID],
+			From:             m.From,
+			Body:             m.Body,
+			ThreadID:         threadExportID,
+			Mentions:         mentions,
+			MentionsExplicit: m.MentionsExplicit,
+			CreatedAt:        m.CreatedAt,
+		})
+	}
+
+	// --- Links to messages ---
+	refs, err := s.ListStoredReferences()
+	if err != nil {
+		return nil, err
+	}
+	b.MessageReferences = make([]BackupMessageReference, 0, len(refs))
+	for _, r := range refs {
+		if id, ok := dbIDToExportID[r.SourceMessageID]; ok {
+			b.MessageReferences = append(b.MessageReferences, BackupMessageReference{MessageID: id, ChannelUUID: r.TargetChannelUUID, Seq: r.TargetSeq})
 		}
 	}
 

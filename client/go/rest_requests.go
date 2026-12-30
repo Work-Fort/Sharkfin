@@ -282,6 +282,38 @@ func (c *RESTClient) GetMessageBySeq(ctx context.Context, channel string, seq in
 	return &msgs[0], nil
 }
 
+// ListMessageReferences lists the later messages that link to #channel#seq, in every
+// channel and DM that the caller can read. It moves no read cursor. A target that is
+// missing or can't be read is a 404 ServerError.
+func (c *RESTClient) ListMessageReferences(ctx context.Context, channel string, seq int64, opts *ReferencesOpts) (*MessageReferences, error) {
+	q := url.Values{}
+	if opts != nil {
+		if opts.Limit != 0 {
+			q.Set("limit", strconv.Itoa(opts.Limit))
+		}
+		if opts.Order != "" {
+			q.Set("order", opts.Order)
+		}
+		if opts.Cursor != "" {
+			q.Set("cursor", opts.Cursor)
+		}
+	}
+	path := "/api/v1/channels/" + url.PathEscape(channel) + "/messages/" + strconv.FormatInt(seq, 10) + "/references"
+	if encoded := q.Encode(); encoded != "" {
+		path += "?" + encoded
+	}
+	var out MessageReferences
+	if _, err := c.transport.do(ctx, http.MethodGet, path, nil, &out); err != nil {
+		return nil, err
+	}
+	for i := range out.References {
+		msgs := []Message{out.References[i].Message}
+		resolveMessages(c.transport.baseURL, msgs)
+		out.References[i].Message = msgs[0]
+	}
+	return &out, nil
+}
+
 func seqReactionsPath(channel string, seq int64) string {
 	return "/api/v1/channels/" + url.PathEscape(channel) + "/messages/" + strconv.FormatInt(seq, 10) + "/reactions"
 }

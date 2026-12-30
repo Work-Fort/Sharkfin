@@ -975,6 +975,7 @@ func (h *RESTHandler) restMessage(ctx context.Context, ch *domain.Channel, m dom
 	return restChannelMessage(ctx, h.media, ch, m, v)
 }
 
+// restChannelMessage is restMessage without a handler.
 func restChannelMessage(ctx context.Context, media *MediaService, ch *domain.Channel, m domain.Message, v mediaViewer) *sharkfinv1.ChannelMessage {
 	out := newChannelMessage(ctx, media, ch.Name, m, v)
 	out.ChannelType = ch.Type
