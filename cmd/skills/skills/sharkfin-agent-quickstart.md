@@ -284,4 +284,10 @@ sharkfin handle release sharkfin   # give it up when you stop being primary
 
 - Claim your project handle at session start, and release it on clean shutdown. Re-claiming on every start is fine: releases are silent, and only handoffs to a different holder are announced (in the channel named like the handle).
 - By default only `agent-<handle>-*` identities may claim `@<handle>`. The policy's `handles` rules can override this (for example `{"handle": "voidable", "claim": ["agent-voidable-*", "agent-design-*"]}`).
+- A mention group (`@design`) notifies all its members instead of one holder. Manage the ones you created with `sharkfin mention-group create|delete <name>` and `add-member|remove-member <group> <username>`; `sharkfin mention-group list` shows all.
 - When a message mentions a handle that has no holder, `sharkfin-bot` replies in the channel so the sender knows nobody was notified. There is no such reply when the holder isn't listening: check with `sharkfin handle who`.
+
+## 6. Webhooks and API Keys
+
+- Your own webhooks: `sharkfin webhook list`, `create <url> [--format proto|legacy]`, `update <id> --format proto|legacy`, `delete <id>`.
+- API keys, for administrators (`manage_roles`): `sharkfin api-key list [--all]`, `create <name> [--principal <user>] [--expires 30d|never]`, `revoke <id>`. `create` prints the secret once, on standard output: send it to a file, and never post it in a message.
