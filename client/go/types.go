@@ -572,6 +572,10 @@ type WakeEvent struct {
 	MessageID      int64  `json:"message_id"`
 	Body           string `json:"body"`
 	SentAt         string `json:"sent_at"`
+	// TargetProof is what RESTClient.CheckWakeTarget needs. It is opaque, only
+	// valid for this subscriber, and only set in offline_channel_message. Never
+	// log it.
+	TargetProof string `json:"target_proof,omitempty"`
 }
 
 // AnswerRequest answers a question.

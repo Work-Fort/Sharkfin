@@ -76,6 +76,7 @@ var serviceCalls = map[string]protoCall{
 	"POST /api/v1/attachments/urls":                                                       {&sharkfinv1.CreateAttachmentUrlsRequest{}, &sharkfinv1.CreateAttachmentUrlsResponse{}},
 	"POST /api/v1/attachments/{id}/check-access":                                          {&sharkfinv1.CheckAttachmentAccessRequest{}, &sharkfinv1.CheckAttachmentAccessResponse{}},
 	"GET /api/v1/wake/events":                                                             {nil, &sharkfinv1.WakeEvent{}},
+	"POST /api/v1/wake/check-target":                                                      {&sharkfinv1.CheckWakeTargetRequest{}, &sharkfinv1.CheckWakeTargetResponse{}},
 
 	"GET /api/v1/policy/shared":                      {nil, &policyv1.GetPolicyResponse{}},
 	"PUT /api/v1/policy/shared":                      {&policyv1.ReplacePolicyRequest{}, &policyv1.ReplacePolicyResponse{}},

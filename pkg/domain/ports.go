@@ -455,6 +455,8 @@ type SettingsStore interface {
 	// GetSetting returns ErrSettingNotFound for a key that was never set.
 	GetSetting(key string) (string, error)
 	SetSetting(key, value string) error
+	// InitSetting sets key unless it is already set, and returns what is stored.
+	InitSetting(key, value string) (string, error)
 	ListSettings() (map[string]string, error)
 }
 

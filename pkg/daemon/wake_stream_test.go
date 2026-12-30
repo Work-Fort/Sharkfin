@@ -169,6 +169,7 @@ type wakeEventPayload struct {
 	MessageID      int64  `json:"message_id"`
 	Body           string `json:"body"`
 	SentAt         string `json:"sent_at"`
+	TargetProof    string `json:"target_proof"`
 	id             string
 	name           string
 }

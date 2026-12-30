@@ -366,9 +366,16 @@ const (
 	SettingMediaSigningKeyPrevious = MediaSigningKeySettingPrefix + "_previous"
 )
 
+// SettingWakeProofKey is the key behind WakeEvent.target_proof. Like the media
+// signing keys, only the daemon reads and writes it.
+const (
+	WakeProofKeySettingPrefix = "wake_proof_key"
+	SettingWakeProofKey       = WakeProofKeySettingPrefix
+)
+
 // IsSecretSetting reports whether a setting must never leave the server.
 func IsSecretSetting(key string) bool {
-	return strings.HasPrefix(key, MediaSigningKeySettingPrefix)
+	return strings.HasPrefix(key, MediaSigningKeySettingPrefix) || strings.HasPrefix(key, WakeProofKeySettingPrefix)
 }
 
 // ValidNotifyLevel reports whether level is one of all, mentions, or none.
