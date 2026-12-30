@@ -65,7 +65,7 @@ type Identity struct {
 
 // Principal returns the caller as policy checks see it.
 func (i Identity) Principal() policy.Person {
-	return policy.Person{Subject: i.ID, Username: i.Username, External: i.External, TokenGroups: i.Groups, Granted: i.Granted}
+	return policy.Person{Subject: i.ID, Username: i.Username, Type: i.Type, External: i.External, TokenGroups: i.Groups, Granted: i.Granted}
 }
 
 // Validator validates a raw credential token and returns the authenticated Identity.

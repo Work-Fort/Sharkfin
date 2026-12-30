@@ -256,11 +256,36 @@ func matchedGlob(entries []string, username string) string {
 }
 
 func (p *Policy) dmSources(s Subject, to string, anywhere bool, res Resolver) []GrantSource {
-	c := FindCapability(CapDMSend)
-	var out []GrantSource
-	if to != "" && !p.CanMessage(s.Person, res.Subject(to).Person) {
+	var target Subject
+	if to != "" {
+		target = res.Subject(to)
+	}
+	if s.isAgent() && effectiveType(target.Type) != domain.IdentityTypeService {
+		return p.agentDMSources(s, to, anywhere, res)
+	}
+	if to != "" && !p.CanMessage(s.Person, target.Person) {
 		return nil
 	}
+	var out []GrantSource
+	if to != "" || anywhere {
+		out = p.dmRuleSources(s, target, anywhere)
+	} else {
+		for _, src := range p.dmRuleSources(s, target, true) {
+			if src.Grant.Scope[ScopeTo] == "*" {
+				out = append(out, src)
+			}
+		}
+	}
+	// The default, which includes being teammates, isn't there for strict senders.
+	if len(out) == 0 && !p.IsStrictSender(s.Person) && (to != "" || (p.DMs == nil && p.hasOwnGrant(s.Person))) {
+		out = append(out, ruleSource(ruleIDDefault, s.Username, FindCapability(CapDMSend), nil))
+	}
+	return out
+}
+
+// dmRuleSources returns the dms rules that lead from s to target, or to anyone.
+func (p *Policy) dmRuleSources(s, target Subject, anyone bool) []GrantSource {
+	var out []GrantSource
 	from := p.ordinaryGroups(s.Person)
 	for i, r := range p.DMs {
 		who := p.matchedPrincipal(r.From, s, from, false)
@@ -268,18 +293,10 @@ func (p *Policy) dmSources(s Subject, to string, anywhere bool, res Resolver) []
 			continue
 		}
 		for _, entry := range r.To {
-			target := Subject{}
-			if to != "" {
-				target = res.Subject(to)
-			}
-			if anywhere || (to == "" && entry == "*") || (to != "" && p.matchedPrincipal([]string{entry}, target, p.protectedGroups(target.identity()), false) != "") {
-				out = append(out, ruleSource(fmt.Sprintf("%s/%d", sectionDMs, i), who, c, map[string]string{ScopeTo: entry}))
+			if anyone || p.matchedPrincipal([]string{entry}, target, p.protectedGroups(target.identity()), false) != "" {
+				out = append(out, ruleSource(fmt.Sprintf("%s/%d", sectionDMs, i), who, FindCapability(CapDMSend), map[string]string{ScopeTo: entry}))
 			}
 		}
-	}
-	// The default, which includes being teammates, isn't there for strict senders.
-	if len(out) == 0 && !p.IsStrictSender(s.Person) && (to != "" || (p.DMs == nil && p.hasOwnGrant(s.Person))) {
-		out = append(out, ruleSource(ruleIDDefault, s.Username, c, nil))
 	}
 	return out
 }

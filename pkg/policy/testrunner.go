@@ -8,6 +8,8 @@ import (
 	"os"
 
 	"github.com/tailscale/hujson"
+
+	"github.com/Work-Fort/sharkfin/pkg/domain"
 )
 
 const (
@@ -33,6 +35,8 @@ type TestCase struct {
 	// External makes the caller a user of an additional OIDC issuer. A subject
 	// with the principal prefix of one does too.
 	External bool `json:"external,omitempty"`
+	// Type is the caller's identity type: user (the default), agent or service.
+	Type string `json:"type,omitempty"`
 	// Groups are login-token groups, which never give a protected right.
 	Groups []string `json:"groups,omitempty"`
 	// Scopes are the scopes of the caller's API key.
@@ -43,7 +47,10 @@ type TestCase struct {
 	Action      string   `json:"action"` // read, write, share, manage, wake_subscribe, wake_trigger, resolve_prompt, dm, ask, ask_untargeted or directory
 	// Target is the username the caller messages or names in a card (actions dm and ask only).
 	Target string `json:"target,omitempty"`
-	Expect string `json:"expect"` // "allow" or "deny"
+	// TargetType is the identity type of the target. dm needs it when the caller
+	// is an agent, for which it decides.
+	TargetType string `json:"target_type,omitempty"`
+	Expect     string `json:"expect"` // "allow" or "deny"
 }
 
 // TestResult captures the outcome of running one TestCase.
@@ -83,6 +90,17 @@ func RunTests(pol *Policy, testData []byte, outside ...OutsidePrefixes) ([]TestR
 		default:
 			return nil, fmt.Errorf("test %d (%q): invalid action %q (want read, write, share, manage, wake_subscribe, wake_trigger, resolve_prompt, dm, ask, ask_untargeted or directory)", i, tc.Name, tc.Action)
 		}
+		for _, kind := range []string{tc.Type, tc.TargetType} {
+			if kind == "" {
+				continue
+			}
+			if err := domain.ValidateIdentityType(kind); err != nil {
+				return nil, fmt.Errorf("test %d (%q): %w", i, tc.Name, err)
+			}
+		}
+		if tc.Action == actionDM && tc.Type == domain.IdentityTypeAgent && tc.TargetType == "" {
+			return nil, fmt.Errorf("test %d (%q): action dm of an agent needs a target_type", i, tc.Name)
+		}
 		if tc.Expect != "allow" && tc.Expect != "deny" {
 			return nil, fmt.Errorf("test %d (%q): invalid expect %q (want allow or deny)", i, tc.Name, tc.Expect)
 		}
@@ -90,7 +108,8 @@ func RunTests(pol *Policy, testData []byte, outside ...OutsidePrefixes) ([]TestR
 		if channelUUID == "" {
 			channelUUID = tc.Channel
 		}
-		caller := Person{Subject: tc.Subject, Username: tc.Username, TokenGroups: tc.Groups, Granted: tc.Scopes, External: tc.External || isOutsideSubject(tc.Subject, outside)}
+		target := Person{Username: tc.Target, Type: tc.TargetType}
+		caller := Person{Subject: tc.Subject, Username: tc.Username, Type: tc.Type, TokenGroups: tc.Groups, Granted: tc.Scopes, External: tc.External || isOutsideSubject(tc.Subject, outside)}
 		var allowed bool
 		switch tc.Action {
 		case actionWakeSubscribe:
@@ -100,9 +119,9 @@ func RunTests(pol *Policy, testData []byte, outside ...OutsidePrefixes) ([]TestR
 		case actionResolvePrompt:
 			allowed = pol.CanResolvePrompt(caller)
 		case actionDM:
-			allowed = pol.CanMessage(caller, Person{Username: tc.Target})
+			allowed = pol.CanMessage(caller, target)
 		case actionAsk:
-			allowed = pol.CanAsk(caller, Person{Username: tc.Target})
+			allowed = pol.CanAsk(caller, target)
 		case actionAskUntargeted:
 			allowed = pol.CanAskUntargeted(caller)
 		case actionDirectory:

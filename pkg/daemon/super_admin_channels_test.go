@@ -132,7 +132,7 @@ func newSuperChannelsEnv(t *testing.T, store domain.Store, mode string) *superCh
 
 func (e *superChannelsEnv) identity(who string) auth.Identity {
 	kind := "user"
-	if who == "builder" {
+	if who == "builder" || who == "helper" {
 		kind = "agent"
 	}
 	return auth.Identity{ID: "uuid-" + who, Username: who, DisplayName: who, Type: kind}
