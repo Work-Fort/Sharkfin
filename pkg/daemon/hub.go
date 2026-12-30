@@ -49,6 +49,8 @@ type Hub struct {
 	closed  atomic.Bool
 
 	live liveConns
+
+	decisions decisionsNotice
 }
 
 // WSClient represents a connected WebSocket client.
@@ -56,7 +58,7 @@ type WSClient struct {
 	username     string
 	identityID   string
 	authIdentity auth.Identity
-	identityType string // user, agent or service; for metrics
+	identityType string // user, agent or service
 	person       bool   // signed in as a person (see isPerson)
 	send         chan []byte
 	hub          *Hub
@@ -83,6 +85,8 @@ func NewHub(bus domain.EventBus) *Hub {
 		watchers:    make(map[string]int),
 		lastWatcher: make(map[string]time.Time),
 		startedAt:   time.Now(),
+
+		decisions: decisionsNotice{delay: decisionsNotifyDelay},
 	}
 }
 
@@ -522,6 +526,10 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 	}
 	h.mu.RUnlock()
 
+	if _, ok := domain.ParsePrompt(msg.Metadata); ok {
+		h.DecisionsChangedForCard(msg.ID, channelID, store)
+	}
+
 	elapsed := time.Since(t0)
 	if elapsed > 50*time.Millisecond {
 		log.Warn("hub: slow broadcast", "channel", channelName, "targets", len(targets), "sent", sent, "elapsed", elapsed)
@@ -538,6 +546,7 @@ func (h *Hub) BroadcastChannelArchived(channelID int64, channelUUID string, acce
 	}
 	data := marshalEvent(domain.EventChannelArchived, d)
 	h.broadcastChannelEvent(channelID, channelUUID, access, name, name, data, store)
+	h.DecisionsChangedForAll()
 }
 
 func (h *Hub) broadcastChannelEvent(channelID int64, channelUUID string, access domain.ChannelAccess, oldName, newName string, data []byte, store domain.Store) {
@@ -604,6 +613,7 @@ func (h *Hub) BroadcastChannelRenamed(channelID int64, channelUUID string, acces
 		Id: channelID, Uuid: channelUUID, OldName: oldName, NewName: newName, Aliases: channelAliasList(store, channelID),
 	})
 	h.broadcastChannelEvent(channelID, channelUUID, access, oldName, newName, data, store)
+	h.DecisionsChangedForAll() // policy rules can name channels
 }
 
 // BroadcastChannelUpdated tells clients a channel was created, or its visibility, display name, team, default flag or parent changed.
@@ -617,12 +627,14 @@ func (h *Hub) BroadcastChannelUpdated(ch *domain.Channel, reach domain.ChannelAc
 	h.broadcastChannelEventFor(ch.ID, ch.UUID, reach, ch.Name, ch.Name, func(to auth.Identity) []byte {
 		return channelUpdatedEvent(ch, dir, polRel, to)
 	}, store)
+	h.DecisionsChangedForAll()
 }
 
 // BroadcastChannelUpdatedToIdentity sends channel.updated to the identity's own
 // connections after it became a member of ch, so that each of its devices
 // fetches the channel. Connections whose policy denies reading ch get nothing.
 func (h *Hub) BroadcastChannelUpdatedToIdentity(identityID string, ch *domain.Channel, store domain.Store) {
+	defer h.DecisionsChangedFor(identityID)
 	h.mu.RLock()
 	polRel, dir := h.policy, h.teams
 	var targets []*WSClient
@@ -1068,6 +1080,7 @@ func (h *Hub) broadcastPrompt(event string, ev domain.PromptRespondedEvent, payl
 		Source:      ev.Source,
 	})
 	h.sendToChannelReaders(data, ev.ChannelID, ev.ChannelUUID, ev.ChannelName, ev.ChannelType, ev.ChannelAccess, store)
+	h.DecisionsChangedForCard(ev.MessageID, ev.ChannelID, store)
 
 	if h.bus != nil {
 		h.bus.Publish(domain.Event{Type: event, Payload: payload})

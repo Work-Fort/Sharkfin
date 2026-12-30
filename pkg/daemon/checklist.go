@@ -28,19 +28,24 @@ type checklistToggleRequest struct {
 	SenderMetadata json.RawMessage
 }
 
-// mayRespond applies the answer rules of a question to identity: listed in
-// for, or a person when for is empty.
-func mayRespond(prompt domain.Prompt, identity *domain.Identity) error {
+// mayRespond applies the answer rules of a question to identity: one of those
+// it was for when it was posted, or a person when for is empty. The status goes
+// with the error.
+func (p *promptService) mayRespond(messageID int64, prompt domain.Prompt, identity *domain.Identity) (int, error) {
 	if len(prompt.For) > 0 {
-		if !slices.Contains(prompt.For, identity.Username) {
-			return fmt.Errorf("%w: it is for %v", domain.ErrPromptNotForYou, prompt.For)
+		targets, err := p.store.ListPromptTargets(messageID)
+		if err != nil {
+			return http.StatusInternalServerError, err
 		}
-		return nil
+		if !slices.ContainsFunc(targets, func(t domain.PromptTarget) bool { return t.IdentityID == identity.ID }) {
+			return http.StatusForbidden, fmt.Errorf("%w: it is for %v", domain.ErrPromptNotForYou, prompt.For)
+		}
+		return 0, nil
 	}
 	if identity.Type != domain.IdentityTypeUser {
-		return fmt.Errorf("%w: only people may answer a question without a for list", domain.ErrPromptNotForYou)
+		return http.StatusForbidden, fmt.Errorf("%w: only people may answer a question without a for list", domain.ErrPromptNotForYou)
 	}
-	return nil
+	return 0, nil
 }
 
 // ToggleChecklist ticks or unticks a checklist item as identity, posts the
@@ -65,8 +70,8 @@ func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.I
 	if !ok || !prompt.IsChecklist() {
 		return nil, http.StatusBadRequest, domain.ErrNotAChecklist
 	}
-	if err := mayRespond(prompt, identity); err != nil {
-		return nil, http.StatusForbidden, err
+	if status, err := p.mayRespond(msg.ID, prompt, identity); err != nil {
+		return nil, status, err
 	}
 	if len(msg.PromptResponses) > 0 {
 		return nil, http.StatusConflict, domain.ErrPromptAnswered

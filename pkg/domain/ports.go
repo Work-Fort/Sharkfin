@@ -233,6 +233,12 @@ type MessageStore interface {
 	ListChecklistState(messageID int64) ([]ChecklistItemState, error)
 	// ListPromptResponses returns the answers to a message, oldest first.
 	ListPromptResponses(messageID int64) ([]PromptResponse, error)
+	// ListPromptTargets returns whom a question or checklist card is for, in the
+	// order of its for list; none when it names nobody.
+	ListPromptTargets(messageID int64) ([]PromptTarget, error)
+	// ListDecisions returns a page of an identity's open cards. The page and its
+	// count are of the same moment. It marks nothing as read.
+	ListDecisions(q DecisionQuery) (DecisionPage, error)
 	GetMessages(channelID int64, before *int64, after *int64, limit int, threadID *int64) ([]Message, error)
 	GetMessagesSince(identityID string, sinceID int64, limit int) ([]NotificationMessage, error)
 	// GetMessagesBetween is GetMessagesSince up to and including upToID.

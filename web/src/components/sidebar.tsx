@@ -64,6 +64,11 @@ interface SidebarProps {
   /** True while the Storage page is shown (no conversation row is active). */
   storageActive?: boolean;
   onOpenStorage?: () => void;
+  /** True while Decisions is shown (no conversation row is active). */
+  decisionsActive?: boolean;
+  /** Open cards that name the reader. */
+  decisionsCount?: number;
+  onOpenDecisions?: () => void;
 }
 
 /** What a touch that was scrolling the list must not press. */
@@ -100,8 +105,8 @@ export function ChannelSidebar(props: SidebarProps) {
     },
   );
 
-  // The highlighted conversation row; none while the Latest feed, Stats or Storage is shown.
-  const selectedChannel = () => (props.latestFeedActive || props.statsActive || props.storageActive ? '' : props.activeChannel);
+  // The highlighted conversation row; none while the Latest feed, Decisions, Stats or Storage is shown.
+  const selectedChannel = () => (props.latestFeedActive || props.decisionsActive || props.statsActive || props.storageActive ? '' : props.activeChannel);
 
   // Bring a conversation opened from elsewhere (link, quick switcher, keyboard) into view. One picked in the list
   // was in view already, and reading it can move its row far down: the list stays with the user then.
@@ -480,19 +485,42 @@ export function ChannelSidebar(props: SidebarProps) {
           {renderSearchInput(false)}
         </Show>
 
-        <Show when={props.onOpenLatestFeed}>
+        <Show when={props.onOpenLatestFeed || props.onOpenDecisions}>
           <void-list class="sf-sidebar__feed">
-            <void-list-item
-              class="sf-sidebar__feed-item"
-              interactive
-              title="Latest feed"
-              selected={props.latestFeedActive || undefined}
-              aria-current={props.latestFeedActive ? 'page' : undefined}
-              ref={voidEvents('void-list-item', { 'void-click': () => props.onOpenLatestFeed?.() })}
-            >
-              <span class="sf-sidebar__feed-icon" aria-hidden="true">≡</span>
-              <span class="sf-sidebar__feed-label">Latest feed</span>
-            </void-list-item>
+            <Show when={props.onOpenDecisions}>
+              <void-list-item
+                class="sf-sidebar__feed-item sf-sidebar__decisions-item"
+                interactive
+                title="Decisions"
+                selected={props.decisionsActive || undefined}
+                aria-current={props.decisionsActive ? 'page' : undefined}
+                ref={voidEvents('void-list-item', { 'void-click': () => props.onOpenDecisions?.() })}
+              >
+                <svg class="sf-sidebar__feed-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9 11l3 3L22 4" />
+                  <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                </svg>
+                <span class="sf-sidebar__feed-label">Decisions</span>
+                <Show when={(props.decisionsCount ?? 0) > 0}>
+                  <void-badge class="sf-sidebar__decisions-count" size="sm" color="error" variant="filled" role="status">
+                    {props.decisionsCount}
+                  </void-badge>
+                </Show>
+              </void-list-item>
+            </Show>
+            <Show when={props.onOpenLatestFeed}>
+              <void-list-item
+                class="sf-sidebar__feed-item"
+                interactive
+                title="Latest feed"
+                selected={props.latestFeedActive || undefined}
+                aria-current={props.latestFeedActive ? 'page' : undefined}
+                ref={voidEvents('void-list-item', { 'void-click': () => props.onOpenLatestFeed?.() })}
+              >
+                <span class="sf-sidebar__feed-icon" aria-hidden="true">≡</span>
+                <span class="sf-sidebar__feed-label">Latest feed</span>
+              </void-list-item>
+            </Show>
           </void-list>
         </Show>
 

@@ -149,6 +149,9 @@ func insertMessageTx(tx *sql.Tx, m domain.NewMessage) (int64, int64, error) {
 	if err := bindAttachments(tx, msgID, m.IdentityID, m.ChannelID, m.AttachmentIDs); err != nil {
 		return 0, 0, err
 	}
+	if err := insertPromptTargetsTx(tx, msgID, m.Metadata); err != nil {
+		return 0, 0, err
+	}
 	if m.Card != nil {
 		if err := insertCardTx(tx, msgID, m.Card); err != nil {
 			return 0, 0, err
@@ -613,6 +616,10 @@ func advanceCursor(tx *sql.Tx, channelID int64, identityID string, messageID int
 
 // loadMentions populates the Mentions field for a slice of messages.
 func (s *Store) loadMentions(messages []domain.Message) error {
+	return loadMentions(s.db, messages)
+}
+
+func loadMentions(q promptQuerier, messages []domain.Message) error {
 	if len(messages) == 0 {
 		return nil
 	}
@@ -634,7 +641,7 @@ func (s *Store) loadMentions(messages []domain.Message) error {
 		WHERE m.id IN (%s)
 	`, strings.Join(placeholders, ","))
 
-	rows, err := s.db.Query(query, ids...)
+	rows, err := q.Query(query, ids...)
 	if err != nil {
 		return fmt.Errorf("load mentions: %w", err)
 	}
@@ -659,6 +666,10 @@ func (s *Store) loadMentions(messages []domain.Message) error {
 
 // loadReactions populates the Reactions field for a slice of messages.
 func (s *Store) loadReactions(messages []domain.Message) error {
+	return loadReactions(s.db, messages)
+}
+
+func loadReactions(q promptQuerier, messages []domain.Message) error {
 	if len(messages) == 0 {
 		return nil
 	}
@@ -680,7 +691,7 @@ func (s *Store) loadReactions(messages []domain.Message) error {
 		ORDER BY mr.created_at ASC, mr.rowid ASC, mr.emoji ASC, i.username ASC
 	`, strings.Join(placeholders, ","))
 
-	rows, err := s.db.Query(query, ids...)
+	rows, err := q.Query(query, ids...)
 	if err != nil {
 		return fmt.Errorf("load reactions: %w", err)
 	}
@@ -723,7 +734,7 @@ func (s *Store) loadReactions(messages []domain.Message) error {
 		return err
 	}
 	rows.Close()
-	return loadReactionMedia(s.db, messages, custom)
+	return loadReactionMedia(q, messages, custom)
 }
 
 // GetUnreadCounts returns per-channel unread message and mention counts for an identity.

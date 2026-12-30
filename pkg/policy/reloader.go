@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -37,6 +38,9 @@ type Reloader struct {
 	closed   atomic.Bool
 	required atomic.Bool
 	unified  atomic.Bool
+
+	hooksMu sync.Mutex
+	hooks   []func()
 }
 
 // ErrNoRules refuses a document that would leave everyone without permissions.
@@ -44,7 +48,27 @@ var ErrNoRules = errors.New("the policy's rules are active, so it needs a \"shar
 
 // SetUnified switches between the database roles (off) and the policy's rules
 // (on) as what decides about role permissions.
-func (r *Reloader) SetUnified(on bool) { r.unified.Store(on) }
+func (r *Reloader) SetUnified(on bool) {
+	r.unified.Store(on)
+	r.changed()
+}
+
+// OnChange registers a function to call after every change of the active policy.
+// It must not block.
+func (r *Reloader) OnChange(f func()) {
+	r.hooksMu.Lock()
+	defer r.hooksMu.Unlock()
+	r.hooks = append(r.hooks, f)
+}
+
+func (r *Reloader) changed() {
+	r.hooksMu.Lock()
+	hooks := slices.Clone(r.hooks)
+	r.hooksMu.Unlock()
+	for _, f := range hooks {
+		f()
+	}
+}
 
 // Unified reports whether a super admin activated the policy's rules.
 func (r *Reloader) Unified() bool { return r != nil && r.unified.Load() }
@@ -129,6 +153,7 @@ func (r *Reloader) SetPolicy(pol *Policy, raw []byte) {
 	copy(copied, raw)
 	sum := sha256.Sum256(copied)
 
+	defer r.changed() // after unlocking
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.storeLocked(pol)
@@ -270,6 +295,12 @@ func (r *Reloader) Reload() error {
 	}
 	sum := sha256.Sum256(data)
 
+	swapped := false
+	defer func() { // after unlocking
+		if swapped {
+			r.changed()
+		}
+	}()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
@@ -285,6 +316,7 @@ func (r *Reloader) Reload() error {
 	}
 	copied := make([]byte, len(data))
 	copy(copied, data)
+	swapped = true
 	r.storeLocked(pol)
 	r.raw = copied
 	r.lastHash = sum

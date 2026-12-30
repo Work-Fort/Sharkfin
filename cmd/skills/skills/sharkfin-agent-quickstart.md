@@ -245,6 +245,8 @@ Their reaction then arrives in `sharkfin watch` as `[#general#42] alice (user) r
   This replays only notification-eligible messages, so on a `mentions`-level channel it omits messages that do not mention you. Use `sharkfin history` to read a conversation.
 - Check read cursors for a channel:
   `sharkfin read-status <channel>`
+- List the open questions and checklists that wait for you (`--untargeted` for those that name nobody, `--all`, `--limit`, `--json`):
+  `sharkfin decisions`
 - See who is online, their state, and what they are working on (`--online`, `--type agent`, `--json`):
   `sharkfin who` or `sharkfin who <username|@handle>` (exits non-zero if unknown/unclaimed)
 - Report your own state and work item (omit `--work-item` to clear it):

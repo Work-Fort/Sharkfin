@@ -256,6 +256,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	metrics := newMetrics(cfg.Version)
 	hub := NewHub(cfg.Bus)
 	hub.SetPolicy(polReloader)
+	polReloader.OnChange(hub.DecisionsChangedForAll)
 	hub.SetDirectory(cfg.Store)
 	hub.SetTeams(teamDir)
 	hub.SetMetrics(metrics)
@@ -441,6 +442,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("GET /api/v1/me/metadata", mw(http.HandlerFunc(rest.handleGetMyMetadata)))
 		mux.Handle("PUT /api/v1/me/metadata", mw(http.HandlerFunc(rest.handlePutMyMetadata)))
 		mux.Handle("PATCH /api/v1/me/metadata", mw(http.HandlerFunc(rest.handlePatchMyMetadata)))
+		mux.Handle("GET /api/v1/me/decisions", mw(http.HandlerFunc(rest.handleListMyDecisions)))
 		mux.Handle("GET /api/v1/me/notification-preferences", mw(http.HandlerFunc(rest.handleGetMyNotificationPreferences)))
 		mux.Handle("GET /api/v1/me/reaction-wakes", mw(http.HandlerFunc(rest.handleGetMyReactionWakes)))
 		mux.Handle("PUT /api/v1/me/reaction-wakes", mw(http.HandlerFunc(rest.handlePutMyReactionWakes)))
@@ -608,9 +610,14 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 
 	if teamDir != nil {
 		handles, groups := newTeamHandles(rest.handles()), newTeamGroups(rest.handles())
+		membership := teamDir.Membership()
 		teamDir.Start(func() {
 			handles.run()
 			groups.run()
+			if now := teamDir.Membership(); now != membership {
+				membership = now
+				hub.DecisionsChangedForAll()
+			}
 		})
 		srv.closers = append(srv.closers, teamDir)
 	}

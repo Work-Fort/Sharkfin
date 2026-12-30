@@ -115,7 +115,7 @@ export function unmountSidebar(el: HTMLElement) {
 }
 
 function SidebarLoaded() {
-  const { channels, users, handles, unread, permissions, attachmentShares, customMedia } = getStores();
+  const { channels, users, handles, unread, permissions, attachmentShares, customMedia, decisions } = getStores();
   const canHistory = () => permissions.can('history');
   const username = useMfUsername();
   useSyncStoreUsername(username);
@@ -153,6 +153,9 @@ function SidebarLoaded() {
         onOpenLatestFeed={canHistory() ? () => channels.openLatestFeed?.() : undefined}
         statsActive={channels.activeView?.() === 'stats'}
         onOpenStats={canHistory() ? () => channels.openStats?.() : undefined}
+        decisionsActive={channels.activeView?.() === 'decisions'}
+        decisionsCount={decisions?.openCount()}
+        onOpenDecisions={canHistory() ? () => channels.openDecisions?.() : undefined}
         storageActive={channels.activeView?.() === 'storage'}
         onOpenStorage={canHistory() ? () => channels.openStorage?.() : undefined}
         currentUsername={username()}
