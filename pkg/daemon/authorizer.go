@@ -170,8 +170,7 @@ func (a authorizer) Permissions(username string) ([]string, error) {
 	return out, nil
 }
 
-// rolePermissions lists what the database role gives username. The database has
-// no emoji:upload: whoever may use custom emojis has it.
+// rolePermissions lists what the database role gives username.
 func rolePermissions(store domain.Store, username string) ([]string, error) {
 	perms, err := store.GetUserPermissions(username)
 	if err != nil || !slices.ContainsFunc(perms, isInternalPermission) {
@@ -181,15 +180,23 @@ func rolePermissions(store domain.Store, username string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("get identity: %w", err)
 	}
-	if ident.External {
-		return slices.DeleteFunc(perms, isInternalPermission), nil
+	return effectivePermissions(perms, ident.External), nil
+}
+
+// effectivePermissions turns the stored permissions of a role into what an
+// identity with it may do. The database has no emoji:upload: whoever may use
+// custom emojis has it. External accounts have no internal permission.
+func effectivePermissions(stored []string, external bool) []string {
+	perms := slices.Clone(stored)
+	if external {
+		return slices.DeleteFunc(perms, isInternalPermission)
 	}
 	if upload := policy.FindCapability(policy.CapEmojiUpload).Aliases[0]; !slices.Contains(perms, upload) &&
 		slices.Contains(perms, policy.LegacyPermission(policy.CapEmojiUpload)) {
 		perms = append(perms, upload)
 		slices.Sort(perms)
 	}
-	return perms, nil
+	return perms
 }
 
 func isInternalPermission(name string) bool {

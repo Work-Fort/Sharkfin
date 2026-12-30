@@ -51,14 +51,17 @@ async function openPicker(page: Page): Promise<Locator> {
   return picker;
 }
 async function openSettings(page: Page): Promise<Locator> {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const settings = page.getByRole('button', { name: 'Settings', exact: true }).filter({ visible: true });
+  const menu = page.getByRole('button', { name: 'Toggle conversations' });
+  if (await menu.isVisible()) await menu.click(); // On a phone the sidebar is in a drawer.
+  await settings.click();
   await page.locator('void-tabs-trigger[value="emojis"]').click();
   const panel = page.locator('void-tabs-content[value="emojis"]');
   await expect(panel.locator('.sf-custom-upload')).toBeVisible();
   return panel;
 }
-const choose = (page: Page, select: Locator, option: string) =>
-  select.getByRole('combobox').click().then(() => page.getByRole('option', { name: option, exact: true }).click());
+// void-select has no box of its own: the native select in it does.
+const choose = (select: Locator, option: string) => select.locator('select').selectOption({ label: option });
 const search = (picker: Locator) => picker.locator('input[type="search"]');
 const expectLoaded = (img: Locator) =>
   expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
@@ -81,7 +84,7 @@ test('a member uploads for the team, and changes only their own', async ({ page 
   await panel.locator('void-input[name="custom_media_alt"] input').fill('Our star');
   await panel.getByRole('button', { name: 'Upload emoji' }).click();
   await expect(panel.getByText('Choose a team first.')).toBeVisible();
-  await choose(page, panel.locator('void-select[aria-label="Team"]'), TEAM.name);
+  await choose(panel.locator('void-select[aria-label="Team"]'), TEAM.name);
   await panel.getByRole('button', { name: 'Upload emoji' }).click();
   await expect(panel.getByText(`Uploaded :${name}:.`)).toBeVisible();
 
@@ -107,16 +110,16 @@ test('who manages the emojis uploads for either, and filters by scope', async ({
   const panel = await openSettings(page);
   await expect(panel.locator('void-select[aria-label="Team"]')).toHaveCount(0);
   await panel.locator('void-segmented-control[aria-label="Scope"]').getByText('Team', { exact: true }).click();
-  await expect(panel.locator('void-select[aria-label="Team"]')).toBeVisible();
+  await expect(panel.locator('void-select[aria-label="Team"] select')).toBeVisible();
 
   await panel.locator('void-input[name="custom_media_search"] input').fill(fort.name);
   const rows = panel.locator('.sf-custom-media__row');
   await expect(rows).toHaveCount(2);
   const filter = panel.locator('void-select[aria-label="Scope"]');
-  await choose(page, filter, TEAM.name);
+  await choose(filter, TEAM.name);
   await expect(rows).toHaveCount(1);
   await expect(rows).toHaveAttribute('data-asset', team.id);
-  await choose(page, filter, 'Fort');
+  await choose(filter, 'Fort');
   await expect(rows).toHaveAttribute('data-asset', fort.id);
   await expect(rows.locator('.sf-custom-media__owner')).toHaveText('Fort');
 });
@@ -165,16 +168,16 @@ test('others in the channel get placeholders, also live', async ({ page, browser
 });
 
 const SHOTS = process.env.CUSTOM_MEDIA_SHOTS_DIR;
-test('pictures of a team set, dark and light, wide and narrow, in standalone and Scope', async ({ page }) => {
-  test.skip(!SHOTS, 'only when CUSTOM_MEDIA_SHOTS_DIR is set');
-  test.setTimeout(240_000);
-  const team = await upload(tokens().mate, 'gold-star', { altText: 'A gold star' });
-  await upload(manager(), 'gold-star', { team: false, altText: 'A gold star' });
-  const rocket = await upload(tokens().mate, 'liftoff', { kind: 'STICKER', file: 'sticker-rocket.webp', altText: 'A rocket' });
-  await sendEmoji('The new logo is ready', team, tokens().mate);
-  await request('send_message', { channel, body: `:${rocket.name}:`, sticker_id: rocket.id }, tokens().mate);
-  for (const host of ['standalone', 'scope'] as const) {
-    for (const [size, viewport] of [['desktop', { width: 1200, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
+for (const host of ['standalone', 'scope'] as const) {
+  for (const [size, viewport] of [['desktop', { width: 1200, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
+    test(`pictures of a team set, dark and light: ${host}, ${size}`, async ({ page }) => {
+      test.skip(!SHOTS, 'only when CUSTOM_MEDIA_SHOTS_DIR is set');
+      test.setTimeout(90_000);
+      const team = await upload(tokens().mate, 'gold-star', { altText: 'A gold star' });
+      await upload(manager(), 'gold-star', { team: false, altText: 'A gold star' });
+      const rocket = await upload(tokens().mate, 'liftoff', { kind: 'STICKER', file: 'sticker-rocket.webp', altText: 'A rocket' });
+      await sendEmoji('The new logo is ready', team, tokens().mate);
+      await request('send_message', { channel, body: `:${rocket.name}:`, sticker_id: rocket.id }, tokens().mate);
       for (const theme of ['dark', 'light'] as const) {
         const shot = async (name: string) => {
           await page.waitForTimeout(350); // Transitions.
@@ -200,15 +203,6 @@ test('pictures of a team set, dark and light, wide and narrow, in standalone and
         await picker.getByRole('tab', { name: TEAM.name }).click();
         await shot('picker-team');
         await page.keyboard.press('Escape');
-        const settings = page.getByRole('button', { name: 'Settings', exact: true });
-        if (!(await settings.isVisible().catch(() => false))) {
-          const menu = page.getByRole('button', { name: /channels|sidebar|menu/i }).first();
-          if (await menu.isVisible().catch(() => false)) await menu.click();
-        }
-        if (!(await settings.isVisible().catch(() => false))) {
-          console.log(`no settings button: ${host} ${size}`);
-          continue;
-        }
         const panel = await openSettings(page);
         await panel.locator('void-segmented-control[aria-label="Scope"]').getByText('Team', { exact: true }).click();
         await shot('settings-upload');
@@ -216,6 +210,6 @@ test('pictures of a team set, dark and light, wide and narrow, in standalone and
         await panel.locator('.sf-custom-media__row').first().scrollIntoViewIfNeeded();
         await shot('settings-library');
       }
-    }
+    });
   }
-});
+}

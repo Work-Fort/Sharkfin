@@ -160,7 +160,7 @@ func (h *RESTHandler) compareRights(plan *activationPlan) error {
 				return fmt.Errorf("get permissions of %s: %w", ident.Role, err)
 			}
 		}
-		c := rightsComparison{h: h, old: plan.base.pol, new: plan.pol, role: ident.Role, perms: perms[ident.Role], was: people.subject(ident), is: after.subject(ident)}
+		c := rightsComparison{h: h, old: plan.base.pol, new: plan.pol, role: ident.Role, perms: effectivePermissions(perms[ident.Role], ident.External), was: people.subject(ident), is: after.subject(ident)}
 		if err := c.compare(ident, channels); err != nil {
 			return err
 		}
