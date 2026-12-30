@@ -46,7 +46,9 @@ func TestCLISettingsParityWebhooksAPIKeysMentionGroups(t *testing.T) {
 				cmd.Env = append(cmd.Env, kv)
 			}
 		}
-		cmd.Env = append(cmd.Env, "XDG_CONFIG_HOME="+dir, "XDG_STATE_HOME="+dir, "SHARKFIN_TOKEN="+token)
+		cmd.Env = append(cmd.Env, "XDG_CONFIG_HOME="+dir, "XDG_STATE_HOME="+dir, "SHARKFIN_TOKEN="+token,
+			// A race-enabled binary otherwise sleeps for 1s when it exits.
+			"GORACE=atexit_sleep_ms=0")
 		var out, errOut bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &errOut
 		err = cmd.Run()
