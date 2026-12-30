@@ -72,6 +72,10 @@ func TestWSSend_IdempotencyKey(t *testing.T) {
 
 		first := wsReq(t, e.dial("alice"), "send_message", map[string]any{"channel": "eng", "body": "one", "idempotency_key": "k1"}, "1")
 		require.True(t, *first.OK, wsData(t, first.D))
+		// The reply precedes the broadcast, and broadcasts from different
+		// connections are unordered: hear "one" before sending on another one.
+		require.Contains(t, wsData(t, readNewMessage(t, bob).D), `"one"`)
+
 		alice := e.dial("alice")
 		again := wsReq(t, alice, "send_message", map[string]any{"channel": "eng", "body": "one", "idempotency_key": "k1"}, "2")
 		require.True(t, *again.OK, wsData(t, again.D))
@@ -79,15 +83,9 @@ func TestWSSend_IdempotencyKey(t *testing.T) {
 		next := wsReq(t, alice, "send_message", map[string]any{"channel": "eng", "body": "two", "idempotency_key": "k2"}, "3")
 		require.True(t, *next.OK)
 
-		// Bob hears each message once: "two" follows "one" directly.
-		var heard []string
-		for len(heard) < 2 {
-			if env := readWSEnvelope(t, bob); env.Type == "message.new" {
-				heard = append(heard, wsData(t, env.D))
-			}
-		}
-		require.Contains(t, heard[0], `"one"`)
-		require.Contains(t, heard[1], `"two"`)
+		// Bob hears each message once: the retry, sent before "two" on the same
+		// connection, was not broadcast.
+		require.Contains(t, wsData(t, readNewMessage(t, bob).D), `"two"`)
 
 		// Keys belong to one sender and one channel.
 		other := wsReq(t, alice, "send_message", map[string]any{"channel": "ops", "body": "one", "idempotency_key": "k1"}, "4")
