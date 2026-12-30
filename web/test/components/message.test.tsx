@@ -633,6 +633,24 @@ describe('Message', () => {
     expect(el.querySelector('void-emoji-picker')).toBeFalsy();
   });
 
+  it('offers References in the Reply menu, for a message that has a number', () => {
+    const onShowReferences = vi.fn();
+    const menuOf = (seq?: number) => {
+      const el = renderInto(() => (
+        <Message channel="sharkfin" messageId={99} messageSeq={seq} from="alice" body="hi" sentAt="2026-12-12T10:00:00Z" onShowReferences={onShowReferences} />
+      ));
+      const popover = el.querySelector('void-popover.sf-msg__reply-popover') as HTMLElement;
+      popover.dispatchEvent(new CustomEvent('void-open', { bubbles: true }));
+      return popover.querySelector('void-menu.sf-msg__reply-menu') as HTMLElement;
+    };
+    const items = (menu: HTMLElement) => Array.from(menu.querySelectorAll('void-menu-item')).map((n) => n.textContent?.trim());
+    const menu = menuOf(5);
+    expect(items(menu)).toEqual(['Copy link to clipboard', 'References']);
+    menu.dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value: 'references' } }));
+    expect(onShowReferences).toHaveBeenCalledExactlyOnceWith(99);
+    expect(items(menuOf())).toEqual(['Copy link to clipboard']);
+  });
+
   it('offers Message info in the Reply menu and marks the message active while shown', () => {
     const onShowInfo = vi.fn();
     const [active, setActive] = createSignal(false);

@@ -569,6 +569,67 @@ void-list-item.sf-channel-item--child {
   margin-inline: auto;
   padding-block-start: var(--void-space-md);
 }
+/* The later messages that link to a message, in a dialog. */
+.sf-refs__heading {
+  margin: 0 0 var(--void-space-sm);
+  font-size: var(--void-text-sm);
+  font-weight: 600;
+  color: var(--void-color-text-muted);
+}
+.sf-refs__list {
+  display: flex;
+  flex-direction: column;
+}
+.sf-refs__item {
+  min-width: 0;
+  padding-block: var(--void-space-sm);
+}
+.sf-refs__item:first-child {
+  padding-block-start: 0;
+}
+.sf-refs__item + .sf-refs__item {
+  border-block-start: 1px solid var(--void-color-border);
+}
+.sf-refs__context {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--void-space-sm);
+  font-size: var(--void-text-sm);
+}
+.sf-refs__channel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.sf-refs__view {
+  flex: none;
+}
+/* Reading only: what can be done with a message is in its channel. */
+.sf-refs .sf-msg__actions-col {
+  display: none;
+}
+/* So no row is the one in use. */
+.sf-refs .sf-refs__list .sf-refs__item .sf-msg.sf-msg {
+  --sf-msg-active: 0;
+}
+.sf-refs__notice {
+  padding-block: var(--void-space-md);
+}
+.sf-refs__more {
+  display: flex;
+  width: fit-content;
+  margin: var(--void-space-sm) auto 0;
+}
+@media (pointer: coarse) {
+  .sf-refs__view,
+  .sf-refs__more {
+    --void-button-height: var(--void-hit-target, 2.75rem);
+    min-height: var(--void-hit-target, 2.75rem);
+  }
+}
 .sf-decisions__more {
   align-self: center;
   margin-block-end: var(--void-space-lg);
