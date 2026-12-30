@@ -457,12 +457,14 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 	// Phase 2: check membership (and @mentions of non-members who may read the channel) outside the
 	// lock, and classify the message for each recipient's desktop.
 	t0 := time.Now()
-	// frameKey is what recipients differ in: the notify value, and whether they
-	// see custom media.
-	type frameKey struct {
-		notify string
-		emojis bool
+	// frameKey is what recipients differ in: the notify value, and which of the
+	// custom media they see.
+	type frameKey struct{ notify, sees string }
+	var assets []*domain.CustomMedia
+	if hasCustom {
+		assets = msg.Assets()
 	}
+	views := map[string]mediaViewer{}
 	notify := make(map[string]frameKey, len(targets)) // by eligible username
 	for _, t := range targets {
 		if !checkPolicyChannelAccess(polRel, t.authIdentity, channelUUID, channelName, access, "read") {
@@ -474,8 +476,9 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 				readableWithoutJoining(store, polRel, t.authIdentity, ch, t.identityID)) {
 			key := frameKey{notify: desktopNotify(store, msgEvent, t.username, t.identityID)}
 			if hasCustom {
-				ok, err := authorizer{store, polRel}.Has(t.username, policy.CapEmojiUse)
-				key.emojis = err == nil && ok
+				var v mediaViewer
+				key.sees, v = authorizer{store, polRel}.viewer(t.username).among(assets)
+				views[key.sees] = v
 			}
 			notify[t.username] = key
 		}
@@ -486,7 +489,7 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 	for _, v := range notify {
 		if _, ok := frames[v]; !ok {
 			d.Notify = v.notify
-			custom := fortViewer(v.emojis).fields(msg.Body, msg.CustomContent)
+			custom := views[v.sees].fields(msg.Body, msg.CustomContent)
 			d.Body, d.CustomEmojiSpans, d.CustomEmojis, d.Sticker = custom.body, custom.spans, custom.emojis, custom.sticker
 			frames[v] = marshalEvent("message.new", d)
 		}
@@ -887,10 +890,9 @@ func (h *Hub) BroadcastReaction(ev domain.ReactionEvent, store domain.Store) {
 	if !ev.Added {
 		evType = domain.EventReactionRemoved
 	}
-	frames := map[bool][]byte{} // by whether the recipient sees custom media
-	frame := func(emojis bool) []byte {
-		if frames[emojis] == nil {
-			v := fortViewer(emojis)
+	frames := map[string][]byte{} // by which of the custom media the recipient sees
+	frame := func(sees string, v mediaViewer) []byte {
+		if frames[sees] == nil {
 			d := &sharkfinv1.ReactionChanged{
 				Channel:     ev.ChannelName,
 				ChannelUuid: ev.ChannelUUID,
@@ -901,11 +903,19 @@ func (h *Hub) BroadcastReaction(ev domain.ReactionEvent, store domain.Store) {
 				Reactions:   protoReactions(ev.Reactions, v),
 			}
 			d.Emoji, d.CustomEmojiId, d.CustomEmoji = v.reaction(ev.Emoji, ev.Custom)
-			frames[emojis] = marshalEvent(evType, d)
+			frames[sees] = marshalEvent(evType, d)
 		}
-		return frames[emojis]
+		return frames[sees]
 	}
-	hasCustom := ev.Custom != nil || slices.ContainsFunc(ev.Reactions, func(g domain.ReactionGroup) bool { return g.Custom != nil })
+	var assets []*domain.CustomMedia
+	if ev.Custom != nil {
+		assets = append(assets, ev.Custom)
+	}
+	for _, g := range ev.Reactions {
+		if g.Custom != nil {
+			assets = append(assets, g.Custom)
+		}
+	}
 
 	type target struct {
 		username     string
@@ -939,12 +949,7 @@ func (h *Hub) BroadcastReaction(ev domain.ReactionEvent, store domain.Store) {
 			continue
 		}
 		if ok, err := memberOrOpen(store, polRel, t.authIdentity, channel, t.identityID); err == nil && ok {
-			emojis := false
-			if hasCustom {
-				ok, err := authorizer{store, polRel}.Has(t.username, policy.CapEmojiUse)
-				emojis = err == nil && ok
-			}
-			eligible[t.username] = frame(emojis)
+			eligible[t.username] = frame(authorizer{store, polRel}.viewer(t.username).among(assets))
 		}
 	}
 

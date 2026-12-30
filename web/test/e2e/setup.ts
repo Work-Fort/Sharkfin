@@ -246,6 +246,15 @@ export default async function globalSetup() {
       poster: await signJWT(`model-poster-${i}-id`, `model-poster-${browser}`, 'Mona Poster', 'user'),
     };
   }
+  // Emojis of a team: two of its members and someone outside it, in each browser.
+  const teamMediaTokens: Record<string, { member: string; mate: string; outsider: string }> = {};
+  for (const [i, browser] of ['chromium', 'webkit'].entries()) {
+    teamMediaTokens[browser] = {
+      member: await signJWT(`tmedia-member-${i}-id`, `tmedia-member-${browser}`, 'Mia Member', 'user'),
+      mate: await signJWT(`tmedia-mate-${i}-id`, `tmedia-mate-${browser}`, 'Max Mate', 'user'),
+      outsider: await signJWT(`tmedia-outsider-${i}-id`, `tmedia-outsider-${browser}`, 'Otis Outsider', 'user'),
+    };
+  }
   // Videos in the gallery of their message: who reads them and who posts them, in each browser.
   const videoTokens: Record<string, { reader: string; poster: string }> = {};
   for (const [i, browser] of ['chromium', 'webkit'].entries()) {
@@ -282,7 +291,13 @@ export default async function globalSetup() {
     id: 't-workfort',
     slug: 'workfort',
     members: ['alice-id', 'typist-1-id', 'typist-2-id', 'notif-1-id', 'notif-2-id'].map((principal) => ({ kind: 'user', principal })),
-  }]));
+  }, {
+    // The team of custom-media-team.spec.ts. overseer manages the emojis too.
+    id: 'tm-design',
+    slug: 'design',
+    display_name: 'Design Guild',
+    members: ['tmedia-member-0-id', 'tmedia-member-1-id', 'tmedia-mate-0-id', 'tmedia-mate-1-id', 'overseer-id'].map((principal) => ({ kind: 'user', principal })),
+}]));
   hive = spawn('/tmp/sharkfin-e2e-hivestub', [hiveDir, teamsPath], { stdio: ['ignore', 'pipe', 'inherit'] });
   const hiveFiles = await new Promise<{ url: string; ca: string; cert: string; key: string }>((resolve, reject) => {
     let out = '';
@@ -394,7 +409,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, holdsDaemonAddr, passportUrl: `http://127.0.0.1:${jwksPort}`, adminToken, aliceToken, agentToken, superAdminToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, modelTokens, videoTokens, statsTokens, flowUrl: flow.url, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, holdsDaemonAddr, passportUrl: `http://127.0.0.1:${jwksPort}`, adminToken, aliceToken, agentToken, superAdminToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, modelTokens, videoTokens, teamMediaTokens, statsTokens, flowUrl: flow.url, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.

@@ -89,7 +89,7 @@ function createStores() {
   const permissions = _permissions!;
   const holds = createHoldStore(client, permissions.can);
   const media = createMediaStore(client, permissions.can);
-  const customMedia = createCustomMediaStore(client, permissions.can);
+  const customMedia = createCustomMediaStore(client, permissions.can, channels.myTeams);
   const uploads = createUploadStore(client, { media, sendMessage: messages.sendMessage });
   const attachmentLinks = createAttachmentLinks(client, (urls) => {
     messages.applyAttachmentUrls(urls);

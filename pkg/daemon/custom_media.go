@@ -54,29 +54,57 @@ type mediaViewer func(*domain.CustomMedia) bool
 
 func (v mediaViewer) sees(m *domain.CustomMedia) bool { return v != nil && m != nil && v(m) }
 
-// viewer returns what username may see: with emoji:use, the assets of the whole
-// fort. Team sets don't exist yet, so nobody sees one. The permission is read
-// on first use.
+// viewer returns what username may see, with emoji:use: the assets of the whole
+// fort and those of the Hive teams they are in now. Being in a channel or DM
+// with an asset gives nothing. The permission is read on first use, the teams
+// every time; while they can't be told, nobody is in one.
 func (a authorizer) viewer(username string) mediaViewer {
-	var use *bool
+	var who *domain.Identity // nil without emoji:use
+	asked := false
 	return func(m *domain.CustomMedia) bool {
-		if m.Scope != domain.CustomMediaScopeFort {
-			return false
-		}
-		if use == nil {
-			ok, err := a.Has(username, policy.CapEmojiUse)
+		if !asked {
+			asked = true
+			ident, err := a.store.GetIdentityByUsername(username)
+			ok := false
+			if err == nil {
+				ok, err = a.Has(username, policy.CapEmojiUse)
+			}
 			if err != nil {
 				log.Warn("custom media: check permission", "username", username, "err", err)
-				ok = false
+			} else if ok {
+				who = ident
 			}
-			use = &ok
 		}
-		return *use
+		if who == nil {
+			return false
+		}
+		switch m.Scope {
+		case domain.CustomMediaScopeFort:
+			return true
+		case domain.CustomMediaScopeTeam:
+			return a.policy.InTeamID(m.TeamID, targetPerson(*who))
+		}
+		return false
 	}
 }
 
-func fortViewer(use bool) mediaViewer {
-	return func(m *domain.CustomMedia) bool { return use && m.Scope == domain.CustomMediaScopeFort }
+// among decides about the assets once. Readers with the same key see the same
+// ones, and the viewer returned never changes its answer, so that they can share
+// an encoded event.
+func (v mediaViewer) among(assets []*domain.CustomMedia) (key string, fixed mediaViewer) {
+	seen := map[string]bool{}
+	var b strings.Builder
+	for _, m := range assets {
+		if _, ok := seen[m.ID]; !ok {
+			seen[m.ID] = v.sees(m)
+		}
+		if seen[m.ID] {
+			b.WriteByte('1')
+		} else {
+			b.WriteByte('0')
+		}
+	}
+	return b.String(), func(m *domain.CustomMedia) bool { return seen[m.ID] }
 }
 
 // --- Proto ---
@@ -109,6 +137,16 @@ func protoCustomAsset(m *domain.CustomMedia) *sharkfinv1.CustomMediaAsset {
 		out.Scope = sharkfinv1.CustomMediaScope_CUSTOM_MEDIA_SCOPE_TEAM
 	}
 	out.MediaUrl, out.StillUrl = customMediaURLs(m)
+	return out
+}
+
+// managedAsset is an asset for someone who manages it, without links to images
+// that they may not see.
+func (v mediaViewer) managedAsset(m *domain.CustomMedia) *sharkfinv1.CustomMediaAsset {
+	out := protoCustomAsset(m)
+	if !v.sees(m) {
+		out.MediaUrl, out.StillUrl = "", ""
+	}
 	return out
 }
 
@@ -372,14 +410,26 @@ func checkCustomMediaText(name, altText *string) error {
 	return nil
 }
 
+// customMediaScope reads a scope with its team_id, which only a team has.
+func customMediaScope(scope, teamID string) (string, error) {
+	switch {
+	case scope == sharkfinv1.CustomMediaScope_CUSTOM_MEDIA_SCOPE_FORT.String() && teamID == "":
+		return domain.CustomMediaScopeFort, nil
+	case scope == sharkfinv1.CustomMediaScope_CUSTOM_MEDIA_SCOPE_TEAM.String() && teamID != "":
+		return domain.CustomMediaScopeTeam, nil
+	}
+	return "", refuse(domain.CustomMediaInvalidScope, "scope must be CUSTOM_MEDIA_SCOPE_FORT without a team_id, or CUSTOM_MEDIA_SCOPE_TEAM with one")
+}
+
 // customMediaUpload is the text part of an upload.
 type customMediaUpload map[string]string
 
 func (u customMediaUpload) asset(byID string) (*domain.CustomMedia, error) {
-	if u["scope"] != sharkfinv1.CustomMediaScope_CUSTOM_MEDIA_SCOPE_FORT.String() || u["team_id"] != "" {
-		return nil, refuse(domain.CustomMediaInvalidScope, "scope must be CUSTOM_MEDIA_SCOPE_FORT, without a team_id")
+	m := &domain.CustomMedia{ID: domain.NewCustomMediaID(), TeamID: u["team_id"], Name: u["name"], AltText: u["alt_text"], CreatedByID: byID}
+	var err error
+	if m.Scope, err = customMediaScope(u["scope"], m.TeamID); err != nil {
+		return nil, err
 	}
-	m := &domain.CustomMedia{ID: domain.NewCustomMediaID(), Scope: domain.CustomMediaScopeFort, Name: u["name"], AltText: u["alt_text"], CreatedByID: byID}
 	switch u["kind"] {
 	case sharkfinv1.CustomMediaKind_CUSTOM_MEDIA_KIND_EMOJI.String():
 		m.Kind = domain.CustomMediaEmoji
@@ -392,14 +442,22 @@ func (u customMediaUpload) asset(byID string) (*domain.CustomMedia, error) {
 }
 
 // readCustomMediaUpload reads the text parts and then the file, which must come
-// last. It stops reading at the kind's byte limit.
-func readCustomMediaUpload(mr *multipart.Reader, limits domain.CustomMediaLimits, byID string) (*domain.CustomMedia, []byte, error) {
+// last. It stops reading at the kind's byte limit, and doesn't read a file that
+// authorize refuses.
+func readCustomMediaUpload(mr *multipart.Reader, limits domain.CustomMediaLimits, byID string, authorize func(*domain.CustomMedia) error) (*domain.CustomMedia, []byte, error) {
 	malformed := func(msg string) error { return refuse(domain.CustomMediaInvalidMetadata, msg) }
 	fields := customMediaUpload{}
+	asset := func() (*domain.CustomMedia, error) {
+		m, err := fields.asset(byID)
+		if err != nil {
+			return nil, err
+		}
+		return m, authorize(m)
+	}
 	for {
 		part, err := mr.NextPart()
 		if errors.Is(err, io.EOF) {
-			if _, err := fields.asset(byID); err != nil {
+			if _, err := asset(); err != nil {
 				return nil, nil, err
 			}
 			return nil, nil, refuse(domain.CustomMediaInvalidMedia, "the part file is missing")
@@ -424,7 +482,7 @@ func readCustomMediaUpload(mr *multipart.Reader, limits domain.CustomMediaLimits
 			fields[name] = string(value)
 			continue
 		}
-		m, err := fields.asset(byID)
+		m, err := asset()
 		if err != nil {
 			return nil, nil, err
 		}
@@ -480,9 +538,50 @@ func processCustomMedia(ctx context.Context, file []byte, kind string, limits do
 
 // --- POST /api/v1/custom-media ---
 
+// customMediaUploader returns who may upload what: with emoji:manage, for the
+// fort and any team, and with emoji:upload, for the teams the caller is in now.
+// It refuses callers with neither.
+func (h *RESTHandler) customMediaUploader(identity *domain.Identity) (func(*domain.CustomMedia) error, error) {
+	auth := authorizer{h.store, h.policy}
+	manages, err := auth.Has(identity.Username, policy.CapEmojiManage)
+	if err != nil {
+		return nil, err
+	}
+	if !manages {
+		if err := auth.requireCustom(identity.Username, policy.CapEmojiUpload); err != nil {
+			return nil, err
+		}
+	}
+	return func(m *domain.CustomMedia) error {
+		if !manages {
+			switch {
+			case m.Scope != domain.CustomMediaScopeTeam:
+				return refuse(domain.CustomMediaPermissionDenied, "permission denied: "+policy.CapEmojiManage)
+			case !h.policy.InTeamID(m.TeamID, targetPerson(*identity)):
+				// The same for a team that doesn't exist, so that nobody can find out.
+				return refuse(domain.CustomMediaPermissionDenied, "You can only upload to your own teams.")
+			}
+			return nil
+		}
+		if m.Scope == domain.CustomMediaScopeTeam {
+			if team, err := h.teams.CurrentTeam(m.TeamID); err != nil {
+				return refuse(domain.CustomMediaInvalidScope, "teams can't be checked now: "+err.Error())
+			} else if team == nil {
+				return refuse(domain.CustomMediaInvalidScope, "no such team")
+			}
+		}
+		return nil
+	}, nil
+}
+
 func (h *RESTHandler) handleUploadCustomMedia(w http.ResponseWriter, r *http.Request) {
-	identity := h.customMediaCaller(w, r, policy.CapEmojiManage)
+	identity := h.customMediaCaller(w, r)
 	if identity == nil {
+		return
+	}
+	authorize, err := h.customMediaUploader(identity)
+	if err != nil {
+		writeCustomMediaError(w, "upload", err)
 		return
 	}
 	svc := h.media
@@ -512,7 +611,7 @@ func (h *RESTHandler) handleUploadCustomMedia(w http.ResponseWriter, r *http.Req
 		writeCustomMediaError(w, "upload", refuse(domain.CustomMediaInvalidMetadata, "the body must be multipart/form-data"))
 		return
 	}
-	m, file, err := readCustomMediaUpload(mr, limits, identity.ID)
+	m, file, err := readCustomMediaUpload(mr, limits, identity.ID, authorize)
 	if err != nil {
 		writeCustomMediaError(w, "upload", err)
 		return
@@ -527,12 +626,17 @@ func (h *RESTHandler) handleUploadCustomMedia(w http.ResponseWriter, r *http.Req
 		writeCustomMediaError(w, "upload", err)
 		return
 	}
+	// Reading and decoding takes time, in which the caller may have left the team.
+	if err := authorize(m); err != nil {
+		writeCustomMediaError(w, "upload", err)
+		return
+	}
 	if err := svc.storeCustomMedia(r.Context(), m, img); err != nil {
 		writeCustomMediaError(w, "upload", err)
 		return
 	}
 	h.customMediaChanged("created", m)
-	writeWire(w, http.StatusCreated, protoCustomAsset(m))
+	writeWire(w, http.StatusCreated, authorizer{h.store, h.policy}.viewer(identity.Username).managedAsset(m))
 }
 
 // storeCustomMedia stores the files and then publishes the asset. Without the
@@ -567,7 +671,7 @@ func (m *MediaService) storeCustomMedia(ctx context.Context, a *domain.CustomMed
 
 // customMediaPageOf reads cursor and limit.
 func customMediaPageOf(q url.Values) (domain.CustomMediaFilter, error) {
-	f := domain.CustomMediaFilter{FortOnly: true, Limit: customMediaPage}
+	f := domain.CustomMediaFilter{Limit: customMediaPage}
 	var err error
 	if v := q.Get("limit"); v != "" {
 		if f.Limit, err = strconv.Atoi(v); err != nil || f.Limit < 0 {
@@ -598,14 +702,53 @@ func (h *RESTHandler) listCustomMedia(f domain.CustomMediaFilter) ([]domain.Cust
 	return list, strconv.FormatInt(list[limit-1].Num, 10), nil
 }
 
+// customMediaAudience returns what of the catalog identity may list: the fort's
+// assets and those of the teams they are in now, narrowed by scope and team_id.
+// A team they aren't in looks like one without assets.
+func (h *RESTHandler) customMediaAudience(identity *domain.Identity, q url.Values) (*domain.CustomMediaAudience, error) {
+	scope, teamID := q.Get("scope"), q.Get("team_id")
+	switch scope {
+	case "", sharkfinv1.CustomMediaScope_CUSTOM_MEDIA_SCOPE_UNSPECIFIED.String():
+		scope = ""
+	case sharkfinv1.CustomMediaScope_CUSTOM_MEDIA_SCOPE_TEAM.String():
+	case sharkfinv1.CustomMediaScope_CUSTOM_MEDIA_SCOPE_FORT.String():
+		if teamID == "" {
+			return &domain.CustomMediaAudience{Fort: true}, nil
+		}
+		fallthrough
+	default:
+		return nil, refuse(domain.CustomMediaInvalidScope, "invalid scope")
+	}
+	out := &domain.CustomMediaAudience{Fort: scope == "" && teamID == ""}
+	teams, _ := h.teams.Teams() // none while they can't be told
+	for i := range teams {
+		if t := &teams[i]; (teamID == "" || t.ID == teamID) && t.HasMember(identity.AuthID, identity.GrantName()) {
+			out.TeamIDs = append(out.TeamIDs, t.ID)
+		}
+	}
+	return out, nil
+}
+
 // --- GET /api/v1/custom-media ---
 
 func (h *RESTHandler) handleListCustomMedia(w http.ResponseWriter, r *http.Request) {
-	if h.customMediaCaller(w, r, policy.CapEmojiUse) == nil {
+	identity := h.customMediaCaller(w, r, policy.CapEmojiUse)
+	if identity == nil {
 		return
 	}
 	q := r.URL.Query()
 	f, err := customMediaPageOf(q)
+	if err == nil {
+		f.Audience, err = h.customMediaAudience(identity, q)
+	}
+	if v := q.Get("mine"); v != "" && err == nil {
+		mine, perr := strconv.ParseBool(v)
+		if perr != nil {
+			err = refuse(domain.CustomMediaInvalidMetadata, "invalid mine")
+		} else if mine {
+			f.CreatedByID = identity.ID
+		}
+	}
 	if err == nil {
 		f.Query = strings.Trim(q.Get("q"), ": ")
 		switch q.Get("kind") {
@@ -638,23 +781,43 @@ func (h *RESTHandler) handleListCustomMedia(w http.ResponseWriter, r *http.Reque
 	writeWire(w, http.StatusOK, res)
 }
 
-// managedCustomMedia returns the asset of {id}, unless it is hidden.
-func (h *RESTHandler) managedCustomMedia(id string) (*domain.CustomMedia, error) {
-	m, err := h.store.GetCustomMedia(id)
-	if err == nil && !fortViewer(true)(m) {
-		return nil, domain.ErrCustomMediaNotFound
+// managedCustomMedia returns the asset of {id} for someone who may change it:
+// with emoji:manage any, otherwise one that identity uploaded for a team they
+// are still in. Everything else is refused alike, whether it exists or not.
+func (h *RESTHandler) managedCustomMedia(identity *domain.Identity, id string) (*domain.CustomMedia, error) {
+	auth := authorizer{h.store, h.policy}
+	denied := auth.requireCustom(identity.Username, policy.CapEmojiManage)
+	var refused *domain.CustomMediaError
+	if denied != nil && !errors.As(denied, &refused) {
+		return nil, denied
 	}
-	return m, err
+	m, err := h.store.GetCustomMedia(id)
+	if denied == nil {
+		return m, err
+	}
+	if err != nil && !errors.As(err, &refused) {
+		return nil, err
+	}
+	if err != nil || m.Scope != domain.CustomMediaScopeTeam || m.CreatedByID != identity.ID || !auth.viewer(identity.Username).sees(m) {
+		return nil, denied
+	}
+	return m, nil
 }
 
 // --- PATCH /api/v1/custom-media/{id} ---
 
 func (h *RESTHandler) handleUpdateCustomMedia(w http.ResponseWriter, r *http.Request) {
-	if h.customMediaCaller(w, r, policy.CapEmojiManage) == nil {
+	identity := h.customMediaCaller(w, r)
+	if identity == nil {
+		return
+	}
+	m, err := h.managedCustomMedia(identity, r.PathValue("id"))
+	if err != nil {
+		writeCustomMediaError(w, "update custom media", err)
 		return
 	}
 	var req sharkfinv1.UpdateCustomMediaRequest
-	_, err := decodeRequest(http.MaxBytesReader(w, r.Body, 16<<10), &req)
+	_, err = decodeRequest(http.MaxBytesReader(w, r.Body, 16<<10), &req)
 	switch {
 	case err != nil:
 		err = refuse(domain.CustomMediaInvalidMetadata, err.Error())
@@ -663,11 +826,7 @@ func (h *RESTHandler) handleUpdateCustomMedia(w http.ResponseWriter, r *http.Req
 	default:
 		err = checkCustomMediaText(req.Name, req.AltText)
 	}
-	var m *domain.CustomMedia
 	changed := false
-	if err == nil {
-		m, err = h.managedCustomMedia(r.PathValue("id"))
-	}
 	if err == nil {
 		m, changed, err = h.store.UpdateCustomMedia(m.ID, req.Name, req.AltText)
 	}
@@ -678,17 +837,17 @@ func (h *RESTHandler) handleUpdateCustomMedia(w http.ResponseWriter, r *http.Req
 	if changed {
 		h.customMediaChanged("updated", m)
 	}
-	writeWire(w, http.StatusOK, protoCustomAsset(m))
+	writeWire(w, http.StatusOK, authorizer{h.store, h.policy}.viewer(identity.Username).managedAsset(m))
 }
 
 // --- DELETE /api/v1/custom-media/{id} ---
 
 func (h *RESTHandler) handleRetireCustomMedia(w http.ResponseWriter, r *http.Request) {
-	identity := h.customMediaCaller(w, r, policy.CapEmojiManage)
+	identity := h.customMediaCaller(w, r)
 	if identity == nil {
 		return
 	}
-	m, err := h.managedCustomMedia(r.PathValue("id"))
+	m, err := h.managedCustomMedia(identity, r.PathValue("id"))
 	changed := false
 	if err == nil {
 		m, changed, err = h.store.RetireCustomMedia(m.ID, identity.ID)
@@ -750,9 +909,11 @@ func (h *RESTHandler) serveCustomMedia(w http.ResponseWriter, r *http.Request, s
 // --- GET /api/v1/admin/custom-media/audit ---
 
 func (h *RESTHandler) handleCustomMediaAudit(w http.ResponseWriter, r *http.Request) {
-	if h.customMediaCaller(w, r, policy.CapEmojiManage) == nil {
+	identity := h.customMediaCaller(w, r, policy.CapEmojiManage)
+	if identity == nil {
 		return
 	}
+	viewer := authorizer{h.store, h.policy}.viewer(identity.Username)
 	f, err := customMediaPageOf(r.URL.Query())
 	f.IncludeRetired = true
 	var list []domain.CustomMedia
@@ -765,7 +926,7 @@ func (h *RESTHandler) handleCustomMediaAudit(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	for i := range list {
-		rec := &sharkfinv1.CustomMediaAuditRecord{Asset: protoCustomAsset(&list[i]), CreatedBy: list[i].CreatedBy, RetiredBy: list[i].RetiredBy}
+		rec := &sharkfinv1.CustomMediaAuditRecord{Asset: viewer.managedAsset(&list[i]), CreatedBy: list[i].CreatedBy, RetiredBy: list[i].RetiredBy}
 		if list[i].RetiredAt != nil {
 			rec.RetiredAt = timestamppb.New(*list[i].RetiredAt)
 		}

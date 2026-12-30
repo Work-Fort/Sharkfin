@@ -357,7 +357,7 @@ func (p *Policy) names(c *Capability) bool {
 // other sections, so channel:read here still needs a readable channel.
 func (p *Policy) Holds(s Subject, capability string, ch *ChannelInfo) bool {
 	c := FindCapability(capability)
-	if p == nil || c == nil {
+	if p == nil || c == nil || (c.Internal && s.External) {
 		return false
 	}
 	if p.IsSuperAdmin(s.Person) && !c.ExplicitOnly {
@@ -431,6 +431,8 @@ func LegacyPermission(capability string) string {
 		return ""
 	case c.Name == CapPresenceRead:
 		return "user_list"
+	case c.Name == CapEmojiUpload:
+		return "emoji:use"
 	case len(c.Aliases) == 0:
 		return ""
 	}

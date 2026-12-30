@@ -29,6 +29,7 @@ export type {
   ChannelReadCursors,
   ReadCursorUpdated,
   CustomMediaKind,
+  CustomMediaScope,
   CustomMediaAsset,
   CustomMediaRef,
   CustomEmojiSpan,

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRoot, flush } from 'solid-js';
+import { createRoot, createSignal, flush } from 'solid-js';
 import type { CustomMediaAsset } from '@workfort/sharkfin-client';
 import { createMockClient } from '../helpers';
 import { createCustomMediaStore, type CustomMediaCatalog } from '../../src/stores/custom-media';
 
 const asset = (n: number, over: Partial<CustomMediaAsset> = {}): CustomMediaAsset => ({
-  id: `cm_${n}`, kind: 'emoji', name: `emoji-${n}`, altText: `Number ${n}`, mediaUrl: `/m/${n}`, animated: false,
+  id: `cm_${n}`, kind: 'emoji', scope: 'fort', name: `emoji-${n}`, altText: `Number ${n}`, mediaUrl: `/m/${n}`, animated: false,
   width: 64, height: 64, bytes: 1, retired: false, createdAt: '2026-01-01T00:00:00Z', ...over,
 });
 
@@ -79,5 +79,45 @@ describe('custom media catalog', () => {
     dispose();
     client._emit('custom_media.updated', { action: 'created', asset: asset(5) });
     expect(client.off).toHaveBeenCalledWith('custom_media.updated', expect.any(Function));
+  });
+});
+
+describe('custom media of teams', () => {
+  it('reloads for another scope or when the teams change, and drops pushes from elsewhere', async () => {
+    const client = createMockClient() as ReturnType<typeof createMockClient> & { listCustomMedia: ReturnType<typeof vi.fn> };
+    client.listCustomMedia = vi.fn(async () => ({ assets: [] }));
+    const design = { id: 'tm_1', slug: 'design', name: 'Design Guild' };
+    const [teams, setTeams] = createSignal([design]);
+    const [scope, setScope] = createSignal<'fort' | { teamId: string } | undefined>({ teamId: 'tm_1' });
+    const settle = async () => {
+      flush();
+      await new Promise((r) => setTimeout(r));
+      flush();
+    };
+    let store!: ReturnType<typeof createCustomMediaStore>;
+    let catalog!: CustomMediaCatalog;
+    const dispose = createRoot((d) => {
+      store = createCustomMediaStore(client, (p) => p === 'emoji:upload', teams);
+      catalog = store.createCatalog({ scope });
+      return d;
+    });
+    await settle();
+    expect(client.listCustomMedia).toHaveBeenLastCalledWith({ teamId: 'tm_1', limit: 60 });
+    expect(store.canUpload()).toBe(true);
+    const own = asset(1, { scope: 'team', teamId: 'tm_1' });
+    expect(store.teamName(own)).toBe('Design Guild');
+    for (const a of [own, asset(2), asset(3, { scope: 'team', teamId: 'tm_2' })]) {
+      client._emit('custom_media.updated', { action: 'created', asset: a });
+      flush();
+    }
+    expect(catalog.assets().map((a) => a.id)).toEqual(['cm_1']);
+    setScope('fort');
+    await settle();
+    expect(client.listCustomMedia).toHaveBeenLastCalledWith({ scope: 'fort', limit: 60 });
+    setTeams([]);
+    await settle();
+    expect(client.listCustomMedia).toHaveBeenCalledTimes(3);
+    expect(store.canUpload()).toBe(false);
+    dispose();
   });
 });

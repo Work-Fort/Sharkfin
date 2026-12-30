@@ -34,6 +34,7 @@ type HiveMember struct {
 type HiveTeam struct {
 	ID             string       `json:"id"`
 	Slug           string       `json:"slug"`
+	DisplayName    string       `json:"display_name,omitempty"`
 	SharkfinHandle string       `json:"sharkfin_handle,omitempty"`
 	Members        []HiveMember `json:"members"`
 }

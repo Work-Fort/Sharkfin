@@ -156,7 +156,7 @@ interface SettingsDialogProps {
   open: boolean;
   /** Shows the server's settings too. Without it there are only the caller's own preferences. */
   canAdminister?: boolean;
-  /** The custom emojis and stickers, with a tab for those who manage them. */
+  /** The custom emojis and stickers, with a tab for those who may upload some. */
   customMedia?: CustomMediaStore;
   /** The caller may change the server's settings, the limits for uploads among them. */
   canSetLimits?: boolean;
@@ -180,7 +180,7 @@ interface SettingsDialogProps {
 export function SettingsDialog(props: SettingsDialogProps) {
   const [chosenTab, setActiveTab] = createSignal('preferences');
   const canAdminister = createMemo(() => Boolean(props.canAdminister));
-  const managedMedia = createMemo(() => (props.customMedia?.canManage() ? props.customMedia : undefined));
+  const managedMedia = createMemo(() => (props.customMedia?.canUpload() ? props.customMedia : undefined));
   const activeTab = () => {
     const tab = chosenTab();
     const allowed = tab === 'emojis' ? Boolean(managedMedia()) : canAdminister() || EVERYONES_TABS.has(tab);
