@@ -14,6 +14,7 @@ import (
 
 	"github.com/Work-Fort/sharkfin/cmd/admin"
 	"github.com/Work-Fort/sharkfin/cmd/agent"
+	"github.com/Work-Fort/sharkfin/cmd/apikey"
 	"github.com/Work-Fort/sharkfin/cmd/attachment"
 	"github.com/Work-Fort/sharkfin/cmd/backup"
 	"github.com/Work-Fort/sharkfin/cmd/card"
@@ -23,6 +24,7 @@ import (
 	"github.com/Work-Fort/sharkfin/cmd/handle"
 	"github.com/Work-Fort/sharkfin/cmd/history"
 	"github.com/Work-Fort/sharkfin/cmd/mcpbridge"
+	"github.com/Work-Fort/sharkfin/cmd/mentiongroup"
 	"github.com/Work-Fort/sharkfin/cmd/metadata"
 	"github.com/Work-Fort/sharkfin/cmd/policy"
 	"github.com/Work-Fort/sharkfin/cmd/presence"
@@ -36,6 +38,7 @@ import (
 	"github.com/Work-Fort/sharkfin/cmd/storage"
 	"github.com/Work-Fort/sharkfin/cmd/wakechannel"
 	"github.com/Work-Fort/sharkfin/cmd/watch"
+	"github.com/Work-Fort/sharkfin/cmd/webhook"
 	"github.com/Work-Fort/sharkfin/cmd/who"
 	"github.com/Work-Fort/sharkfin/pkg/config"
 )
@@ -155,6 +158,7 @@ func init() {
 
 	rootCmd.AddCommand(admin.NewAdminCmd())
 	rootCmd.AddCommand(agent.NewAgentCmd())
+	rootCmd.AddCommand(apikey.NewAPIKeyCmd())
 	rootCmd.AddCommand(backup.NewBackupCmd())
 	version := Version
 	if version == "" {
@@ -162,6 +166,7 @@ func init() {
 	}
 	rootCmd.AddCommand(daemon.NewDaemonCmd(version))
 	rootCmd.AddCommand(mcpbridge.NewMCPBridgeCmd())
+	rootCmd.AddCommand(mentiongroup.NewMentionGroupCmd())
 	rootCmd.AddCommand(metadata.NewMetadataCmd())
 	rootCmd.AddCommand(policy.NewPolicyCmd())
 	rootCmd.AddCommand(presence.NewPresenceCmd())
@@ -182,6 +187,7 @@ func init() {
 	rootCmd.AddCommand(storage.NewStorageCmd())
 	rootCmd.AddCommand(skills.NewSkillsCmd())
 	rootCmd.AddCommand(watch.NewWatchCmd())
+	rootCmd.AddCommand(webhook.NewWebhookCmd())
 	rootCmd.AddCommand(who.NewWhoCmd())
 
 	rootCmd.Version = Version
