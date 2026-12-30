@@ -5,6 +5,7 @@ import { readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import WebSocket from 'ws';
+import { chooseAction } from './channel-actions';
 
 // Wide enough for the channel's actions to be buttons in its header, not one menu.
 test.use({ viewport: { width: 1440, height: 720 } });
@@ -116,7 +117,7 @@ test('the display name is edited and cleared in the rename dialog, and keeps the
   const dialog = page.locator('void-dialog[open]').filter({ hasText: 'Rename Channel' });
   const field = dialog.locator('void-field').filter({ hasText: 'Display name' }).locator('input');
   const rename = async (value: string) => {
-    await page.locator('.sf-main__header void-button', { hasText: 'Rename' }).click();
+    await chooseAction(page, 'Rename');
     await field.fill(value);
     await page.screenshot({ path: testInfo.outputPath(`rename-${value ? 'set' : 'clear'}.png`) });
     await dialog.locator('void-dialog-actions void-button').last().click();

@@ -3,8 +3,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import WebSocket from 'ws';
 import { getConfig } from './scope-host';
+import { actionsButton, chooseAction, expectAction } from './channel-actions';
 
-// Wide enough for the channel's actions to be buttons in its header, not one menu.
 test.use({ viewport: { width: 1440, height: 720 } });
 
 const SHOTS = process.env.CHANNEL_VISIBILITY_SHOTS_DIR;
@@ -60,33 +60,32 @@ for (const theme of ['dark', 'light'] as const) {
       await expect(aliceItem).toHaveCount(0);
 
       await open(page, adminToken, channel, theme);
-      const header = page.locator('.sf-main__header');
       const dialog = page.locator('.sf-visibility-dialog');
-      const button = (root: typeof header, name: string) => root.locator('void-button', { hasText: new RegExp(`^\\s*${name}\\s*$`) });
+      const button = (root: typeof dialog, name: string) => root.locator('void-button', { hasText: new RegExp(`^\\s*${name}\\s*$`) });
 
       // Cancelling the warning changes nothing.
-      await button(header, 'Make public').click();
+      await chooseAction(page, 'Make public');
       await expect(dialog.getByText(WARNING)).toBeVisible();
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-make-public-${theme}.png` });
       await button(dialog, 'Cancel').click();
       await expect(dialog.getByText(WARNING)).toBeHidden();
-      await expect(button(header, 'Make public')).toBeVisible();
+      await expectAction(page, 'Make public');
       await expect(aliceItem).toHaveCount(0);
 
-      await button(header, 'Make public').click();
+      await chooseAction(page, 'Make public');
       await button(dialog, 'Make public').click();
-      await expect(button(header, 'Make private')).toBeVisible();
+      await expectAction(page, 'Make private');
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-now-public-${theme}.png` });
 
       // Alice's open session gains the channel, its history, and no control.
       await expect(aliceItem).toBeVisible();
       await aliceItem.click();
       await expect(alice.getByText(`early history of ${channel}`)).toBeVisible();
-      await expect(button(alice.locator('.sf-main__header'), 'Make private')).toHaveCount(0);
+      await expect(actionsButton(alice)).toHaveCount(0);
 
-      await button(header, 'Make private').click();
+      await chooseAction(page, 'Make private');
       await button(dialog, 'Make private').click();
-      await expect(button(header, 'Make public')).toBeVisible();
+      await expectAction(page, 'Make public');
       await expect(aliceItem).toHaveCount(0);
       await expect(alice.getByText(`early history of ${channel}`)).toHaveCount(0);
     } finally {
@@ -175,7 +174,7 @@ test.describe('on a phone', () => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('tab', { name: 'Archived' }).click();
     await button(page.locator('.sf-archived__row', { hasText: `#${renamed}` }), 'View').click();
-    await expect(button(header(page), 'Unarchive')).toBeVisible();
+    await expectAction(page, 'Unarchive');
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(header(page).getByText('Archived')).toBeVisible();
 

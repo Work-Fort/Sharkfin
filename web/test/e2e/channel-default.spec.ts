@@ -3,8 +3,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import WebSocket from 'ws';
 import { getConfig } from './scope-host';
+import { actionsButton, chooseAction, expectAction } from './channel-actions';
 
-// Wide enough for the channel's actions to be buttons in its header, not one menu.
 test.use({ viewport: { width: 1440, height: 720 } });
 
 const SHOTS = process.env.CHANNEL_DEFAULT_SHOTS_DIR;
@@ -60,18 +60,17 @@ for (const theme of ['dark', 'light'] as const) {
       const second = await other.newPage();
       await open(second, adminToken, channel, theme);
 
-      const header = page.locator('.sf-main__header');
       const dialog = page.locator('.sf-default-dialog');
-      await button(header, 'Make default').click();
+      await chooseAction(page, 'Make default');
       await expect(dialog.getByText('New users and agents will join this channel')).toBeVisible();
       await shot(page, 'desktop-dialog');
       await button(dialog, 'Cancel').click();
-      await expect(button(header, 'Make default')).toBeVisible();
+      await expectAction(page, 'Make default');
 
-      await button(header, 'Make default').click();
+      await chooseAction(page, 'Make default');
       await button(dialog, 'Make default').click();
-      await expect(button(header, 'Remove default')).toBeVisible();
-      await expect(button(second.locator('.sf-main__header'), 'Remove default')).toBeVisible();
+      await expectAction(page, 'Remove default');
+      await expectAction(second, 'Remove default');
       await shot(page, 'desktop-header');
 
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -82,9 +81,9 @@ for (const theme of ['dark', 'light'] as const) {
       await shot(page, 'desktop-settings');
       await page.keyboard.press('Escape');
 
-      await button(header, 'Remove default').click();
+      await chooseAction(page, 'Remove default');
       await button(dialog, 'Remove default').click();
-      await expect(button(header, 'Make default')).toBeVisible();
+      await expectAction(page, 'Make default');
     } finally {
       await other.close();
     }
@@ -117,5 +116,5 @@ for (const theme of ['dark', 'light'] as const) {
 test('someone without the permission gets no control', async ({ page }) => {
   await open(page, getConfig().aliceToken, 'lounge', 'dark');
   await expect(page.locator('.sf-main__header .sf-main__notify')).toBeVisible();
-  await expect(button(page.locator('.sf-main__header'), 'Make default')).toHaveCount(0);
+  await expect(actionsButton(page)).toHaveCount(0);
 });

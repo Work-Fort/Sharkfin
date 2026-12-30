@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createMemo, createSignal, onSettled } from 'solid-js';
+import { For, Show, createMemo, createSignal } from 'solid-js';
 import type { NotifyLevel } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
 import { NotifyMenu } from './notify-menu';
@@ -37,10 +37,6 @@ interface ChannelHeaderProps {
   onUnarchive?: () => void;
   can?: (permission: string) => boolean;
 }
-
-/** Up to this window width, an administrator's actions leave too little room for the name beside the sidebar. */
-export const NARROW_WIDTH = 1360;
-const NARROW = `(max-width: ${NARROW_WIDTH}px)`;
 
 export function ChannelHeader(props: ChannelHeaderProps) {
   const canInvite = createMemo(
@@ -85,16 +81,8 @@ export function ChannelHeader(props: ChannelHeaderProps) {
   const canUnarchive = createMemo(
     () => Boolean(props.archived) && !props.isDM && !!props.onUnarchive && Boolean(props.can?.('archive_channel')),
   );
-  // Where the actions don't fit they move into one menu.
-  const isNarrow = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.(NARROW)?.matches);
-  const [compact, setCompact] = createSignal(isNarrow());
   const [menuOpen, setMenuOpen] = createSignal(false);
-  onSettled(() => {
-    const mql = window.matchMedia?.(NARROW);
-    const sync = () => setCompact(isNarrow());
-    mql?.addEventListener?.('change', sync);
-    return () => mql?.removeEventListener?.('change', sync);
-  });
+  // At every width the actions are in one menu, so that the header never has more than a few controls.
   const menuActions = createMemo(() => [
     ...(canRename() ? [{ value: 'rename', label: 'Rename' }] : []),
     ...(canSetTeam() ? [{ value: 'team', label: 'Set team' }] : []),
@@ -178,103 +166,50 @@ export function ChannelHeader(props: ChannelHeaderProps) {
             onCriticalChange={props.onCriticalChange}
           />
         </Show>
-        <Show
-          when={compact()}
-          fallback={
-            <>
-            <Show when={canRename()}>
-              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onRename?.() })}>
-                Rename
+        <Show when={menuActions().length > 0}>
+          <void-popover
+            class="sf-main__actions"
+            side="bottom"
+            align="end"
+            close-on-select
+            ref={[
+              (el: HTMLElement) => (actionsEl = el),
+              voidEvents('void-popover', {
+                'void-open': handleMenuOpen,
+                'void-close': () => setMenuOpen(false),
+              }),
+            ]}
+          >
+            <void-popover-trigger>
+              <void-button size="sm" variant="ghost" aria-label="Channel actions">
+                <svg class="sf-main__more-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <circle cx="3" cy="8" r="1.5" />
+                  <circle cx="8" cy="8" r="1.5" />
+                  <circle cx="13" cy="8" r="1.5" />
+                </svg>
               </void-button>
-            </Show>
-            <Show when={canSetTeam()}>
-              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onSetTeam?.() })}>
-                Set team
-              </void-button>
-            </Show>
-            <Show when={canMove()}>
-              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onMove?.() })}>
-                Move
-              </void-button>
-            </Show>
-            <Show when={canChangeVisibility()}>
-              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onChangeVisibility?.() })}>
-                {props.isPublic ? 'Make private' : 'Make public'}
-              </void-button>
-            </Show>
-            <Show when={canChangeDefault()}>
-              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onChangeDefault?.() })}>
-                {props.isDefault ? 'Remove default' : 'Make default'}
-              </void-button>
-            </Show>
-            <Show when={canWakeAgents()}>
-              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onWakeAgents?.() })}>
-                Wake agents
-              </void-button>
-            </Show>
-            <Show when={canArchive()}>
-              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onArchive?.() })}>
-                Archive
-              </void-button>
-            </Show>
-            <Show when={canUnarchive()}>
-              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onUnarchive?.() })}>
-                Unarchive
-              </void-button>
-            </Show>
-            <Show when={canInvite()}>
-              <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onInvite?.() })}>
-                Invite
-              </void-button>
-            </Show>
-            </>
-          }
-        >
-          <Show when={menuActions().length > 0}>
-            <void-popover
-              class="sf-main__actions"
-              side="bottom"
-              align="end"
-              close-on-select
-              ref={[
-                (el: HTMLElement) => (actionsEl = el),
-                voidEvents('void-popover', {
-                  'void-open': handleMenuOpen,
-                  'void-close': () => setMenuOpen(false),
-                }),
-              ]}
-            >
-              <void-popover-trigger>
-                <void-button size="sm" variant="ghost" aria-label="Channel actions">
-                  <svg class="sf-main__more-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-                    <circle cx="3" cy="8" r="1.5" />
-                    <circle cx="8" cy="8" r="1.5" />
-                    <circle cx="13" cy="8" r="1.5" />
-                  </svg>
-                </void-button>
-              </void-popover-trigger>
-              <void-popover-content>
-                <Show when={menuOpen()}>
-                  <void-menu
-                    open
-                    size="sm"
-                    aria-label="Channel actions"
-                    ref={[
-                      // Escape is left to the popover, which closes and returns focus to the button.
-                      (el: HTMLElement) => el.setAttribute('keys', '{"close":[]}'),
-                      voidEvents('void-menu', { 'void-select': (e) => runAction(e.detail?.value) }),
-                    ]}
-                  >
-                    <void-menu-content>
-                      <For each={menuActions()}>
-                        {(action) => <void-menu-item value={action.value}>{action.label}</void-menu-item>}
-                      </For>
-                    </void-menu-content>
-                  </void-menu>
-                </Show>
-              </void-popover-content>
-            </void-popover>
-          </Show>
+            </void-popover-trigger>
+            <void-popover-content>
+              <Show when={menuOpen()}>
+                <void-menu
+                  open
+                  size="sm"
+                  aria-label="Channel actions"
+                  ref={[
+                    // Escape is left to the popover, which closes and returns focus to the button.
+                    (el: HTMLElement) => el.setAttribute('keys', '{"close":[]}'),
+                    voidEvents('void-menu', { 'void-select': (e) => runAction(e.detail?.value) }),
+                  ]}
+                >
+                  <void-menu-content>
+                    <For each={menuActions()}>
+                      {(action) => <void-menu-item value={action.value}>{action.label}</void-menu-item>}
+                    </For>
+                  </void-menu-content>
+                </void-menu>
+              </Show>
+            </void-popover-content>
+          </void-popover>
         </Show>
       </div>
       <void-divider />

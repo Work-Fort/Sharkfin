@@ -122,7 +122,7 @@ vi.mock('../../src/stores', async () => {
 
 import { SharkfinChat } from '../../src/components/chat';
 import { resetDrafts } from '../../src/lib/drafts';
-import { wideWindow } from '../helpers';
+import { chooseChannelAction } from '../helpers';
 
 const disposers: Array<() => void> = [];
 
@@ -208,17 +208,12 @@ describe('SharkfinChat', () => {
   });
 
   it('renames active channel using UUID via RenameChannelDialog', async () => {
-    disposers.push(wideWindow());
     mocks.setChannels([{ uuid: 'uuid-sf', name: 'agent-sharkfin', public: true, member: true }]);
     mocks.setActiveChannel('agent-sharkfin');
     const el = renderInto(() => <SharkfinChat connected={true} />);
     await new Promise(r => setTimeout(r, 100));
 
-    const headerRenameBtn = Array.from(el.querySelectorAll('.sf-main__header void-button')).find(
-      (b) => b.textContent?.trim() === 'Rename',
-    ) as HTMLElement;
-    expect(headerRenameBtn).toBeTruthy();
-    headerRenameBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    chooseChannelAction(el, 'Rename');
 
     const dialog = Array.from(el.querySelectorAll('void-dialog')).find(
       (d) => d.textContent?.includes('Rename Channel'),
