@@ -85,10 +85,10 @@ func (p *Policy) IsStrictSender(from Person) bool {
 
 // mayMessage is CanMessage without the rules for agents, which are only about
 // direct messages: cards in channels go by this (see CanAsk). Super admins
-// always may. Strict senders need a dms rule. Of the others, teammates always may, and
-// otherwise the dms rules decide; without a dms section, everyone may except
-// callers whose access comes only from a team or "*", unless the policy lets
-// "*" read every channel (see hasOwnGrant).
+// always may. Strict senders need a dms rule. Of the others, teammates always
+// may, and otherwise the dms rules decide; without a dms section, everyone may
+// except callers whose access comes only from a team or "*", unless the policy
+// lets "*" read every channel (see hasOwnGrant).
 func (p *Policy) mayMessage(from, to Person) bool {
 	if p == nil || p.IsSuperAdmin(from) {
 		return true

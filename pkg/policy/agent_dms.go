@@ -119,9 +119,26 @@ func validateAgentDMs(rules []DMRule) error {
 	return nil
 }
 
+// dmRulesTo returns the dms rules that let people message the agent, and so the
+// agent message them.
+func (p *Policy) dmRulesTo(agent Subject) []GrantSource {
+	var out []GrantSource
+	groups := p.protectedGroups(agent.identity())
+	for i, r := range p.DMs {
+		who := p.matchedPrincipal(r.To, agent, groups, false)
+		if who == "" {
+			continue
+		}
+		for _, entry := range r.From {
+			out = append(out, ruleSource(fmt.Sprintf("%s/%d", sectionDMs, i), who, FindCapability(CapDMSend), map[string]string{ScopeTo: entry}))
+		}
+	}
+	return out
+}
+
 // agentDMSources explains CanMessage for an agent and another agent or a
 // person. The sources for a person are those of the person's right. Without a
-// name it gives what lets the agent message anyone at all, if anywhere is set;
+// name it gives the rules that may let the agent message somebody, if anywhere is set;
 // no agent may message everyone.
 func (p *Policy) agentDMSources(s Subject, to string, anywhere bool, res Resolver) []GrantSource {
 	if to == "" && !anywhere {
@@ -158,10 +175,13 @@ func (p *Policy) agentDMSources(s Subject, to string, anywhere bool, res Resolve
 		}
 	}
 	if to == "" {
-		if !strict && p.DMs == nil {
-			out = append(out, ruleSource(ruleIDDefault, s.Username, c, nil))
+		if strict {
+			return out
 		}
-		return out
+		if p.DMs == nil {
+			return append(out, ruleSource(ruleIDDefault, s.Username, c, nil))
+		}
+		return append(out, p.dmRulesTo(s)...)
 	}
 	if target.isAgent() {
 		return out

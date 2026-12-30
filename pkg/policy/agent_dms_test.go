@@ -230,7 +230,9 @@ func TestAgentDMs_Explain(t *testing.T) {
 	require.Equal(t, []string{"rule dms/2 strict", "rule dms/0 kaz"}, decide(pol, "strict", "kaz", false))
 	require.Empty(t, decide(pol, "strict", "root", false))
 	require.Empty(t, decide(pol, "bot", "", false), "no agent may message everyone")
-	require.Equal(t, []string{"rule agent_dms/0 bot"}, decide(pol, "bot", "", true))
+	require.Equal(t, []string{"rule agent_dms/0 bot", "rule dms/0 bot", "rule dms/1 *"}, decide(pol, "bot", "", true))
+	require.Equal(t, []string{"rule dms/1 *"}, decide(pol, "aide", "", true))
+	require.Equal(t, []string{"rule dms/2 strict"}, decide(pol, "strict", "", true))
 
 	open := parsePeople(t, `{`+openToAll+`}`)
 	require.Equal(t, []string{"rule default kaz"}, decide(open, "bot", "kaz", false))
