@@ -9,4 +9,6 @@ import (
 
 func TestChannelWakes(t *testing.T) { storetest.ChannelWakes(t, openIdentityStore) }
 
+func TestSidebarOrders(t *testing.T) { storetest.SidebarOrders(t, openIdentityStore) }
+
 func TestInitSetting(t *testing.T) { storetest.InitSetting(t, openIdentityStore) }

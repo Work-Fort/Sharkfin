@@ -5,6 +5,7 @@ import { resetCaretMemory } from '../lib/caret-memory';
 import { getClient } from '../client';
 import { resetTeamSections } from './team-sections';
 import { createChannelStore } from './channels';
+import { createSidebarOrderStore } from './sidebar-order';
 import { createMessageStore, type RefreshOptions } from './messages';
 import { createUserStore } from './users';
 import { createHandleStore } from './handles';
@@ -71,6 +72,7 @@ let _detachClientListeners: (() => void) | null = null;
 function createStores() {
   const client = getClient();
   const channels = createChannelStore(client);
+  const sidebarOrder = createSidebarOrderStore(client);
   const messages = createMessageStore(client, channels.activeChannel);
   const users = createUserStore(client);
   const handles = createHandleStore(client);
@@ -107,7 +109,7 @@ function createStores() {
   outbox.setConnected(connectionState() === 'connected');
   // Runs again once the hosts have told us who is signed in: only then may queued messages go out.
   createEffect(currentUsername, (name) => outbox.setUser(name));
-  return { channels, messages, users, handles, unread, readCursors, feed, decisions, permissions, holds, media, customMedia, uploads, attachmentLinks, attachmentShares, outbox };
+  return { channels, sidebarOrder, messages, users, handles, unread, readCursors, feed, decisions, permissions, holds, media, customMedia, uploads, attachmentLinks, attachmentShares, outbox };
 }
 
 function refreshAll(messageOpts?: Pick<RefreshOptions, 'resetToLatest' | 'after'>): void {
@@ -118,6 +120,7 @@ function refreshAll(messageOpts?: Pick<RefreshOptions, 'resetToLatest' | 'after'
   const activeCh = stores.channels.readableChannel();
 
   stores.channels.refreshChannels().catch(() => {});
+  stores.sidebarOrder.refresh().catch(() => {});
   stores.channels.refreshMyTeams?.();
   stores.channels.refreshDms().catch(() => {});
   client.users().then((us) => stores.users.setUsers?.(us)).catch(() => {});

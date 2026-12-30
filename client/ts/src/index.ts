@@ -114,6 +114,7 @@ export type {
   FeedOptions,
   DecisionItem,
   DecisionsPage,
+  SidebarOrder,
   WakeAgent,
   WakeAgentsPage,
   WakeChannel,
