@@ -56,6 +56,12 @@ describe("listMyDecisions", () => {
     expect(fetch.mock.calls[0]![0]).toBe("http://host/api/v1/me/decisions?scope=sent");
   });
 
+  it("asks for an order", async () => {
+    const { client, fetch } = answering({});
+    await client.listMyDecisions({ cursor: "n", scope: "sent", order: "desc" });
+    expect(fetch.mock.calls[0]![0]).toBe("http://host/api/v1/me/decisions?cursor=n&scope=sent&order=desc");
+  });
+
   it("reads an empty page", async () => {
     const { client, fetch } = answering({});
     expect(await client.listMyDecisions()).toEqual({ decisions: [], openCount: 0 });

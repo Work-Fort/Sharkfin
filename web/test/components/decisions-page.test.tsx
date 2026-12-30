@@ -104,6 +104,15 @@ describe('DecisionsPage', () => {
     expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it('shows the newest card last, below the button for older ones and outside the tab bar', () => {
+    const older = { ...decision, message: { ...decision.message, id: 8 } };
+    const { container, button } = show({ items: () => [older, decision], hasMore: () => true });
+    const scroller = container.querySelector('.sf-decisions__scroll')!;
+    expect([...scroller.querySelectorAll('.sf-decisions__item')].map((el) => el.getAttribute('data-message-id'))).toEqual(['8', '9']);
+    expect(button('Load older')!.compareDocumentPosition(scroller.querySelector('.sf-decisions__list')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(scroller.querySelector('void-tabs-list, h2')).toBeNull();
+  });
+
   it('offers to try again, and more', () => {
     const failed = show({ failed: () => true });
     expect(failed.container.textContent).toContain('Could not load decisions.');
@@ -112,7 +121,10 @@ describe('DecisionsPage', () => {
     expect(failed.store.refresh).toHaveBeenCalled();
     cleanup();
     const more = show({ items: () => [decision], hasMore: () => true });
-    click(more.button('Show more')!);
+    click(more.button('Load older')!);
     expect(more.store.loadMore).toHaveBeenCalled();
+    cleanup();
+    const loading = show({ items: () => [decision], hasMore: () => true, loadingMore: () => true });
+    expect(loading.button('Loading older…')).toBeDefined();
   });
 });

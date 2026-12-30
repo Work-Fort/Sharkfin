@@ -460,26 +460,86 @@ void-list-item.sf-channel-item--child {
 .sf-decisions__title {
   margin: 0;
 }
-.sf-decisions__panel,
-.sf-decisions__list {
+/* The tabs stay in place; the cards below them scroll. */
+.sf-decisions {
+  --sf-decisions-width: min(100% - 2 * var(--void-space-lg), 80rem);
   display: flex;
   flex-direction: column;
-  gap: var(--void-space-lg);
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding-top: var(--void-space-lg);
 }
-.sf-decisions__panel {
-  padding-top: var(--void-space-md);
+.sf-decisions > void-tabs,
+.sf-decisions > void-tabs > void-tabs-content[active] {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
+.sf-decisions > void-tabs > void-tabs-list {
+  flex: none;
+  width: var(--sf-decisions-width);
+  margin-inline: auto;
+}
+.sf-decisions > void-tabs > void-tabs-content[active] {
+  padding: 0;
+}
+.sf-decisions__scroll {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* lib/bottom-list.ts keeps the reader's place. */
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+}
+.sf-decisions__scroll:focus-visible {
+  outline-offset: calc(-1 * var(--void-focus-ring-width));
+}
+/* Few cards are at the bottom, as in a chat. */
+.sf-decisions__content {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: var(--sf-decisions-width);
+  margin-block-start: auto;
+  margin-inline: auto;
+  padding-block-start: var(--void-space-md);
+}
+.sf-decisions__content:has(> .sf-decisions__empty) {
+  margin-block: auto;
+}
+/* A closed card gives up its room, with that below it, as it fades: the cards above it come down. */
 .sf-decisions__item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--void-space-xs);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
   /* As wide as the card, so that its button is above it. */
   max-width: 40rem;
   min-width: 0;
-  transition: opacity 250ms ease;
+  margin-block-end: var(--void-space-lg);
+  transition:
+    opacity 250ms ease,
+    grid-template-rows 250ms ease,
+    margin-block-end 250ms ease;
 }
 .sf-decisions__item[data-leaving] {
+  grid-template-rows: 0fr;
+  margin-block-end: 0;
   opacity: 0;
+}
+.sf-decisions__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-xs);
+  min-width: 0;
+  min-height: 0;
+}
+.sf-decisions__item[data-leaving] > .sf-decisions__body {
+  overflow: hidden;
 }
 .sf-decisions__context {
   display: flex;
@@ -503,8 +563,15 @@ void-list-item.sf-channel-item--child {
   align-items: center;
   gap: var(--void-space-sm);
 }
+.sf-decisions__notice--list {
+  flex-shrink: 0;
+  width: var(--sf-decisions-width);
+  margin-inline: auto;
+  padding-block-start: var(--void-space-md);
+}
 .sf-decisions__more {
   align-self: center;
+  margin-block-end: var(--void-space-lg);
 }
 @media (prefers-reduced-motion: reduce) {
   .sf-decisions__item {
