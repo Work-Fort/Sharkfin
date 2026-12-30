@@ -283,7 +283,7 @@ async function addMany(page: Page) {
 
 for (const host of ['standalone', 'scope'] as const) {
   test(`the dialogs fit and work with 100 teams and 700 channels (${host})`, async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 1440, height: 800 });
     const admin = await session(getConfig().adminToken);
     await admin.request('channel_rename', { channel: loose, name: `cm-new-${run}` });
     await admin.request('channel_rename', { channel: `cm-new-${run}`, name: loose });

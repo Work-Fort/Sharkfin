@@ -143,7 +143,7 @@ test.describe('on a phone', () => {
       root.locator('void-button', { hasText: new RegExp(`^\\s*${name}\\s*$`) });
 
     await more(page).click();
-    await expect(items(page)).toHaveText(['Rename', 'Move', 'Make public', 'Archive', 'Invite']);
+    await expect(items(page)).toHaveText(['Rename', 'Move', 'Make public', 'Wake agents', 'Archive', 'Invite']);
     await page.keyboard.press('Escape');
 
     await pick(page, 'Invite');
@@ -156,7 +156,7 @@ test.describe('on a phone', () => {
     const visibility = page.locator('.sf-visibility-dialog');
     await button(visibility, 'Make public').click();
     await more(page).click();
-    await expect(items(page)).toHaveText(['Rename', 'Move', 'Make private', 'Make default', 'Archive']);
+    await expect(items(page)).toHaveText(['Rename', 'Move', 'Make private', 'Make default', 'Wake agents', 'Archive']);
     await page.keyboard.press('Escape');
 
     await pick(page, 'Rename');
