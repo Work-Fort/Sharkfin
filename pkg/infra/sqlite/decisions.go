@@ -101,9 +101,12 @@ func (s *Store) ListDecisions(q domain.DecisionQuery) (domain.DecisionPage, erro
 	}
 	in, ids := channelIDs(channels)
 	args = append(args, ids...)
-	after := ""
+	beyond, direction, after := ">", "ASC", ""
+	if q.Order == domain.DecisionsNewestFirst {
+		beyond, direction = "<", "DESC"
+	}
 	if q.After != nil {
-		after = " AND (CAST(m.created_at AS TEXT), m.id) > (?, ?)"
+		after = " AND (CAST(m.created_at AS TEXT), m.id) " + beyond + " (?, ?)"
 		args = append(args, q.After.SentAt, q.After.ID)
 	}
 	args = append(args, q.Limit+1)
@@ -113,7 +116,7 @@ func (s *Store) ListDecisions(q domain.DecisionQuery) (domain.DecisionPage, erro
 		JOIN identities i ON m.identity_id = i.id
 		WHERE m.id IN (SELECT t.message_id FROM prompt_targets t JOIN messages m ON m.id = t.message_id WHERE `+which+` AND `+openPrompt+`)
 			AND m.channel_id IN (`+in+`)`+after+`
-		ORDER BY CAST(m.created_at AS TEXT), m.id
+		ORDER BY CAST(m.created_at AS TEXT) `+direction+`, m.id `+direction+`
 		LIMIT ?`, args...)
 	if err != nil {
 		return page, fmt.Errorf("list decisions: %w", err)

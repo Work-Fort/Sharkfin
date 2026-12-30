@@ -114,11 +114,15 @@ func (s *Store) ListDecisions(q domain.DecisionQuery) (domain.DecisionPage, erro
 	default:
 		selected = "t.identity_id = " + arg(q.IdentityID)
 	}
+	beyond, direction := ">", "ASC"
+	if q.Order == domain.DecisionsNewestFirst {
+		beyond, direction = "<", "DESC"
+	}
 	if q.After != nil {
 		if _, err := time.Parse(time.RFC3339Nano, q.After.SentAt); err != nil {
 			return page, domain.ErrInvalidDecisionCursor
 		}
-		after = " AND (m.created_at, m.id) > (" + arg(q.After.SentAt) + "::timestamptz, " + arg(q.After.ID) + ")"
+		after = " AND (m.created_at, m.id) " + beyond + " (" + arg(q.After.SentAt) + "::timestamptz, " + arg(q.After.ID) + ")"
 	}
 	rows, err := tx.Query(`
 		SELECT m.id, m.seq, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata, to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
@@ -126,7 +130,7 @@ func (s *Store) ListDecisions(q domain.DecisionQuery) (domain.DecisionPage, erro
 		JOIN identities i ON m.identity_id = i.id
 		WHERE m.id IN (SELECT t.message_id FROM prompt_targets t JOIN messages m ON m.id = t.message_id WHERE `+selected+` AND `+openPrompt+`)
 			AND m.channel_id = ANY($1)`+after+`
-		ORDER BY m.created_at, m.id
+		ORDER BY m.created_at `+direction+`, m.id `+direction+`
 		LIMIT $2`, args...)
 	if err != nil {
 		return page, fmt.Errorf("list decisions: %w", err)

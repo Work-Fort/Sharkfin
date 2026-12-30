@@ -22,13 +22,25 @@ const (
 	DecisionsSent DecisionScope = "sent"
 )
 
+// DecisionOrder is the direction in which a DecisionQuery walks the cards, by
+// when they were sent and then by ID.
+type DecisionOrder string
+
+const (
+	DecisionsOldestFirst DecisionOrder = "asc"
+	DecisionsNewestFirst DecisionOrder = "desc"
+)
+
 // DecisionQuery selects one page of an identity's open cards.
 type DecisionQuery struct {
 	IdentityID string
 	// Scope selects the cards of the page. OpenCount is that of DecisionsForMe
 	// with every scope.
 	Scope DecisionScope
-	// After is where the page before ended; nil starts at the oldest card.
+	// Order is oldest first unless it is DecisionsNewestFirst.
+	Order DecisionOrder
+	// After is where the page before, of the same order, ended; nil starts at the
+	// first card of the order.
 	After *DecisionCursor
 	Limit int
 	// Readable decides whether the identity may read ch, which it is a member of
@@ -50,7 +62,7 @@ type Decision struct {
 	Channel Channel
 }
 
-// DecisionPage is one page of open cards, oldest first.
+// DecisionPage is one page of open cards, in the order of the query.
 type DecisionPage struct {
 	Decisions []Decision
 	// OpenCount is the number of open cards that name the identity in all

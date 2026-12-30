@@ -1,20 +1,22 @@
 {
   "version": 1,
-  "description": "Contract vectors for GET /api/v1/me/decisions and the `decisions.changed` event; the rules are in proto/workfort/sharkfin/v1/decisions_api.proto and socket.proto. All names are synthetic. `requests`: a query string and the request it stands for, with the `limit` and `scope` that apply. `invalid_requests`: query strings refused with 400. `cursors`: whether a next_cursor of one caller and scope is taken from another; null `issued_to` is text that Sharkfin never issued. `responses`: bodies. `state` is the state before every case in `lists` and `changes`: identities, channels and cards by ID. Who may read a channel is reduced to `public`, `members` and `denied` (by the policy), and `read_only`: those whom the policy lets read but not write; absent is nobody. A card has the identity that posted it in `sender`, the names in `for` as sent and the identities in `targets` that they were bound to; `kind` is question, checklist or card (an agent card); `responses` are its response rows and `unticked` its open checklist items; `read_by` and `backfilled` must not matter. A change is a patch: each entry sets the given keys of the identity, channel or card with that ID, or adds it. `lists`: the IDs on each page, following next_cursor, which is empty after the last; `change_before` is applied before that page is read, and `open_count` on a page replaces that of the case. `bindings`: the identities that names are bound to when a card is posted, or later for an older card. `changes`: `affected` are the identities whose list or open_count changes, in any scope. Each of their sessions gets the event once. When only cards change, nobody else gets it; otherwise others may. `after` is what a new read returns then. `frames`: the event on /ws; `invalid_event_data`: what its `d` must never hold. `withdrawals`: `caller`, who is no prompt resolver, withdraws `card` after `change_before`; `change_during` is committed after the request passed its checks and before its response is stored. `status` is the answer, `responses` are the response rows of the card afterwards, and `sent_before` and `sent_after` say whether the caller has the card in the scope sent when they ask and afterwards.",
+  "description": "Contract vectors for GET /api/v1/me/decisions and the `decisions.changed` event; the rules are in proto/workfort/sharkfin/v1/decisions_api.proto and socket.proto. All names are synthetic. `requests`: a query string and the request it stands for, with the `limit`, `scope` and `order` that apply. `invalid_requests`: query strings refused with 400. `cursors`: whether a next_cursor of one caller, scope and order is taken from another; an absent `order` is the same as an empty one, here and in `lists`; `legacy` is a cursor issued before `order` existed, which holds none; null `issued_to` is text that Sharkfin never issued. `responses`: bodies. `state` is the state before every case in `lists` and `changes`: identities, channels and cards by ID. Who may read a channel is reduced to `public`, `members` and `denied` (by the policy), and `read_only`: those whom the policy lets read but not write; absent is nobody. A card has the identity that posted it in `sender`, the names in `for` as sent and the identities in `targets` that they were bound to; `kind` is question, checklist or card (an agent card); `responses` are its response rows and `unticked` its open checklist items; `read_by` and `backfilled` must not matter. A change is a patch: each entry sets the given keys of the identity, channel or card with that ID, or adds it. `lists`: the IDs on each page, following next_cursor, which is empty after the last; every page is asked for with the `scope` and `order` of the case; `change_before` is applied before that page is read, and `limit` and `open_count` on a page replace those of the case. `bindings`: the identities that names are bound to when a card is posted, or later for an older card. `changes`: `affected` are the identities whose list or open_count changes, in any scope. Each of their sessions gets the event once. When only cards change, nobody else gets it; otherwise others may. `after` is what a new read returns then. `frames`: the event on /ws; `invalid_event_data`: what its `d` must never hold. `withdrawals`: `caller`, who is no prompt resolver, withdraws `card` after `change_before`; `change_during` is committed after the request passed its checks and before its response is stored. `status` is the answer, `responses` are the response rows of the card afterwards, and `sent_before` and `sent_after` say whether the caller has the card in the scope sent when they ask and afterwards.",
   "requests": [
     {
       "id": "defaults",
       "query": "",
       "body": {},
       "limit": 50,
-      "scope": "for_me"
+      "scope": "for_me",
+      "order": "asc"
     },
     {
       "id": "zero-limit",
       "query": "limit=0",
       "body": {},
       "limit": 50,
-      "scope": "for_me"
+      "scope": "for_me",
+      "order": "asc"
     },
     {
       "id": "smallest-limit",
@@ -23,7 +25,8 @@
         "limit": 1
       },
       "limit": 1,
-      "scope": "for_me"
+      "scope": "for_me",
+      "order": "asc"
     },
     {
       "id": "largest-limit",
@@ -33,7 +36,8 @@
         "scope": "for_me"
       },
       "limit": 200,
-      "scope": "for_me"
+      "scope": "for_me",
+      "order": "asc"
     },
     {
       "id": "untargeted",
@@ -42,7 +46,8 @@
         "scope": "untargeted"
       },
       "limit": 50,
-      "scope": "untargeted"
+      "scope": "untargeted",
+      "order": "asc"
     },
     {
       "id": "next-page",
@@ -53,7 +58,8 @@
         "scope": "untargeted"
       },
       "limit": 20,
-      "scope": "untargeted"
+      "scope": "untargeted",
+      "order": "asc"
     },
     {
       "id": "sent",
@@ -62,7 +68,8 @@
         "scope": "sent"
       },
       "limit": 50,
-      "scope": "sent"
+      "scope": "sent",
+      "order": "asc"
     },
     {
       "id": "sent-next-page",
@@ -73,7 +80,60 @@
         "scope": "sent"
       },
       "limit": 20,
-      "scope": "sent"
+      "scope": "sent",
+      "order": "asc"
+    },
+    {
+      "id": "order-empty",
+      "query": "order=",
+      "body": {},
+      "limit": 50,
+      "scope": "for_me",
+      "order": "asc"
+    },
+    {
+      "id": "order-asc",
+      "query": "order=asc",
+      "body": {
+        "order": "asc"
+      },
+      "limit": 50,
+      "scope": "for_me",
+      "order": "asc"
+    },
+    {
+      "id": "order-desc",
+      "query": "order=desc",
+      "body": {
+        "order": "desc"
+      },
+      "limit": 50,
+      "scope": "for_me",
+      "order": "desc"
+    },
+    {
+      "id": "untargeted-desc",
+      "query": "scope=untargeted&order=desc",
+      "body": {
+        "scope": "untargeted",
+        "order": "desc"
+      },
+      "limit": 50,
+      "scope": "untargeted",
+      "order": "desc"
+    },
+    {
+      "id": "sent-desc-next-page",
+      "query": "limit=20&cursor=b3BhcXVl&scope=sent&order=desc",
+      "body": {
+        "limit": 20,
+        "cursor": "b3BhcXVl",
+        "scope": "sent",
+        "order": "desc"
+      },
+      "limit": 20,
+      "scope": "sent",
+      "order": "desc"
     }
   ],
   "invalid_requests": [
@@ -140,6 +200,46 @@
     {
       "id": "sender",
       "query": "scope=sent&sender=bob"
+    },
+    {
+      "id": "unknown-order",
+      "query": "order=newest"
+    },
+    {
+      "id": "order-case",
+      "query": "order=Desc"
+    },
+    {
+      "id": "order-upper-case",
+      "query": "order=DESC"
+    },
+    {
+      "id": "order-long",
+      "query": "order=descending"
+    },
+    {
+      "id": "order-space",
+      "query": "order=desc%20"
+    },
+    {
+      "id": "order-number",
+      "query": "order=-1"
+    },
+    {
+      "id": "order-list",
+      "query": "order=asc,desc"
+    },
+    {
+      "id": "order-twice",
+      "query": "order=asc&order=desc"
+    },
+    {
+      "id": "order-with-unknown-scope",
+      "query": "scope=all&order=desc"
+    },
+    {
+      "id": "sort",
+      "query": "sort=desc"
     }
   ],
   "cursors": [
@@ -287,6 +387,222 @@
       },
       "caller": "id-2",
       "scope": "sent",
+      "status": 400
+    },
+    {
+      "id": "for-me-desc",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "for_me",
+        "order": "desc"
+      },
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "desc",
+      "status": 200
+    },
+    {
+      "id": "for-me-asc-in-desc",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "for_me",
+        "order": "asc"
+      },
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "desc",
+      "status": 400
+    },
+    {
+      "id": "for-me-desc-in-asc",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "for_me",
+        "order": "desc"
+      },
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "asc",
+      "status": 400
+    },
+    {
+      "id": "untargeted-desc",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "untargeted",
+        "order": "desc"
+      },
+      "caller": "id-1",
+      "scope": "untargeted",
+      "order": "desc",
+      "status": 200
+    },
+    {
+      "id": "untargeted-asc-in-desc",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "untargeted",
+        "order": "asc"
+      },
+      "caller": "id-1",
+      "scope": "untargeted",
+      "order": "desc",
+      "status": 400
+    },
+    {
+      "id": "untargeted-desc-in-asc",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "untargeted",
+        "order": "desc"
+      },
+      "caller": "id-1",
+      "scope": "untargeted",
+      "order": "asc",
+      "status": 400
+    },
+    {
+      "id": "sent-desc",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "sent",
+        "order": "desc"
+      },
+      "caller": "id-1",
+      "scope": "sent",
+      "order": "desc",
+      "status": 200
+    },
+    {
+      "id": "sent-asc-in-desc",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "sent",
+        "order": "asc"
+      },
+      "caller": "id-1",
+      "scope": "sent",
+      "order": "desc",
+      "status": 400
+    },
+    {
+      "id": "sent-desc-in-asc",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "sent",
+        "order": "desc"
+      },
+      "caller": "id-1",
+      "scope": "sent",
+      "order": "asc",
+      "status": 400
+    },
+    {
+      "id": "default-order-is-asc",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "for_me",
+        "order": ""
+      },
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "asc",
+      "status": 200
+    },
+    {
+      "id": "asc-by-default",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "for_me",
+        "order": "asc"
+      },
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "",
+      "status": 200
+    },
+    {
+      "id": "default-order-in-desc",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "for_me",
+        "order": ""
+      },
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "desc",
+      "status": 400
+    },
+    {
+      "id": "desc-by-default",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "for_me",
+        "order": "desc"
+      },
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "",
+      "status": 400
+    },
+    {
+      "id": "legacy-by-default",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "for_me",
+        "legacy": true
+      },
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "",
+      "status": 200
+    },
+    {
+      "id": "legacy-in-asc",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "for_me",
+        "legacy": true
+      },
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "asc",
+      "status": 200
+    },
+    {
+      "id": "legacy-in-desc",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "for_me",
+        "legacy": true
+      },
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "desc",
+      "status": 400
+    },
+    {
+      "id": "desc-of-other-scope",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "for_me",
+        "order": "desc"
+      },
+      "caller": "id-1",
+      "scope": "sent",
+      "order": "desc",
+      "status": 400
+    },
+    {
+      "id": "desc-of-other-caller",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "for_me",
+        "order": "desc"
+      },
+      "caller": "id-2",
+      "scope": "for_me",
+      "order": "desc",
       "status": 400
     }
   ],
@@ -1607,6 +1923,574 @@
         {
           "ids": [
             "37"
+          ],
+          "change_before": {
+            "cards": {
+              "33": {
+                "responses": [
+                  "withdrawn"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "for-me-asc",
+      "title": "The default order by name",
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "asc",
+      "limit": 0,
+      "open_count": 8,
+      "pages": [
+        {
+          "ids": [
+            "100",
+            "9",
+            "10",
+            "14",
+            "16",
+            "20",
+            "25",
+            "24"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "for-me-asc-closed-at-same-time",
+      "title": "The card that the cursor stands on is closed, and the next one has the same time",
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "asc",
+      "limit": 2,
+      "open_count": 8,
+      "pages": [
+        {
+          "ids": [
+            "100",
+            "9"
+          ]
+        },
+        {
+          "ids": [
+            "10",
+            "14",
+            "16",
+            "20",
+            "25",
+            "24"
+          ],
+          "limit": 200,
+          "change_before": {
+            "cards": {
+              "9": {
+                "responses": [
+                  "answered"
+                ]
+              }
+            }
+          },
+          "open_count": 7
+        }
+      ]
+    },
+    {
+      "id": "for-me-desc",
+      "title": "Newest first, the exact reverse: also for two cards with the same time, whose IDs compare as numbers",
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "desc",
+      "limit": 0,
+      "open_count": 8,
+      "pages": [
+        {
+          "ids": [
+            "24",
+            "25",
+            "20",
+            "16",
+            "14",
+            "10",
+            "9",
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "for-me-desc-first-page",
+      "title": "The first page has the newest cards of the whole list; the next ones have older cards",
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "desc",
+      "limit": 3,
+      "open_count": 8,
+      "pages": [
+        {
+          "ids": [
+            "24",
+            "25",
+            "20"
+          ]
+        },
+        {
+          "ids": [
+            "16",
+            "14",
+            "10"
+          ]
+        },
+        {
+          "ids": [
+            "9",
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "for-me-desc-same-second",
+      "title": "The boundary is between two cards that are sent in the same whole second",
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "desc",
+      "limit": 1,
+      "open_count": 8,
+      "pages": [
+        {
+          "ids": [
+            "24"
+          ]
+        },
+        {
+          "ids": [
+            "25",
+            "20",
+            "16",
+            "14",
+            "10",
+            "9",
+            "100"
+          ],
+          "limit": 7
+        }
+      ]
+    },
+    {
+      "id": "for-me-desc-limit-changes",
+      "title": "Another limit on every page, with a boundary between two cards with the same time",
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "desc",
+      "limit": 2,
+      "open_count": 8,
+      "pages": [
+        {
+          "ids": [
+            "24",
+            "25"
+          ]
+        },
+        {
+          "ids": [
+            "20",
+            "16",
+            "14",
+            "10"
+          ],
+          "limit": 4
+        },
+        {
+          "ids": [
+            "9"
+          ],
+          "limit": 1
+        },
+        {
+          "ids": [
+            "100"
+          ],
+          "limit": 200
+        }
+      ]
+    },
+    {
+      "id": "for-me-desc-closed-at-same-time",
+      "title": "The card that the cursor stands on is closed, and the next one has the same time; nothing is skipped or repeated",
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "desc",
+      "limit": 6,
+      "open_count": 8,
+      "pages": [
+        {
+          "ids": [
+            "24",
+            "25",
+            "20",
+            "16",
+            "14",
+            "10"
+          ]
+        },
+        {
+          "ids": [
+            "9",
+            "100"
+          ],
+          "change_before": {
+            "cards": {
+              "10": {
+                "responses": [
+                  "answered"
+                ]
+              }
+            }
+          },
+          "open_count": 7
+        }
+      ]
+    },
+    {
+      "id": "for-me-desc-access-lost-between-pages",
+      "title": "The card that the cursor stands on can no longer be read",
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "desc",
+      "limit": 4,
+      "open_count": 8,
+      "pages": [
+        {
+          "ids": [
+            "24",
+            "25",
+            "20",
+            "16"
+          ]
+        },
+        {
+          "ids": [
+            "14",
+            "10",
+            "9",
+            "100"
+          ],
+          "change_before": {
+            "channels": {
+              "c-private": {
+                "members": [
+                  "id-2"
+                ]
+              }
+            }
+          },
+          "open_count": 7
+        }
+      ]
+    },
+    {
+      "id": "for-me-desc-rest-closed-between-pages",
+      "title": "Nothing is left for the page that next_cursor promised",
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "desc",
+      "limit": 7,
+      "open_count": 8,
+      "pages": [
+        {
+          "ids": [
+            "24",
+            "25",
+            "20",
+            "16",
+            "14",
+            "10",
+            "9"
+          ]
+        },
+        {
+          "ids": [],
+          "change_before": {
+            "cards": {
+              "100": {
+                "responses": [
+                  "answered"
+                ]
+              }
+            }
+          },
+          "open_count": 7
+        }
+      ]
+    },
+    {
+      "id": "for-me-desc-last-page-hides-the-rest",
+      "title": "Only a closed card is older than the last one, so there is no next_cursor",
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "desc",
+      "limit": 7,
+      "open_count": 7,
+      "pages": [
+        {
+          "ids": [
+            "24",
+            "25",
+            "20",
+            "16",
+            "14",
+            "10",
+            "9"
+          ],
+          "change_before": {
+            "cards": {
+              "100": {
+                "responses": [
+                  "answered"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "for-me-desc-new-card-between-pages",
+      "title": "A new card belongs before the first page, so no later page has it, but it counts at once",
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "desc",
+      "limit": 4,
+      "open_count": 8,
+      "pages": [
+        {
+          "ids": [
+            "24",
+            "25",
+            "20",
+            "16"
+          ]
+        },
+        {
+          "ids": [
+            "14",
+            "10",
+            "9",
+            "100"
+          ],
+          "change_before": {
+            "cards": {
+              "40": {
+                "channel": "c-general",
+                "sent_at": "2026-12-01T12:00:00.000Z",
+                "sender": "id-5",
+                "kind": "question",
+                "for": [
+                  "alice"
+                ],
+                "targets": [
+                  "id-1"
+                ],
+                "responses": [],
+                "unticked": 0
+              }
+            }
+          },
+          "open_count": 9
+        }
+      ]
+    },
+    {
+      "id": "for-me-desc-new-card",
+      "title": "A new first page starts with it",
+      "caller": "id-1",
+      "scope": "for_me",
+      "order": "desc",
+      "limit": 2,
+      "open_count": 9,
+      "pages": [
+        {
+          "ids": [
+            "40",
+            "24"
+          ],
+          "change_before": {
+            "cards": {
+              "40": {
+                "channel": "c-general",
+                "sent_at": "2026-12-01T12:00:00.000Z",
+                "sender": "id-5",
+                "kind": "question",
+                "for": [
+                  "alice"
+                ],
+                "targets": [
+                  "id-1"
+                ],
+                "responses": [],
+                "unticked": 0
+              }
+            }
+          }
+        },
+        {
+          "ids": [
+            "25",
+            "20"
+          ]
+        },
+        {
+          "ids": [
+            "16",
+            "14"
+          ]
+        },
+        {
+          "ids": [
+            "10",
+            "9"
+          ]
+        },
+        {
+          "ids": [
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nothing-for-me-desc",
+      "title": "A person whom no card names",
+      "caller": "id-3",
+      "scope": "for_me",
+      "order": "desc",
+      "limit": 0,
+      "open_count": 0,
+      "pages": [
+        {
+          "ids": []
+        }
+      ]
+    },
+    {
+      "id": "untargeted-desc",
+      "title": "The newest of the untargeted cards first; open_count is still that of for_me",
+      "caller": "id-1",
+      "scope": "untargeted",
+      "order": "desc",
+      "limit": 0,
+      "open_count": 8,
+      "pages": [
+        {
+          "ids": [
+            "37",
+            "32",
+            "30"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "untargeted-desc-paged",
+      "title": "open_count is the same on every page",
+      "caller": "id-1",
+      "scope": "untargeted",
+      "order": "desc",
+      "limit": 1,
+      "open_count": 8,
+      "pages": [
+        {
+          "ids": [
+            "37"
+          ]
+        },
+        {
+          "ids": [
+            "32"
+          ]
+        },
+        {
+          "ids": [
+            "30"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sent-desc",
+      "title": "The newest of the sent cards first",
+      "caller": "id-1",
+      "scope": "sent",
+      "order": "desc",
+      "limit": 0,
+      "open_count": 8,
+      "pages": [
+        {
+          "ids": [
+            "37",
+            "33",
+            "31",
+            "16"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sent-desc-paged",
+      "title": "Hidden cards before the boundary and two cards with the same time",
+      "caller": "id-5",
+      "scope": "sent",
+      "order": "desc",
+      "limit": 4,
+      "open_count": 1,
+      "pages": [
+        {
+          "ids": [
+            "30",
+            "29",
+            "28",
+            "26"
+          ]
+        },
+        {
+          "ids": [
+            "24",
+            "25",
+            "20",
+            "12"
+          ]
+        },
+        {
+          "ids": [
+            "10",
+            "9",
+            "100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sent-desc-closed-between-pages",
+      "title": "The card that the cursor stands on is withdrawn",
+      "caller": "id-1",
+      "scope": "sent",
+      "order": "desc",
+      "limit": 2,
+      "open_count": 8,
+      "pages": [
+        {
+          "ids": [
+            "37",
+            "33"
+          ]
+        },
+        {
+          "ids": [
+            "31",
+            "16"
           ],
           "change_before": {
             "cards": {
