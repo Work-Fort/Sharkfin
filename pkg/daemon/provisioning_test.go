@@ -49,6 +49,7 @@ type provisionEnv struct {
 	dir   *teams.Directory
 	hub   *Hub
 	teams []domain.Team
+	admin *RESTHandler
 }
 
 func userMember(name string) domain.TeamMember {
@@ -120,10 +121,17 @@ func newProvisionEnv(t *testing.T, dsn string) *provisionEnv {
 	rest.SetPolicy(e.rel)
 	rest.SetTeams(e.dir)
 	rest.actors = actorIssuer{issuer: provisionIssuer}
+	e.admin = rest
 	for route, fn := range map[string]http.HandlerFunc{
 		"POST /api/v1/provisioning/channels/preview":                            rest.handlePreviewProvisioning,
 		"POST /api/v1/provisioning/channels":                                    rest.handleProvisionChannel,
 		"POST /api/v1/provisioning/channels/{channel_uuid}/conditional-archive": rest.handleConditionalArchive,
+		"GET /api/v1/policy/setup-grants/rules":                                 rest.handleListSetupRules,
+		"POST /api/v1/policy/setup-grants/rules/enable":                         rest.handleEnableSetupRules,
+		"POST /api/v1/policy/setup-grants/rules/disable":                        rest.handleDisableSetupRules,
+		"GET /api/v1/policy/setup-grants/grants":                                rest.handleListSetupGrants,
+		"POST /api/v1/policy/setup-grants/grants/revoke":                        rest.handleRevokeSetupGrant,
+		"POST /api/v1/policy/setup-grants/grants/bulk-revoke":                   rest.handleBulkRevokeSetupGrants,
 		"GET /api/v1/channels":                                                  rest.handleListChannels,
 		"POST /api/v1/channels":                                                 rest.handleCreateChannel,
 		"GET /api/v1/channels/{channel}":                                        rest.handleGetChannel,

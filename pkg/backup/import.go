@@ -285,6 +285,11 @@ func ImportData(s BackupStore, b *Backup, force bool) error {
 		return err
 	}
 
+	// 6c. Setup grants.
+	if err := importSetupGrants(s, b.SetupGrants, identityIDByName); err != nil {
+		return err
+	}
+
 	// 7. Settings
 	for key, value := range b.Settings {
 		if domain.IsSecretSetting(key) || key == domain.SettingAutoJoinChannels {

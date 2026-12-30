@@ -117,6 +117,9 @@ func (p *Policy) Decide(s Subject, c *Capability, resource map[string]string, an
 	}
 
 	sources := p.ruleSources(s, c, ch, anywhere)
+	if !anywhere {
+		sources = inTeam(sources, resource[ScopeTeam])
+	}
 	if len(sources) == 0 {
 		return allow(nil, deniedNoGrant)
 	}

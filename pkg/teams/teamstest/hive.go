@@ -38,6 +38,7 @@ type Hive struct {
 	etag        string
 	body        string
 	ifNoneMatch []string // one entry per request
+	handler     http.HandlerFunc
 }
 
 // New starts a fake Hive with no teams.
@@ -98,6 +99,14 @@ func (h *Hive) SetResponse(status int, body string) {
 	h.status, h.etag, h.body = status, "", body
 }
 
+// SetHandler answers every request with fn, also those for other paths, until fn
+// is nil.
+func (h *Hive) SetHandler(fn http.HandlerFunc) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.handler = fn
+}
+
 // IfNoneMatch returns the If-None-Match header of every request so far.
 func (h *Hive) IfNoneMatch() []string {
 	h.mu.Lock()
@@ -108,6 +117,10 @@ func (h *Hive) IfNoneMatch() []string {
 func (h *Hive) serve(w http.ResponseWriter, r *http.Request) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.handler != nil {
+		h.handler(w, r)
+		return
+	}
 	if r.Method != http.MethodGet || r.URL.Path != "/v1/directory/teams" {
 		http.NotFound(w, r)
 		return

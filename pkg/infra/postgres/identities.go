@@ -334,6 +334,9 @@ func (s *Store) WipeAll() error {
 		"channel_members",
 		"channel_aliases",
 		"channel_provisionings",
+		"setup_grant_changes",
+		"setup_grants",
+		"setup_grant_rules",
 		"channels",
 		"settings",
 		"hive_team_snapshot",
@@ -348,6 +351,9 @@ func (s *Store) WipeAll() error {
 		if _, err := s.db.Exec("DELETE FROM " + t); err != nil {
 			return fmt.Errorf("wipe %s: %w", t, err)
 		}
+	}
+	if _, err := s.db.Exec("UPDATE setup_grant_state SET revision = 0"); err != nil {
+		return fmt.Errorf("wipe setup grant revision: %w", err)
 	}
 	// Remove custom roles and their permissions; keep built-in RBAC seeds.
 	if _, err := s.db.Exec("DELETE FROM role_permissions WHERE role NOT IN (SELECT name FROM roles WHERE built_in = true)"); err != nil {

@@ -20,6 +20,7 @@ import (
 	"github.com/charmbracelet/log"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -29,7 +30,7 @@ import (
 
 // Channels that a service (Flow) provisions for a person, by the contract in
 // workfort/sharkfin/v1/channel_provisioning.proto. The service is authenticated
-// like any caller and needs the capability provisioning:delegate by name. What it
+// like any caller and needs a grant by name: see setup_grants.go. What it
 // may do is decided by the person's rights at that moment, never by its own.
 
 const (
@@ -69,8 +70,9 @@ func provisionConflict(code commonv1.ProvisioningErrorCode, message string) erro
 var (
 	// errDelegationDenied is the same for every failed check: it must not tell
 	// which one it was.
-	errDelegationDenied = &provisionError{status: http.StatusForbidden, code: commonv1.ProvisioningErrorCode_PROVISIONING_ERROR_CODE_DELEGATION_DENIED, message: "Not allowed."}
-	errAudience         = &provisionError{status: http.StatusUnprocessableEntity, code: commonv1.ProvisioningErrorCode_PROVISIONING_ERROR_CODE_AUDIENCE_UNSUPPORTED, message: "The audience is missing, unknown or can't be enforced."}
+	errDelegationDenied  = &provisionError{status: http.StatusForbidden, code: commonv1.ProvisioningErrorCode_PROVISIONING_ERROR_CODE_DELEGATION_DENIED, message: "Not allowed."}
+	errContextIncomplete = invalidContext("The context needs actor_issuer, actor_subject and team_id.")
+	errAudience          = &provisionError{status: http.StatusUnprocessableEntity, code: commonv1.ProvisioningErrorCode_PROVISIONING_ERROR_CODE_AUDIENCE_UNSUPPORTED, message: "The audience is missing, unknown or can't be enforced."}
 )
 
 // provisionCall is one request on behalf of a person.
@@ -87,6 +89,19 @@ type provisionCall struct {
 	actor     *domain.Identity
 	team      *domain.Team
 	refreshed bool
+	// history is that of the last directory this call read from Hive.
+	history *teams.History
+}
+
+// The operations of the routes, as the audit log names them.
+const opChannelPreview = "channel.preview"
+
+// provisionCapabilities maps each route's operation to its name in the policy and
+// in setup grants. The body of a request never names one.
+var provisionCapabilities = map[string]string{
+	opChannelPreview:        policy.CapProvisionChannelPreview,
+	domain.OpChannelCreate:  policy.CapProvisionChannelCreate,
+	domain.OpChannelArchive: policy.CapProvisionChannelArchive,
 }
 
 // serveProvisioning authenticates the calling service, decodes the body into req,
@@ -97,8 +112,18 @@ func (h *RESTHandler) serveProvisioning(w http.ResponseWriter, r *http.Request, 
 		if err := c.authenticate(); err != nil {
 			return 0, nil, err
 		}
-		if err := decodeProvisioning(http.MaxBytesReader(w, r.Body, 1<<20), req); err != nil {
+		decodeErr := decodeProvisioning(http.MaxBytesReader(w, r.Body, 1<<20), req)
+		// Before anything is asked of Hive, or said about the request.
+		if ok, err := c.hasGrantPath(); err != nil {
 			return 0, nil, err
+		} else if !ok {
+			if decodeErr == nil && !hasContext(req) {
+				return 0, nil, errContextIncomplete
+			}
+			return 0, nil, errDelegationDenied
+		}
+		if decodeErr != nil {
+			return 0, nil, decodeErr
 		}
 		return run(c)
 	}()
@@ -118,6 +143,22 @@ func (h *RESTHandler) serveProvisioning(w http.ResponseWriter, r *http.Request, 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
+}
+
+// hasContext reports whether a request says for whom and in which team it is.
+func hasContext(req proto.Message) bool {
+	m := req.ProtoReflect()
+	field := m.Descriptor().Fields().ByName("context")
+	if field == nil || !m.Has(field) {
+		return false
+	}
+	c := m.Get(field).Message()
+	for _, name := range []protoreflect.Name{"actor_issuer", "actor_subject", "team_id"} {
+		if f := c.Descriptor().Fields().ByName(name); f == nil || !c.Has(f) {
+			return false
+		}
+	}
+	return true
 }
 
 // audit records a call with the service that made it and the person it is for.
@@ -146,7 +187,7 @@ func (c *provisionCall) authenticate() error {
 		return err
 	}
 	c.caller, c.callerID = caller, ident.ID
-	if caller.External || !c.h.policy.Current().Holds(policy.Subject{Person: caller.Principal()}, policy.CapProvisionDelegate, nil) {
+	if caller.External {
 		return errDelegationDenied
 	}
 	return nil
@@ -187,11 +228,18 @@ func (c *provisionCall) refresh() error {
 	if c.refreshed {
 		return nil
 	}
+	return c.readDirectory()
+}
+
+// readDirectory is refresh, also when the call did it before.
+func (c *provisionCall) readDirectory() error {
 	c.refreshed = true
-	if err := c.h.teams.Poll(c.ctx); err != nil {
+	history, err := c.h.teams.ReadHistory(c.ctx)
+	if err != nil {
 		log.Warn("provisioning: cannot refresh the team directory", "err", err)
 		return provisionUnavailable("The team directory can't be read now.")
 	}
+	c.history = history
 	if c.team == nil {
 		return nil
 	}
@@ -230,7 +278,7 @@ func (c *provisionCall) lookupTeam(find func(*teams.Directory) (*domain.Team, er
 func (c *provisionCall) authorize(issuer, subject, teamID string) error {
 	c.issuer, c.subject = issuer, subject
 	if issuer == "" || subject == "" || teamID == "" {
-		return invalidContext("The context needs actor_issuer, actor_subject and team_id.")
+		return errContextIncomplete
 	}
 	if c.h.actors.issuer == "" || issuer != c.h.actors.issuer || c.h.actors.external.Has(subject) || domain.IsReservedAuthID(subject) {
 		return errDelegationDenied
@@ -328,9 +376,12 @@ func normalizeChannelName(name string) string {
 
 func (h *RESTHandler) handlePreviewProvisioning(w http.ResponseWriter, r *http.Request) {
 	var req sharkfinv1.PreviewChannelProvisioningRequest
-	h.serveProvisioning(w, r, "channel.preview", &req, func(c *provisionCall) (int, []byte, error) {
+	h.serveProvisioning(w, r, opChannelPreview, &req, func(c *provisionCall) (int, []byte, error) {
 		x := req.GetContext()
 		if err := c.authorize(x.GetActorIssuer(), x.GetActorSubject(), x.GetTeamId()); err != nil {
+			return 0, nil, err
+		}
+		if err := c.authorizeDelegation(nil); err != nil {
 			return 0, nil, err
 		}
 		mode, name := req.GetAudienceMode(), normalizeChannelName(req.GetName())
@@ -433,6 +484,9 @@ func (h *RESTHandler) handleProvisionChannel(w http.ResponseWriter, r *http.Requ
 			return nil
 		}
 		if err := checkRights(); err != nil {
+			return 0, nil, err
+		}
+		if err := c.authorizeDelegation(checkRights); err != nil {
 			return 0, nil, err
 		}
 
@@ -538,6 +592,13 @@ func (h *RESTHandler) handleConditionalArchive(w http.ResponseWriter, r *http.Re
 		}
 		ch, err := h.store.GetChannelByUUID(id)
 		if errors.Is(err, domain.ErrChannelNotFound) {
+			// Without a channel the person's right to it can't be checked, so no grant
+			// is issued for this.
+			if ok, err := c.hasGrant(); err != nil {
+				return 0, nil, err
+			} else if !ok {
+				return 0, nil, errDelegationDenied
+			}
 			return 0, nil, provisionStoreError(domain.ErrProvisionChanged)
 		}
 		if err != nil {
@@ -545,16 +606,25 @@ func (h *RESTHandler) handleConditionalArchive(w http.ResponseWriter, r *http.Re
 		}
 		// The project may be gone already. The key that created the channel still
 		// ties it to the team.
-		var refused *provisionError
-		if err := c.authorizeProject(ch.ProjectID); err != nil && !(errors.As(err, &refused) && refused.missing) {
+		checkRights := func() error {
+			var refused *provisionError
+			if err := c.authorizeProject(ch.ProjectID); err != nil && !(errors.As(err, &refused) && refused.missing) {
+				return err
+			}
+			ok, err := authorizer{h.store, h.policy}.HasOn(c.actor.Username, "archive_channel", ch)
+			if err != nil {
+				return err
+			}
+			if !ok || !checkPolicyChannel(h.policy, c.actorIdentity(), ch.UUID, ch.Name, "manage") {
+				return errDelegationDenied
+			}
+			return nil
+		}
+		if err := checkRights(); err != nil {
 			return 0, nil, err
 		}
-		ok, err := authorizer{h.store, h.policy}.HasOn(c.actor.Username, "archive_channel", ch)
-		if err != nil {
+		if err := c.authorizeDelegation(checkRights); err != nil {
 			return 0, nil, err
-		}
-		if !ok || !checkPolicyChannel(h.policy, c.actorIdentity(), ch.UUID, ch.Name, "manage") {
-			return 0, nil, errDelegationDenied
 		}
 
 		hash, err := requestHash(&req)

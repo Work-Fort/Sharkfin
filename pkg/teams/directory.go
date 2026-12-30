@@ -175,12 +175,42 @@ func (d *Directory) Poll(ctx context.Context) error {
 		same := cur.snap
 		snap = &same
 	}
+	return d.use(snap)
+}
+
+// use puts a snapshot that Hive just confirmed in use. The caller holds fetchMu.
+func (d *Directory) use(snap *domain.TeamSnapshot) error {
 	snap.CheckedAt = d.now().UTC()
 	d.current.Store(newIndex(*snap))
 	if err := d.store.SaveTeamSnapshot(*snap); err != nil {
 		return fmt.Errorf("the team list is up to date but could not be saved: %w", err)
 	}
 	return nil
+}
+
+// ReadHistory asks Hive for the whole directory once, without an ETag, puts it in
+// use as Poll does, and returns its creation history.
+func (d *Directory) ReadHistory(ctx context.Context) (*History, error) {
+	if d == nil {
+		return nil, ErrDisabled
+	}
+	d.fetchMu.Lock()
+	defer d.fetchMu.Unlock()
+	snap, history, err := d.client.fetchHistory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return history, d.use(snap)
+}
+
+// ReadCheckpoint asks Hive for the creation history at one sequence number.
+func (d *Directory) ReadCheckpoint(ctx context.Context, seq uint64) (*Checkpoint, error) {
+	if d == nil {
+		return nil, ErrDisabled
+	}
+	d.fetchMu.Lock()
+	defer d.fetchMu.Unlock()
+	return d.client.fetchCheckpoint(ctx, seq)
 }
 
 // Health describes the Hive sync for readiness checks.

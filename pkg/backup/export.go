@@ -234,6 +234,10 @@ func ExportData(s domain.Store) (*Backup, error) {
 		})
 	}
 
+	if b.SetupGrants, err = exportSetupGrants(s); err != nil {
+		return nil, err
+	}
+
 	// --- Roles ---
 	roles, err := s.ListRoles()
 	if err != nil {

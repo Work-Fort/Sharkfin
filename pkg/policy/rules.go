@@ -190,7 +190,7 @@ func (p *Policy) ruleIssues() []ValidationIssue {
 			}
 		}
 		for key := range t.Resource {
-			if !slices.Contains([]string{ScopeChannel, ScopeHandle, ScopeTo}, key) {
+			if !slices.Contains([]string{ScopeChannel, ScopeHandle, ScopeTo, ScopeTeam}, key) {
 				out = append(out, issue("unknown_scope_key", where+".resource", "unknown scope key %q", key))
 			}
 		}
@@ -277,6 +277,10 @@ func grantIssues(at string, g Grant) []ValidationIssue {
 			out = append(out, issue("unknown_scope_key", at, "%s has no scope key %q", c.Name, key))
 		case c.Name == CapChannelRead:
 			out = append(out, issue("wrong_section", at, "which channels one may read is set in the %q section", sectionChannels))
+		case key == ScopeTeam:
+			if value == "" || strings.ContainsAny(value, "*?[]\\ \t\r\n") {
+				out = append(out, issue("invalid_pattern", at, "invalid team %q: want the ID of one team", value))
+			}
 		default:
 			if _, err := path.Match(value, "probe"); err != nil || value == "" {
 				out = append(out, issue("invalid_pattern", at, "invalid channel pattern %q", value))
@@ -364,6 +368,26 @@ func (p *Policy) Holds(s Subject, capability string, ch *ChannelInfo) bool {
 		return true
 	}
 	return len(p.ruleSources(s, c, ch, ch == nil)) > 0
+}
+
+// HoldsInTeam is Holds for a capability that can be limited to one team.
+func (p *Policy) HoldsInTeam(s Subject, capability, teamID string) bool {
+	c := FindCapability(capability)
+	if p == nil || c == nil || (c.Internal && s.External) {
+		return false
+	}
+	if p.IsSuperAdmin(s.Person) && !c.ExplicitOnly {
+		return true
+	}
+	return len(inTeam(p.ruleSources(s, c, nil, false), teamID)) > 0
+}
+
+// inTeam leaves out the grants that are for another team.
+func inTeam(sources []GrantSource, teamID string) []GrantSource {
+	return slices.DeleteFunc(sources, func(s GrantSource) bool {
+		scope, limited := s.Grant.Scope[ScopeTeam]
+		return limited && (teamID == "" || scope != teamID)
+	})
 }
 
 // IsAdmin reports whether the subject is an administrator of either tier.

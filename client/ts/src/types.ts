@@ -176,6 +176,64 @@ export interface SidebarOrder {
   revision: number;
 }
 
+/** Any other state grants nothing. */
+export type SetupGrantRuleState = "enabled" | "disabled" | "suspended" | "unknown";
+
+/** The opt-in for one operation of one calling service: newly created teams get a grant by themselves. */
+export interface SetupGrantRule {
+  servicePrincipal: string;
+  operation: string;
+  state: SetupGrantRuleState;
+  /** Why the server suspended it, because Hive's team history changed. Only enabling it again ends that. */
+  suspensionReason?: "epoch_changed" | "history_regressed" | "history_mismatch" | "unknown";
+  /** Teams that Hive created after this one, by number, count as new. */
+  optInAfterSeq: number;
+  revision: number;
+  /** The administrator's username; undefined when the server suspended the rule. */
+  updatedBy?: string;
+  updatedAt: string;
+  /** Grants that work now, whatever the state of the rule. */
+  activeGrantCount: number;
+}
+
+export interface SetupGrantRules {
+  /** Every rule that was ever enabled. */
+  rules: SetupGrantRule[];
+  /** Every operation that can be enabled. */
+  operations: string[];
+  /** For enableSetupGrants. */
+  revision: number;
+}
+
+/** Turns operations of one service on or off, all or none. */
+export interface SetupGrantsChange {
+  /** Makes it safe to send the same request again. */
+  idempotencyKey: string;
+  servicePrincipal: string;
+  operations: readonly string[];
+  /** Why, for the audit log. */
+  note?: string;
+}
+
+/** A permission that a rule issued for one team. */
+export interface SetupGrant {
+  servicePrincipal: string;
+  operation: string;
+  /** Hive team ID. */
+  teamId: string;
+  state: "active" | "revoked" | "unknown";
+  issuedAt: string;
+  revokedAt?: string;
+  /** The administrator's username. */
+  revokedBy?: string;
+}
+
+export interface SetupGrantsPage {
+  grants: SetupGrant[];
+  /** Missing on the last page. */
+  nextPageToken?: string;
+}
+
 /** A channel where people's posts wake the caller, an agent, while it is offline. */
 export interface WakeChannel {
   channelUuid: string;
