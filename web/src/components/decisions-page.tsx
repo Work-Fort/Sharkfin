@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createMemo } from 'solid-js';
+import { For, Show, createMemo, createSignal } from 'solid-js';
 import type { Channel, DM, DecisionItem, DecisionsScope } from '@workfort/sharkfin-client';
 import { channelLabelOf } from '../lib/channel-tree';
 import { formatLocalizedTimestamp, formatTimestampForSpeech, formatTimestampTooltip } from '../lib/date';
@@ -21,10 +21,17 @@ interface DecisionsPageProps {
   onNavigateDeepLink: (target: DeepLinkTarget) => void;
 }
 
-/** The open question and checklist cards that wait for the reader, answered in place. */
+const EMPTY: Record<DecisionsScope, string> = {
+  for_me: 'No open decisions waiting on you.',
+  untargeted: 'No open decisions in your channels.',
+  sent: 'No open decisions sent by you.',
+};
+
+/** The open question and checklist cards that wait for the reader, answered in place, and those they sent. */
 export function DecisionsPage(props: DecisionsPageProps) {
   // Only people can answer a card that names nobody, and only in their channels.
-  const hasTabs = () => (props.currentUserType ?? 'user') === 'user' && props.channels.some((c) => c.member);
+  const hasChannelsTab = () =>
+    props.store.scope() === 'untargeted' || ((props.currentUserType ?? 'user') === 'user' && props.channels.some((c) => c.member));
 
   const label = (d: DecisionItem) => {
     const dm = props.dms.find((x) => x.channel === d.message.channel);
@@ -41,6 +48,20 @@ export function DecisionsPage(props: DecisionsPageProps) {
       const me = props.currentUsername;
       return q && me && props.store.scope() === 'for_me' && !q.for?.includes(me) ? { ...q, for: [me] } : q;
     });
+    const [withdrawing, setWithdrawing] = createSignal(false);
+    const [withdrawFailed, setWithdrawFailed] = createSignal(false);
+    async function withdraw(): Promise<void> {
+      if (withdrawing()) return;
+      setWithdrawing(true);
+      setWithdrawFailed(false);
+      try {
+        await props.store.withdraw(message().id!);
+      } catch {
+        setWithdrawFailed(true);
+      } finally {
+        setWithdrawing(false);
+      }
+    }
     const target = (): DeepLinkTarget => ({
       channel: message().channel,
       ...(message().seq != null ? { seq: message().seq } : { messageId: message().id }),
@@ -82,7 +103,20 @@ export function DecisionsPage(props: DecisionsPageProps) {
           >
             View in channel
           </void-button>
+          <Show when={props.store.scope() === 'sent'}>
+            <void-button
+              size="sm"
+              variant="outline"
+              disabled={withdrawing()}
+              ref={voidEvents('void-button', { 'void-click': () => void withdraw() })}
+            >
+              Withdraw
+            </void-button>
+          </Show>
         </div>
+        <Show when={withdrawFailed()}>
+          <div class="sf-decisions__notice" role="alert">Could not withdraw decision.</div>
+        </Show>
         <Show when={prompt()} fallback={<div class="sf-msg__text">{message().body}</div>}>
           {(q) => (
             <QuestionCard
@@ -126,7 +160,7 @@ export function DecisionsPage(props: DecisionsPageProps) {
       </Show>
       <Show when={!props.store.failed() && !props.store.loading() && props.store.items().length === 0}>
         <void-empty>
-          <p>{props.store.scope() === 'for_me' ? 'No open decisions waiting on you.' : 'No open decisions in your channels.'}</p>
+          <p>{EMPTY[props.store.scope()]}</p>
         </void-empty>
       </Show>
       <Show when={props.store.hasMore() && !props.store.failed()}>
@@ -151,30 +185,36 @@ export function DecisionsPage(props: DecisionsPageProps) {
       <void-divider />
       <div class="sf-stats sf-decisions" role="region" aria-label="Decisions" tabindex="0">
         <div class="sf-stats__content">
-          <Show when={hasTabs()} fallback={list()}>
-            <void-tabs
-              size="sm"
-              activation="auto"
-              value={props.store.scope()}
-              ref={voidEvents('void-tabs', {
-                'void-change': (e) => {
-                  const value = e.detail?.value;
-                  if (value === 'for_me' || value === 'untargeted') props.store.setScope(value as DecisionsScope);
-                },
-              })}
-            >
-              <void-tabs-list>
-                <void-tabs-trigger value="for_me">For you</void-tabs-trigger>
+          <void-tabs
+            size="sm"
+            activation="auto"
+            value={props.store.scope()}
+            ref={voidEvents('void-tabs', {
+              'void-change': (e) => {
+                const value = e.detail?.value;
+                if (typeof value === 'string' && Object.hasOwn(EMPTY, value)) props.store.setScope(value as DecisionsScope);
+              },
+            })}
+          >
+            <void-tabs-list>
+              <void-tabs-trigger value="for_me">For you</void-tabs-trigger>
+              <Show when={hasChannelsTab()}>
                 <void-tabs-trigger value="untargeted">Open in your channels</void-tabs-trigger>
-              </void-tabs-list>
-              <void-tabs-content value="for_me">
-                <Show when={props.store.scope() === 'for_me'}>{list()}</Show>
-              </void-tabs-content>
+              </Show>
+              <void-tabs-trigger value="sent">Sent by you</void-tabs-trigger>
+            </void-tabs-list>
+            <void-tabs-content value="for_me">
+              <Show when={props.store.scope() === 'for_me'}>{list()}</Show>
+            </void-tabs-content>
+            <Show when={hasChannelsTab()}>
               <void-tabs-content value="untargeted">
                 <Show when={props.store.scope() === 'untargeted'}>{list()}</Show>
               </void-tabs-content>
-            </void-tabs>
-          </Show>
+            </Show>
+            <void-tabs-content value="sent">
+              <Show when={props.store.scope() === 'sent'}>{list()}</Show>
+            </void-tabs-content>
+          </void-tabs>
         </div>
       </div>
     </>

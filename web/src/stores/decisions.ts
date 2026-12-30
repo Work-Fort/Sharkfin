@@ -31,7 +31,7 @@ function bySentAt(a: DecisionItem, b: DecisionItem): number {
   return Date.parse(a.message.sentAt) - Date.parse(b.message.sentAt) || messageId(a) - messageId(b);
 }
 
-/** The open question and checklist cards that wait for the reader. Loading them marks nothing as read. */
+/** The open question and checklist cards that wait for the reader, or that they sent. Loading them marks nothing as read. */
 export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStoreOptions) {
   const [items, setItems] = createSignal<DecisionItem[]>([]);
   const [leaving, setLeaving] = createSignal<ReadonlySet<number>>(new Set());
@@ -216,7 +216,7 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
     publish();
   }
 
-  /** The reader's own answer closed a card: it goes at once, and the count with it. */
+  /** The reader closed a card: it goes at once, and the count with it. */
   function close(id: number): void {
     if (!list.some((d) => messageId(d) === id) || gone.has(id)) return;
     leave([id]);
@@ -236,6 +236,18 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
 
   function toggleChecklist(id: number, itemId: string, checked: boolean): Promise<ChecklistUpdate> {
     return sendChecklistToggle(client, id, itemId, checked, applyChecklistState, close);
+  }
+
+  /** Closes a card that the reader sent. One that was closed meanwhile only leaves the list; other errors are thrown. */
+  async function withdraw(id: number): Promise<void> {
+    try {
+      await client.a2uiWithdraw(id);
+    } catch (err) {
+      if ((err as { status?: number } | undefined)?.status !== 409) throw err;
+      restart();
+      return;
+    }
+    close(id);
   }
 
   const onChanged = () => void refresh();
@@ -273,6 +285,7 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
     loadMore,
     answerQuestion,
     toggleChecklist,
+    withdraw,
     applyAttachmentUrls: (urls: AttachmentUrls) => patch((messages) => withAttachmentUrls(messages, urls)),
   };
 }

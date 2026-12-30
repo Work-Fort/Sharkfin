@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package decisions implements `sharkfin decisions`: the open questions and
-// checklists that wait for the caller.
+// checklists that wait for the caller or that the caller sent.
 package decisions
 
 import (
@@ -28,12 +28,14 @@ const (
 
 	scopeForMe      = "for_me"
 	scopeUntargeted = "untargeted"
+	scopeSent       = "sent"
 )
 
 type options struct {
 	rest       restcall.Options
 	all        bool
 	untargeted bool
+	sent       bool
 	limit      int
 	json       bool
 }
@@ -49,7 +51,10 @@ you, in every channel and direct message you can read. Nothing is marked as read
 
   sharkfin decisions                # cards for you
   sharkfin decisions --untargeted   # cards that name nobody, in your channels
-  sharkfin decisions --all          # both`,
+  sharkfin decisions --all          # both
+  sharkfin decisions --sent         # cards you sent, whomever they are for
+
+Close one you sent with: sharkfin ask withdraw <channel>#<seq> --reason "..."`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error { return o.run(cmd) },
 	}
@@ -57,9 +62,10 @@ you, in every channel and direct message you can read. Nothing is marked as read
 	f := cmd.Flags()
 	f.BoolVar(&o.all, "all", false, "List the cards for you and those that name nobody")
 	f.BoolVar(&o.untargeted, "untargeted", false, "List the cards that name nobody, in your channels")
+	f.BoolVar(&o.sent, "sent", false, "List the cards you sent, whomever they are for")
 	f.IntVar(&o.limit, "limit", 50, "The most cards to list, of each kind with --all")
 	f.BoolVar(&o.json, "json", false, "Output JSON; with --all an object with for_me and untargeted")
-	cmd.MarkFlagsMutuallyExclusive("all", "untargeted")
+	cmd.MarkFlagsMutuallyExclusive("all", "untargeted", "sent")
 	return cmd
 }
 
@@ -74,6 +80,8 @@ func (o *options) run(cmd *cobra.Command) error {
 		scopes = append(scopes, scopeUntargeted)
 	case o.untargeted:
 		scopes = []string{scopeUntargeted}
+	case o.sent:
+		scopes = []string{scopeSent}
 	}
 	lists := make(map[string]*sharkfinv1.ListMyDecisionsResponse, len(scopes))
 	for _, scope := range scopes {
@@ -145,7 +153,11 @@ func printList(out io.Writer, scope string, list *sharkfinv1.ListMyDecisionsResp
 	if scope == scopeForMe {
 		fmt.Fprintf(&b, "%d open for you\n", list.OpenCount)
 	} else {
-		fmt.Fprintf(&b, "%d open in your channels", len(list.Decisions))
+		where := "in your channels"
+		if scope == scopeSent {
+			where = "sent by you"
+		}
+		fmt.Fprintf(&b, "%d open %s", len(list.Decisions), where)
 		if list.NextCursor != "" {
 			b.WriteString(", and more")
 		}

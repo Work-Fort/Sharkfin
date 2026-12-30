@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Contract vectors for GET /api/v1/me/decisions and the `decisions.changed` event; the rules are in proto/workfort/sharkfin/v1/decisions_api.proto and socket.proto. All names are synthetic. `requests`: a query string and the request it stands for, with the `limit` and `scope` that apply. `invalid_requests`: query strings refused with 400. `cursors`: whether a next_cursor of one caller and scope is taken from another; null `issued_to` is text that Sharkfin never issued. `responses`: bodies. `state` is the state before every case in `lists` and `changes`: identities, channels and cards by ID. Who may read a channel is reduced to `public`, `members` and `denied` (by the policy). A card has the names in `for` as sent and the identities in `targets` that they were bound to; `kind` is question, checklist or card (an agent card); `responses` are its response rows and `unticked` its open checklist items; `read_by` and `backfilled` must not matter. A change is a patch: each entry sets the given keys of the identity, channel or card with that ID, or adds it. `lists`: the IDs on each page, following next_cursor, which is empty after the last; `change_before` is applied before that page is read, and `open_count` on a page replaces that of the case. `bindings`: the identities that names are bound to when a card is posted, or later for an older card. `changes`: `affected` are the identities whose list or open_count changes, in either scope. Each of their sessions gets the event; others may. `after` is what a new read returns then. `frames`: the event on /ws; `invalid_event_data`: what its `d` must never hold.",
+  "description": "Contract vectors for GET /api/v1/me/decisions and the `decisions.changed` event; the rules are in proto/workfort/sharkfin/v1/decisions_api.proto and socket.proto. All names are synthetic. `requests`: a query string and the request it stands for, with the `limit` and `scope` that apply. `invalid_requests`: query strings refused with 400. `cursors`: whether a next_cursor of one caller and scope is taken from another; null `issued_to` is text that Sharkfin never issued. `responses`: bodies. `state` is the state before every case in `lists` and `changes`: identities, channels and cards by ID. Who may read a channel is reduced to `public`, `members` and `denied` (by the policy), and `read_only`: those whom the policy lets read but not write; absent is nobody. A card has the identity that posted it in `sender`, the names in `for` as sent and the identities in `targets` that they were bound to; `kind` is question, checklist or card (an agent card); `responses` are its response rows and `unticked` its open checklist items; `read_by` and `backfilled` must not matter. A change is a patch: each entry sets the given keys of the identity, channel or card with that ID, or adds it. `lists`: the IDs on each page, following next_cursor, which is empty after the last; `change_before` is applied before that page is read, and `open_count` on a page replaces that of the case. `bindings`: the identities that names are bound to when a card is posted, or later for an older card. `changes`: `affected` are the identities whose list or open_count changes, in any scope. Each of their sessions gets the event once. When only cards change, nobody else gets it; otherwise others may. `after` is what a new read returns then. `frames`: the event on /ws; `invalid_event_data`: what its `d` must never hold. `withdrawals`: `caller`, who is no prompt resolver, withdraws `card` after `change_before`; `change_during` is committed after the request passed its checks and before its response is stored. `status` is the answer, `responses` are the response rows of the card afterwards, and `sent_before` and `sent_after` say whether the caller has the card in the scope sent when they ask and afterwards.",
   "requests": [
     {
       "id": "defaults",
@@ -54,6 +54,26 @@
       },
       "limit": 20,
       "scope": "untargeted"
+    },
+    {
+      "id": "sent",
+      "query": "scope=sent",
+      "body": {
+        "scope": "sent"
+      },
+      "limit": 50,
+      "scope": "sent"
+    },
+    {
+      "id": "sent-next-page",
+      "query": "limit=20&cursor=b3BhcXVl&scope=sent",
+      "body": {
+        "limit": 20,
+        "cursor": "b3BhcXVl",
+        "scope": "sent"
+      },
+      "limit": 20,
+      "scope": "sent"
     }
   ],
   "invalid_requests": [
@@ -104,6 +124,22 @@
     {
       "id": "unknown-parameter",
       "query": "unread=true"
+    },
+    {
+      "id": "sent-case",
+      "query": "scope=Sent"
+    },
+    {
+      "id": "sent-list",
+      "query": "scope=for_me,sent"
+    },
+    {
+      "id": "scope-twice",
+      "query": "scope=for_me&scope=sent"
+    },
+    {
+      "id": "sender",
+      "query": "scope=sent&sender=bob"
     }
   ],
   "cursors": [
@@ -181,6 +217,76 @@
       "cursor": "4821",
       "caller": "id-1",
       "scope": "for_me",
+      "status": 400
+    },
+    {
+      "id": "same-caller-sent",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "sent"
+      },
+      "caller": "id-1",
+      "scope": "sent",
+      "status": 200
+    },
+    {
+      "id": "sent-in-for-me",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "sent"
+      },
+      "caller": "id-1",
+      "scope": "for_me",
+      "status": 400
+    },
+    {
+      "id": "sent-by-default",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "sent"
+      },
+      "caller": "id-1",
+      "scope": "",
+      "status": 400
+    },
+    {
+      "id": "sent-in-untargeted",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "sent"
+      },
+      "caller": "id-1",
+      "scope": "untargeted",
+      "status": 400
+    },
+    {
+      "id": "for-me-in-sent",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "for_me"
+      },
+      "caller": "id-1",
+      "scope": "sent",
+      "status": 400
+    },
+    {
+      "id": "untargeted-in-sent",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "untargeted"
+      },
+      "caller": "id-1",
+      "scope": "sent",
+      "status": 400
+    },
+    {
+      "id": "sent-of-other-caller",
+      "issued_to": {
+        "caller": "id-1",
+        "scope": "sent"
+      },
+      "caller": "id-2",
+      "scope": "sent",
       "status": 400
     }
   ],
@@ -383,6 +489,7 @@
       "100": {
         "channel": "c-general",
         "sent_at": "2026-12-01T08:00:00.000Z",
+        "sender": "id-5",
         "kind": "question",
         "for": [
           "alice"
@@ -397,6 +504,7 @@
       "9": {
         "channel": "c-general",
         "sent_at": "2026-12-01T09:00:00.000Z",
+        "sender": "id-5",
         "kind": "question",
         "for": [
           "alice"
@@ -411,6 +519,7 @@
       "10": {
         "channel": "c-design",
         "sent_at": "2026-12-01T09:00:00.000Z",
+        "sender": "id-5",
         "kind": "question",
         "for": [
           "alice"
@@ -425,6 +534,7 @@
       "11": {
         "channel": "c-hidden",
         "sent_at": "2026-12-01T09:10:00.000Z",
+        "sender": "id-2",
         "kind": "question",
         "for": [
           "alice"
@@ -439,6 +549,7 @@
       "12": {
         "channel": "c-denied",
         "sent_at": "2026-12-01T09:11:00.000Z",
+        "sender": "id-5",
         "kind": "question",
         "for": [
           "alice"
@@ -453,6 +564,7 @@
       "13": {
         "channel": "c-old",
         "sent_at": "2026-12-01T09:12:00.000Z",
+        "sender": "id-5",
         "kind": "question",
         "for": [
           "alice"
@@ -467,6 +579,7 @@
       "14": {
         "channel": "c-dm-ab",
         "sent_at": "2026-12-01T09:20:00.000Z",
+        "sender": "id-2",
         "kind": "question",
         "for": [
           "alice"
@@ -481,6 +594,7 @@
       "15": {
         "channel": "c-dm-bc",
         "sent_at": "2026-12-01T09:21:00.000Z",
+        "sender": "id-3",
         "kind": "question",
         "for": [
           "alice"
@@ -495,6 +609,7 @@
       "16": {
         "channel": "c-private",
         "sent_at": "2026-12-01T09:30:00.000Z",
+        "sender": "id-1",
         "kind": "question",
         "for": [
           "alice",
@@ -506,11 +621,12 @@
         ],
         "responses": [],
         "unticked": 0,
-        "note": "Two people"
+        "note": "Two people, one of them the sender"
       },
       "17": {
         "channel": "c-general",
         "sent_at": "2026-12-01T09:31:00.000Z",
+        "sender": "id-5",
         "kind": "question",
         "for": [
           "alice"
@@ -526,6 +642,7 @@
       "18": {
         "channel": "c-general",
         "sent_at": "2026-12-01T09:32:00.000Z",
+        "sender": "id-5",
         "kind": "question",
         "for": [
           "alice"
@@ -541,6 +658,7 @@
       "19": {
         "channel": "c-general",
         "sent_at": "2026-12-01T09:33:00.000Z",
+        "sender": "id-5",
         "kind": "question",
         "for": [
           "alice"
@@ -556,6 +674,7 @@
       "20": {
         "channel": "c-general",
         "sent_at": "2026-12-01T09:40:00.000Z",
+        "sender": "id-5",
         "kind": "checklist",
         "for": [
           "alice"
@@ -569,6 +688,7 @@
       "21": {
         "channel": "c-general",
         "sent_at": "2026-12-01T09:41:00.000Z",
+        "sender": "id-5",
         "kind": "checklist",
         "for": [
           "alice"
@@ -583,6 +703,7 @@
       "22": {
         "channel": "c-general",
         "sent_at": "2026-12-01T09:42:00.000Z",
+        "sender": "id-5",
         "kind": "checklist",
         "for": [
           "alice"
@@ -598,6 +719,7 @@
       "23": {
         "channel": "c-general",
         "sent_at": "2026-12-01T09:43:00.000Z",
+        "sender": "id-5",
         "kind": "card",
         "for": [
           "alice"
@@ -612,6 +734,7 @@
       "24": {
         "channel": "c-general",
         "sent_at": "2026-12-01T09:50:00.100Z",
+        "sender": "id-5",
         "kind": "question",
         "for": [
           "alice",
@@ -632,6 +755,7 @@
       "25": {
         "channel": "c-general",
         "sent_at": "2026-12-01T09:50:00.050Z",
+        "sender": "id-5",
         "kind": "question",
         "for": [
           "alice"
@@ -646,6 +770,7 @@
       "26": {
         "channel": "c-general",
         "sent_at": "2026-12-01T10:00:00.000Z",
+        "sender": "id-5",
         "kind": "question",
         "for": [
           "nobody"
@@ -653,11 +778,12 @@
         "targets": [],
         "responses": [],
         "unticked": 0,
-        "note": "No name could be resolved: nobody's, and not untargeted"
+        "note": "No name could be resolved: not untargeted, and only its sender has it"
       },
       "27": {
         "channel": "c-general",
         "sent_at": "2026-12-01T10:01:00.000Z",
+        "sender": "id-6",
         "kind": "question",
         "for": [
           "nobody"
@@ -671,6 +797,7 @@
       "28": {
         "channel": "c-general",
         "sent_at": "2026-12-01T10:02:00.000Z",
+        "sender": "id-5",
         "kind": "question",
         "for": [
           "nobody",
@@ -686,6 +813,7 @@
       "29": {
         "channel": "c-general",
         "sent_at": "2026-12-01T10:03:00.000Z",
+        "sender": "id-5",
         "kind": "question",
         "for": [
           "build-agent"
@@ -694,11 +822,13 @@
           "id-5"
         ],
         "responses": [],
-        "unticked": 0
+        "unticked": 0,
+        "note": "For its own sender"
       },
       "30": {
         "channel": "c-general",
         "sent_at": "2026-12-01T11:00:00.000Z",
+        "sender": "id-5",
         "kind": "question",
         "for": [],
         "targets": [],
@@ -709,16 +839,18 @@
       "31": {
         "channel": "c-design",
         "sent_at": "2026-12-01T11:01:00.000Z",
+        "sender": "id-1",
         "kind": "question",
         "for": [],
         "targets": [],
         "responses": [],
         "unticked": 0,
-        "note": "Untargeted, in a channel that id-1 didn't join"
+        "note": "Untargeted, in a channel that id-1 can read but isn't in; they sent it"
       },
       "32": {
         "channel": "c-private",
         "sent_at": "2026-12-01T11:02:00.000Z",
+        "sender": "id-2",
         "kind": "checklist",
         "for": [],
         "targets": [],
@@ -729,26 +861,29 @@
       "33": {
         "channel": "c-dm-ab",
         "sent_at": "2026-12-01T11:03:00.000Z",
+        "sender": "id-1",
         "kind": "question",
         "for": [],
         "targets": [],
         "responses": [],
         "unticked": 0,
-        "note": "Untargeted, in a DM"
+        "note": "Untargeted, in a DM: only its sender has it"
       },
       "34": {
         "channel": "c-denied",
         "sent_at": "2026-12-01T11:04:00.000Z",
+        "sender": "id-1",
         "kind": "question",
         "for": [],
         "targets": [],
         "responses": [],
         "unticked": 0,
-        "note": "Untargeted, denied to id-1"
+        "note": "Untargeted, denied to id-1, who sent it"
       },
       "35": {
         "channel": "c-old",
         "sent_at": "2026-12-01T11:05:00.000Z",
+        "sender": "id-1",
         "kind": "question",
         "for": [],
         "targets": [],
@@ -759,6 +894,7 @@
       "36": {
         "channel": "c-general",
         "sent_at": "2026-12-01T11:06:00.000Z",
+        "sender": "id-1",
         "kind": "question",
         "for": [],
         "targets": [],
@@ -771,6 +907,7 @@
       "37": {
         "channel": "c-general",
         "sent_at": "2026-12-01T11:07:00.000Z",
+        "sender": "id-1",
         "kind": "question",
         "for": [],
         "targets": [],
@@ -1180,6 +1317,7 @@
               "40": {
                 "channel": "c-general",
                 "sent_at": "2026-12-01T12:00:00.000Z",
+                "sender": "id-5",
                 "kind": "question",
                 "for": [
                   "alice"
@@ -1193,6 +1331,292 @@
             }
           },
           "open_count": 9
+        }
+      ]
+    },
+    {
+      "id": "sent",
+      "title": "Whomever they are for: two people with the sender, nobody in a channel that the sender isn't in, in a DM and in a joined channel; not in a denied or archived channel",
+      "caller": "id-1",
+      "scope": "sent",
+      "limit": 0,
+      "open_count": 8,
+      "pages": [
+        {
+          "ids": [
+            "16",
+            "31",
+            "33",
+            "37"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sent-paged",
+      "title": "A page is full in spite of hidden cards before the boundary",
+      "caller": "id-1",
+      "scope": "sent",
+      "limit": 3,
+      "open_count": 8,
+      "pages": [
+        {
+          "ids": [
+            "16",
+            "31",
+            "33"
+          ]
+        },
+        {
+          "ids": [
+            "37"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sent-other-person",
+      "title": "open_count is still that of for_me",
+      "caller": "id-2",
+      "scope": "sent",
+      "limit": 0,
+      "open_count": 2,
+      "pages": [
+        {
+          "ids": [
+            "11",
+            "14",
+            "32"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sent-agent",
+      "title": "An agent's: for one person, one named twice, only unresolved names, itself and nobody, each once; also in public channels that it didn't join",
+      "caller": "id-5",
+      "scope": "sent",
+      "limit": 0,
+      "open_count": 1,
+      "pages": [
+        {
+          "ids": [
+            "100",
+            "9",
+            "10",
+            "12",
+            "20",
+            "25",
+            "24",
+            "26",
+            "28",
+            "29",
+            "30"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sent-service",
+      "title": "A service's, with only an unresolved name",
+      "caller": "id-6",
+      "scope": "sent",
+      "limit": 0,
+      "open_count": 0,
+      "pages": [
+        {
+          "ids": [
+            "27"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sent-not-for-me",
+      "title": "Someone whom no card names, whose DM card is for a person who can't read it",
+      "caller": "id-3",
+      "scope": "sent",
+      "limit": 0,
+      "open_count": 0,
+      "pages": [
+        {
+          "ids": [
+            "15"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sent-agent-paged",
+      "title": "open_count is the same on every page",
+      "caller": "id-5",
+      "scope": "sent",
+      "limit": 4,
+      "open_count": 1,
+      "pages": [
+        {
+          "ids": [
+            "100",
+            "9",
+            "10",
+            "12"
+          ]
+        },
+        {
+          "ids": [
+            "20",
+            "25",
+            "24",
+            "26"
+          ]
+        },
+        {
+          "ids": [
+            "28",
+            "29",
+            "30"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sent-read-only",
+      "title": "Listing needs no write access",
+      "caller": "id-5",
+      "scope": "sent",
+      "limit": 0,
+      "open_count": 1,
+      "pages": [
+        {
+          "ids": [
+            "100",
+            "9",
+            "10",
+            "12",
+            "20",
+            "25",
+            "24",
+            "26",
+            "28",
+            "29",
+            "30"
+          ],
+          "change_before": {
+            "channels": {
+              "c-general": {
+                "read_only": [
+                  "id-5"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "sent-access-lost-between-pages",
+      "title": "The channels of the card that the cursor stands on and of the next one can no longer be read; nothing else is skipped",
+      "caller": "id-5",
+      "scope": "sent",
+      "limit": 3,
+      "open_count": 1,
+      "pages": [
+        {
+          "ids": [
+            "100",
+            "9",
+            "10"
+          ]
+        },
+        {
+          "ids": [
+            "20",
+            "25",
+            "24"
+          ],
+          "change_before": {
+            "channels": {
+              "c-design": {
+                "denied": [
+                  "id-5"
+                ]
+              },
+              "c-denied": {
+                "denied": [
+                  "id-1",
+                  "id-5"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "ids": [
+            "26",
+            "28",
+            "29"
+          ]
+        },
+        {
+          "ids": [
+            "30"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sent-removed-from-private-channel",
+      "title": "A sender who is no longer a member doesn't have the card",
+      "caller": "id-1",
+      "scope": "sent",
+      "limit": 0,
+      "open_count": 7,
+      "pages": [
+        {
+          "ids": [
+            "31",
+            "33",
+            "37"
+          ],
+          "change_before": {
+            "channels": {
+              "c-private": {
+                "members": [
+                  "id-2"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "sent-closed-between-pages",
+      "title": "A card that was withdrawn is gone from the next page",
+      "caller": "id-1",
+      "scope": "sent",
+      "limit": 2,
+      "open_count": 8,
+      "pages": [
+        {
+          "ids": [
+            "16",
+            "31"
+          ]
+        },
+        {
+          "ids": [
+            "37"
+          ],
+          "change_before": {
+            "cards": {
+              "33": {
+                "responses": [
+                  "withdrawn"
+                ]
+              }
+            }
+          }
         }
       ]
     }
@@ -1294,6 +1718,7 @@
           "41": {
             "channel": "c-design",
             "sent_at": "2026-12-01T12:00:00.000Z",
+            "sender": "id-5",
             "kind": "question",
             "for": [
               "carol"
@@ -1307,7 +1732,8 @@
         }
       },
       "affected": [
-        "id-3"
+        "id-3",
+        "id-5"
       ],
       "after": [
         {
@@ -1322,12 +1748,13 @@
     },
     {
       "id": "untargeted-post",
-      "title": "People in the channel; agents and services can't answer it",
+      "title": "People in the channel and the sender; other agents and services can't answer it",
       "change": {
         "cards": {
           "42": {
             "channel": "c-general",
             "sent_at": "2026-12-01T12:00:00.000Z",
+            "sender": "id-5",
             "kind": "question",
             "for": [],
             "targets": [],
@@ -1338,7 +1765,8 @@
       },
       "affected": [
         "id-1",
-        "id-2"
+        "id-2",
+        "id-5"
       ],
       "after": [
         {
@@ -1490,7 +1918,8 @@
         }
       },
       "affected": [
-        "id-1"
+        "id-1",
+        "id-5"
       ],
       "after": [
         {
@@ -1523,7 +1952,8 @@
         }
       },
       "affected": [
-        "id-1"
+        "id-1",
+        "id-5"
       ],
       "after": [
         {
@@ -1544,7 +1974,7 @@
     },
     {
       "id": "archived",
-      "title": "Everyone with an open card in the channel, in either scope",
+      "title": "Everyone with an open card in the channel, in any scope",
       "change": {
         "channels": {
           "c-private": {
@@ -1594,7 +2024,8 @@
       },
       "affected": [
         "id-1",
-        "id-2"
+        "id-2",
+        "id-5"
       ],
       "after": [
         {
@@ -1623,6 +2054,25 @@
             "37"
           ],
           "open_count": 9
+        },
+        {
+          "caller": "id-5",
+          "scope": "sent",
+          "ids": [
+            "100",
+            "9",
+            "10",
+            "12",
+            "13",
+            "20",
+            "25",
+            "24",
+            "26",
+            "28",
+            "29",
+            "30"
+          ],
+          "open_count": 1
         }
       ]
     },
@@ -1875,6 +2325,853 @@
           "open_count": 8
         }
       ]
+    },
+    {
+      "id": "sent-to-others",
+      "title": "The sender is told, but their open_count stays",
+      "change": {
+        "cards": {
+          "43": {
+            "channel": "c-general",
+            "sent_at": "2026-12-01T12:00:00.000Z",
+            "sender": "id-1",
+            "kind": "question",
+            "for": [
+              "bob"
+            ],
+            "targets": [
+              "id-2"
+            ],
+            "responses": [],
+            "unticked": 0
+          }
+        }
+      },
+      "affected": [
+        "id-1",
+        "id-2"
+      ],
+      "after": [
+        {
+          "caller": "id-1",
+          "scope": "sent",
+          "ids": [
+            "16",
+            "31",
+            "33",
+            "37",
+            "43"
+          ],
+          "open_count": 8
+        },
+        {
+          "caller": "id-1",
+          "scope": "for_me",
+          "ids": [
+            "100",
+            "9",
+            "10",
+            "14",
+            "16",
+            "20",
+            "25",
+            "24"
+          ],
+          "open_count": 8
+        },
+        {
+          "caller": "id-2",
+          "scope": "for_me",
+          "ids": [
+            "16",
+            "28",
+            "43"
+          ],
+          "open_count": 3
+        }
+      ]
+    },
+    {
+      "id": "sent-to-self",
+      "title": "The sender is also a target: one event, and one more in open_count",
+      "change": {
+        "cards": {
+          "44": {
+            "channel": "c-general",
+            "sent_at": "2026-12-01T12:00:00.000Z",
+            "sender": "id-1",
+            "kind": "question",
+            "for": [
+              "alice"
+            ],
+            "targets": [
+              "id-1"
+            ],
+            "responses": [],
+            "unticked": 0
+          }
+        }
+      },
+      "affected": [
+        "id-1"
+      ],
+      "after": [
+        {
+          "caller": "id-1",
+          "scope": "sent",
+          "ids": [
+            "16",
+            "31",
+            "33",
+            "37",
+            "44"
+          ],
+          "open_count": 9
+        },
+        {
+          "caller": "id-1",
+          "scope": "for_me",
+          "ids": [
+            "100",
+            "9",
+            "10",
+            "14",
+            "16",
+            "20",
+            "25",
+            "24",
+            "44"
+          ],
+          "open_count": 9
+        }
+      ]
+    },
+    {
+      "id": "sent-to-unresolved",
+      "title": "Only the sender has a card without any resolved name",
+      "change": {
+        "cards": {
+          "45": {
+            "channel": "c-general",
+            "sent_at": "2026-12-01T12:00:00.000Z",
+            "sender": "id-5",
+            "kind": "question",
+            "for": [
+              "nobody",
+              "no-one"
+            ],
+            "targets": [],
+            "responses": [],
+            "unticked": 0
+          }
+        }
+      },
+      "affected": [
+        "id-5"
+      ],
+      "after": [
+        {
+          "caller": "id-5",
+          "scope": "sent",
+          "ids": [
+            "100",
+            "9",
+            "10",
+            "12",
+            "20",
+            "25",
+            "24",
+            "26",
+            "28",
+            "29",
+            "30",
+            "45"
+          ],
+          "open_count": 1
+        },
+        {
+          "caller": "id-1",
+          "scope": "untargeted",
+          "ids": [
+            "30",
+            "32",
+            "37"
+          ],
+          "open_count": 8
+        }
+      ]
+    },
+    {
+      "id": "untargeted-dm-post",
+      "title": "Only the sender has a card that names nobody in a DM",
+      "change": {
+        "cards": {
+          "46": {
+            "channel": "c-dm-ab",
+            "sent_at": "2026-12-01T12:00:00.000Z",
+            "sender": "id-2",
+            "kind": "question",
+            "for": [],
+            "targets": [],
+            "responses": [],
+            "unticked": 0
+          }
+        }
+      },
+      "affected": [
+        "id-2"
+      ],
+      "after": [
+        {
+          "caller": "id-2",
+          "scope": "sent",
+          "ids": [
+            "11",
+            "14",
+            "32",
+            "46"
+          ],
+          "open_count": 2
+        },
+        {
+          "caller": "id-1",
+          "scope": "for_me",
+          "ids": [
+            "100",
+            "9",
+            "10",
+            "14",
+            "16",
+            "20",
+            "25",
+            "24"
+          ],
+          "open_count": 8
+        },
+        {
+          "caller": "id-1",
+          "scope": "untargeted",
+          "ids": [
+            "30",
+            "32",
+            "37"
+          ],
+          "open_count": 8
+        }
+      ]
+    },
+    {
+      "id": "untargeted-dm-answered",
+      "title": "And only the sender hears that it was answered",
+      "change": {
+        "cards": {
+          "33": {
+            "responses": [
+              "answered"
+            ]
+          }
+        }
+      },
+      "affected": [
+        "id-1"
+      ],
+      "after": [
+        {
+          "caller": "id-1",
+          "scope": "sent",
+          "ids": [
+            "16",
+            "31",
+            "37"
+          ],
+          "open_count": 8
+        }
+      ]
+    },
+    {
+      "id": "untargeted-dm-resolved-silently",
+      "title": "Also without a reply",
+      "change": {
+        "cards": {
+          "33": {
+            "responses": [
+              "resolved_silently"
+            ]
+          }
+        }
+      },
+      "affected": [
+        "id-1"
+      ],
+      "after": [
+        {
+          "caller": "id-1",
+          "scope": "sent",
+          "ids": [
+            "16",
+            "31",
+            "37"
+          ],
+          "open_count": 8
+        }
+      ]
+    },
+    {
+      "id": "untargeted-dm-withdrawn",
+      "title": "And when the sender withdrew it",
+      "change": {
+        "cards": {
+          "33": {
+            "responses": [
+              "withdrawn"
+            ]
+          }
+        }
+      },
+      "affected": [
+        "id-1"
+      ],
+      "after": [
+        {
+          "caller": "id-1",
+          "scope": "sent",
+          "ids": [
+            "16",
+            "31",
+            "37"
+          ],
+          "open_count": 8
+        }
+      ]
+    },
+    {
+      "id": "unresolved-withdrawn",
+      "title": "A card that was in nobody's inbox",
+      "change": {
+        "cards": {
+          "26": {
+            "responses": [
+              "withdrawn"
+            ]
+          }
+        }
+      },
+      "affected": [
+        "id-5"
+      ],
+      "after": [
+        {
+          "caller": "id-5",
+          "scope": "sent",
+          "ids": [
+            "100",
+            "9",
+            "10",
+            "12",
+            "20",
+            "25",
+            "24",
+            "28",
+            "29",
+            "30"
+          ],
+          "open_count": 1
+        }
+      ]
+    },
+    {
+      "id": "self-target-answered",
+      "title": "The sender is the only target: one event",
+      "change": {
+        "cards": {
+          "29": {
+            "responses": [
+              "answered"
+            ]
+          }
+        }
+      },
+      "affected": [
+        "id-5"
+      ],
+      "after": [
+        {
+          "caller": "id-5",
+          "scope": "sent",
+          "ids": [
+            "100",
+            "9",
+            "10",
+            "12",
+            "20",
+            "25",
+            "24",
+            "26",
+            "28",
+            "30"
+          ],
+          "open_count": 0
+        },
+        {
+          "caller": "id-5",
+          "scope": "for_me",
+          "ids": [],
+          "open_count": 0
+        }
+      ]
+    },
+    {
+      "id": "untargeted-last-item-ticked",
+      "title": "The people in the channel and the sender, who is one of them",
+      "change": {
+        "cards": {
+          "32": {
+            "unticked": 0,
+            "responses": [
+              "answered"
+            ]
+          }
+        }
+      },
+      "affected": [
+        "id-1",
+        "id-2"
+      ],
+      "after": [
+        {
+          "caller": "id-2",
+          "scope": "sent",
+          "ids": [
+            "11",
+            "14"
+          ],
+          "open_count": 2
+        },
+        {
+          "caller": "id-1",
+          "scope": "untargeted",
+          "ids": [
+            "30",
+            "37"
+          ],
+          "open_count": 8
+        }
+      ]
+    },
+    {
+      "id": "item-ticked",
+      "title": "Not the last item: the card stays open",
+      "change": {
+        "cards": {
+          "32": {
+            "unticked": 2
+          }
+        }
+      },
+      "affected": [],
+      "after": [
+        {
+          "caller": "id-2",
+          "scope": "sent",
+          "ids": [
+            "11",
+            "14",
+            "32"
+          ],
+          "open_count": 2
+        }
+      ]
+    },
+    {
+      "id": "sender-lost-access",
+      "title": "A sender who can't read the channel any more isn't told",
+      "change": {
+        "cards": {
+          "34": {
+            "responses": [
+              "answered"
+            ]
+          }
+        }
+      },
+      "affected": [
+        "id-2"
+      ],
+      "after": [
+        {
+          "caller": "id-1",
+          "scope": "sent",
+          "ids": [
+            "16",
+            "31",
+            "33",
+            "37"
+          ],
+          "open_count": 8
+        }
+      ]
+    },
+    {
+      "id": "target-without-access",
+      "title": "Nor is a target; the sender is",
+      "change": {
+        "cards": {
+          "15": {
+            "responses": [
+              "resolved_silently"
+            ]
+          }
+        }
+      },
+      "affected": [
+        "id-3"
+      ],
+      "after": [
+        {
+          "caller": "id-3",
+          "scope": "sent",
+          "ids": [],
+          "open_count": 0
+        },
+        {
+          "caller": "id-1",
+          "scope": "for_me",
+          "ids": [
+            "100",
+            "9",
+            "10",
+            "14",
+            "16",
+            "20",
+            "25",
+            "24"
+          ],
+          "open_count": 8
+        }
+      ]
+    },
+    {
+      "id": "sender-renamed",
+      "title": "A rename keeps the cards with their sender",
+      "change": {
+        "identities": {
+          "id-5": {
+            "username": "deploy-agent"
+          }
+        }
+      },
+      "affected": [],
+      "after": [
+        {
+          "caller": "id-5",
+          "scope": "sent",
+          "ids": [
+            "100",
+            "9",
+            "10",
+            "12",
+            "20",
+            "25",
+            "24",
+            "26",
+            "28",
+            "29",
+            "30"
+          ],
+          "open_count": 1
+        }
+      ]
+    },
+    {
+      "id": "sender-name-reassigned",
+      "title": "Whoever takes the sender's old name gets none of the cards",
+      "change": {
+        "identities": {
+          "id-5": {
+            "username": "deploy-agent"
+          },
+          "id-7": {
+            "username": "build-agent",
+            "type": "agent"
+          }
+        }
+      },
+      "affected": [],
+      "after": [
+        {
+          "caller": "id-5",
+          "scope": "sent",
+          "ids": [
+            "100",
+            "9",
+            "10",
+            "12",
+            "20",
+            "25",
+            "24",
+            "26",
+            "28",
+            "29",
+            "30"
+          ],
+          "open_count": 1
+        },
+        {
+          "caller": "id-7",
+          "scope": "sent",
+          "ids": [],
+          "open_count": 0
+        },
+        {
+          "caller": "id-7",
+          "scope": "for_me",
+          "ids": [],
+          "open_count": 0
+        }
+      ]
+    },
+    {
+      "id": "sender-denied",
+      "title": "The sender's cards of the channel disappear",
+      "change": {
+        "channels": {
+          "c-denied": {
+            "denied": [
+              "id-1",
+              "id-5"
+            ]
+          }
+        }
+      },
+      "affected": [
+        "id-5"
+      ],
+      "after": [
+        {
+          "caller": "id-5",
+          "scope": "sent",
+          "ids": [
+            "100",
+            "9",
+            "10",
+            "20",
+            "25",
+            "24",
+            "26",
+            "28",
+            "29",
+            "30"
+          ],
+          "open_count": 1
+        }
+      ]
+    }
+  ],
+  "withdrawals": [
+    {
+      "id": "sender",
+      "title": "The sender withdraws an open card",
+      "caller": "id-5",
+      "card": "9",
+      "status": 200,
+      "responses": [
+        "withdrawn"
+      ],
+      "sent_before": true,
+      "sent_after": false
+    },
+    {
+      "id": "untargeted-dm",
+      "title": "One that only the sender had in a list",
+      "caller": "id-1",
+      "card": "33",
+      "status": 200,
+      "responses": [
+        "withdrawn"
+      ],
+      "sent_before": true,
+      "sent_after": false
+    },
+    {
+      "id": "unresolved-names",
+      "title": "One that is for nobody",
+      "caller": "id-5",
+      "card": "26",
+      "status": 200,
+      "responses": [
+        "withdrawn"
+      ],
+      "sent_before": true,
+      "sent_after": false
+    },
+    {
+      "id": "not-joined",
+      "title": "A public channel that the sender may write to without joining",
+      "caller": "id-5",
+      "card": "10",
+      "status": 200,
+      "responses": [
+        "withdrawn"
+      ],
+      "sent_before": true,
+      "sent_after": false
+    },
+    {
+      "id": "read-only-sender",
+      "title": "The sender has the card in the list, but can't write to the channel",
+      "change_before": {
+        "channels": {
+          "c-general": {
+            "read_only": [
+              "id-5"
+            ]
+          }
+        }
+      },
+      "caller": "id-5",
+      "card": "9",
+      "status": 403,
+      "responses": [],
+      "sent_before": true,
+      "sent_after": true
+    },
+    {
+      "id": "sender-without-access",
+      "title": "The sender can't read the channel any more",
+      "caller": "id-1",
+      "card": "34",
+      "status": 403,
+      "responses": [],
+      "sent_before": false,
+      "sent_after": false
+    },
+    {
+      "id": "target-is-not-sender",
+      "title": "A card for the caller that someone else sent",
+      "caller": "id-1",
+      "card": "9",
+      "status": 403,
+      "responses": [],
+      "sent_before": false,
+      "sent_after": false
+    },
+    {
+      "id": "after-answer",
+      "title": "The answer stays",
+      "change_before": {
+        "cards": {
+          "9": {
+            "responses": [
+              "answered"
+            ]
+          }
+        }
+      },
+      "caller": "id-5",
+      "card": "9",
+      "status": 409,
+      "responses": [
+        "answered"
+      ],
+      "sent_before": false,
+      "sent_after": false
+    },
+    {
+      "id": "after-silent-resolution",
+      "title": "So does a silent resolution",
+      "change_before": {
+        "cards": {
+          "9": {
+            "responses": [
+              "resolved_silently"
+            ]
+          }
+        }
+      },
+      "caller": "id-5",
+      "card": "9",
+      "status": 409,
+      "responses": [
+        "resolved_silently"
+      ],
+      "sent_before": false,
+      "sent_after": false
+    },
+    {
+      "id": "twice",
+      "title": "The first withdrawal stays",
+      "caller": "id-5",
+      "card": "19",
+      "status": 409,
+      "responses": [
+        "withdrawn"
+      ],
+      "sent_before": false,
+      "sent_after": false
+    },
+    {
+      "id": "answered-meanwhile",
+      "title": "The answer was stored first",
+      "change_during": {
+        "cards": {
+          "9": {
+            "responses": [
+              "answered"
+            ]
+          }
+        }
+      },
+      "caller": "id-5",
+      "card": "9",
+      "status": 409,
+      "responses": [
+        "answered"
+      ],
+      "sent_before": true,
+      "sent_after": false
+    },
+    {
+      "id": "resolved-meanwhile",
+      "title": "The silent resolution was stored first",
+      "change_during": {
+        "cards": {
+          "9": {
+            "responses": [
+              "resolved_silently"
+            ]
+          }
+        }
+      },
+      "caller": "id-5",
+      "card": "9",
+      "status": 409,
+      "responses": [
+        "resolved_silently"
+      ],
+      "sent_before": true,
+      "sent_after": false
+    },
+    {
+      "id": "last-item-ticked-meanwhile",
+      "title": "The checklist was completed first",
+      "change_during": {
+        "cards": {
+          "20": {
+            "unticked": 0,
+            "responses": [
+              "answered"
+            ]
+          }
+        }
+      },
+      "caller": "id-5",
+      "card": "20",
+      "status": 409,
+      "responses": [
+        "answered"
+      ],
+      "sent_before": true,
+      "sent_after": false
     }
   ],
   "frames": [
