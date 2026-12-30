@@ -7,7 +7,7 @@ import { deepLinkKey, isDeepLinkConsumed, markDeepLinkConsumed } from '../lib/de
 import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername, enterChatView, leaveChatView } from '../stores';
 import { useIdleDetection } from '../lib/hooks';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
-import { buildChannelAliasMap, resolveChannelAlias } from '../lib/mentions';
+import { buildChannelAliasMap, recentSenderNames, resolveChannelAlias } from '../lib/mentions';
 import { parseDeepLink, scopeChatBasePath, scopeCleanUrl, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
 import { startRolloutMonitor } from '../lib/rollout';
 import { listenNavPopState, navEntryFromState, navEntryFromUrl, sameNavEntry, writeNavEntry, type NavEntry } from '../lib/nav-history';
@@ -885,6 +885,7 @@ function ChatContent(props: { route?: string; username?: string }) {
     }
     return map;
   });
+  const recentSenders = createMemo(() => recentSenderNames(messages.messages(), activeUsername()));
   const knownUsers = createMemo(
     () => new Set([...users.users().map((u) => u.username), ...handles().map((h) => h.slug)]),
   );
@@ -1320,6 +1321,9 @@ function ChatContent(props: { route?: string; username?: string }) {
               </Show>
               <InputBar
                 channel={channels.activeChannel()}
+                parentChannel={activeChannelObj()?.parentName}
+                teamSlug={activeChannelObj()?.team?.slug}
+                recentSenders={recentSenders()}
                 displayTarget={isActiveDM() ? `@${activeDMPeer()}` : `#${activeLabel()}`}
                 isDM={isActiveDM()}
                 focusTrigger={focusComposerSeq()}

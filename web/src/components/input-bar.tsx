@@ -40,6 +40,12 @@ import { UploadTray } from './upload-tray';
 
 interface InputBarProps {
   channel: string;
+  /** The channel this one is a sub-channel of. */
+  parentChannel?: string;
+  /** Slug of the channel's team. */
+  teamSlug?: string;
+  /** Who wrote in this chat, newest first, without the viewer: they come early in the @ list. */
+  recentSenders?: readonly string[];
   displayTarget?: string;
   isDM?: boolean;
   focusTrigger?: number;
@@ -78,12 +84,23 @@ function formatNames(names: string[]): string {
 }
 
 type AutocompleteItem =
-  | { kind: '@'; label: string; value: string; user: User; status: MentionPresenceStatus }
-  | { kind: '@'; label: string; value: string; broadcast: true; description: string }
-  | { kind: '@'; label: string; value: string; handle: Handle; status: MentionPresenceStatus }
+  | { kind: '@'; key: string; label: string; value: string; user: User; status: MentionPresenceStatus }
+  | { kind: '@'; key: string; label: string; value: string; broadcast: true; description: string }
+  | { kind: '@'; key: string; label: string; value: string; handle: Handle; status: MentionPresenceStatus }
   | { kind: '#'; label: string; value: string; displayName?: string; channel: Channel }
   | { kind: '/'; label: string; value: string; command: SlashCommandDescriptor; alias?: string }
   | { kind: 'arg'; label: string; value: string; completion: SlashCommandCompletion };
+
+/**
+ * Keeps the row of a name while its presence changes, and with it the marked entry. The key has the
+ * typed text, so typing makes new rows and marks the first.
+ */
+const rowKey = (item: AutocompleteItem) => (item.kind === '@' ? item.key : item);
+const ofKind = <K extends AutocompleteItem['kind']>(item: AutocompleteItem, kind: K) =>
+  item.kind === kind ? (item as Extract<AutocompleteItem, { kind: K }>) : undefined;
+const userItem = (item: AutocompleteItem) => ('user' in item ? item : undefined);
+const handleItem = (item: AutocompleteItem) => ('handle' in item ? item : undefined);
+const broadcastItem = (item: AutocompleteItem) => ('broadcast' in item ? item : undefined);
 
 /**
  * Returns true on primary touch devices (phones/tablets with virtual keyboards)
@@ -250,6 +267,14 @@ export function InputBar(props: InputBarProps) {
   };
   const completionKey = (name: string, query: string) => `${name}\u0000${query}`;
 
+  /** The @ being typed; empty without one. */
+  const mentionKey = createMemo(() => {
+    const t = trigger();
+    return t?.kind === '@' ? `${props.channel}:${t.start}` : '';
+  });
+  // Read once per @: a message arriving while its list is open must not reorder it.
+  const recentSenders = createMemo(() => (mentionKey() ? untrack(() => props.recentSenders ?? []) : []));
+
   const suggestions = createMemo<AutocompleteItem[]>(() => {
     if (commandMode()) {
       const t = cmdTrigger()!;
@@ -282,15 +307,19 @@ export function InputBar(props: InputBarProps) {
         handles: props.handles ?? [],
         query: active.query,
         activeChannel: props.isDM ? undefined : props.channel,
+        parentChannel: props.isDM ? undefined : props.parentChannel,
+        teamSlug: props.isDM ? undefined : props.teamSlug,
+        recentSenders: recentSenders(),
         isDM: props.isDM,
       }).map((c): AutocompleteItem => {
+        const row = { kind: '@', key: `${key}:${active.query}:${c.kind}:${c.value}`, label: c.label, value: c.value } as const;
         if (c.kind === 'handle') {
-          return { kind: '@', label: c.label, value: c.value, handle: c.handle, status: c.status };
+          return { ...row, handle: c.handle, status: c.status };
         }
         if (c.kind === 'broadcast') {
-          return { kind: '@', label: c.label, value: c.value, broadcast: true, description: c.description };
+          return { ...row, broadcast: true, description: c.description };
         }
-        return { kind: '@', label: c.label, value: c.value, user: c.user, status: c.status };
+        return { ...row, user: c.user, status: c.status };
       });
     }
     return filterChannels(props.channels ?? [], active.query).map((channel) => ({
@@ -1068,22 +1097,22 @@ export function InputBar(props: InputBarProps) {
                         : 'Channels'
                   }
                 >
-                  <For each={suggestions()}>
+                  <For each={suggestions()} keyed={rowKey}>
                     {(item) => (
                       <void-option
-                        value={item.value}
+                        value={item().value}
                         label={
-                          item.kind === '@'
-                            ? `@${item.label}`
-                            : item.kind === '#'
-                              ? `#${item.label}`
-                              : item.kind === '/'
-                                ? `/${item.label}`
-                                : item.label
+                          item().kind === '@'
+                            ? `@${item().label}`
+                            : item().kind === '#'
+                              ? `#${item().label}`
+                              : item().kind === '/'
+                                ? `/${item().label}`
+                                : item().label
                         }
                       >
                         <Switch>
-                          <Match when={item.kind === '@' && 'user' in item && item}>
+                          <Match when={userItem(item())}>
                             {(uItem) => (
                               <>
                                 <void-avatar initials={initialsFor(uItem().user.username)} alt={uItem().user.username} size="sm" />
@@ -1094,7 +1123,7 @@ export function InputBar(props: InputBarProps) {
                               </>
                             )}
                           </Match>
-                          <Match when={item.kind === '@' && 'handle' in item && item}>
+                          <Match when={handleItem(item())}>
                             {(hItem) => {
                               const h = () => hItem().handle;
                               const desc = () => (h().holder ? `→ ${h().holder}` : 'unheld');
@@ -1110,7 +1139,7 @@ export function InputBar(props: InputBarProps) {
                               );
                             }}
                           </Match>
-                          <Match when={item.kind === '@' && 'broadcast' in item && item}>
+                          <Match when={broadcastItem(item())}>
                             {(b) => (
                               <>
                                 <void-avatar initials="@" alt={b().label} size="sm" />
@@ -1121,7 +1150,7 @@ export function InputBar(props: InputBarProps) {
                               </>
                             )}
                           </Match>
-                          <Match when={item.kind === '/' && item}>
+                          <Match when={ofKind(item(), '/')}>
                             {(cItem) => {
                               const c = () => cItem().command;
                               const service = () => c().serviceLabel || c().service;
@@ -1143,7 +1172,7 @@ export function InputBar(props: InputBarProps) {
                               );
                             }}
                           </Match>
-                          <Match when={item.kind === 'arg' && item}>
+                          <Match when={ofKind(item(), 'arg')}>
                             {(aItem) => {
                               const c = () => aItem().completion;
                               return (
@@ -1160,7 +1189,7 @@ export function InputBar(props: InputBarProps) {
                               );
                             }}
                           </Match>
-                          <Match when={item.kind === '#' && item}>
+                          <Match when={ofKind(item(), '#')}>
                             {(chItem) => (
                               <>
                                 <span class="sf-channel__hash">#</span>
