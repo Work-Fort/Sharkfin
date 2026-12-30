@@ -71,7 +71,7 @@ async function seed(browser: string) {
 }
 
 const row = (page: Page, name: string) =>
-  page.locator(`void-list-item[data-channel="${name}"]`).filter({ visible: true });
+  page.locator(`void-list-item[data-channel="${name}"]:not([data-section="mentions"] *)`).filter({ visible: true });
 const badge = (page: Page, name: string) => row(page, name).locator('void-badge');
 // DMs sit on their own sidebar tab; from the Channels tab their unreads show on its trigger.
 const dmTabBadge = (page: Page) =>
