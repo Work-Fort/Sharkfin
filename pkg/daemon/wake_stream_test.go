@@ -36,6 +36,7 @@ const wakeTestPolicy = `{
 		{"channel": "secret", "read": ["group:human", "group:agents"], "write": ["group:human", "group:agents"]},
 		{"channel": "restricted", "read": ["kazw", "offline2"], "write": ["kazw"]}
 	],
+	"agent_dms": [{"from": ["worker"], "to": ["offline"]}],
 	"wake": {"subscribers": ["group:flow"], "callers": ["group:human"]%s}
 }`
 
