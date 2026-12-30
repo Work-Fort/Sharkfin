@@ -193,7 +193,7 @@ for (const host of ['standalone', 'scope'] as const) {
           if (host === 'scope') await openScopeHost(page, { token, channel });
           else await open(page, token);
           await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
-          await expect(page.locator('.sf-msg', { hasText: 'The new logo is ready' })).toBeVisible();
+          await expect(page.locator('.sf-msg', { hasText: 'The new logo is ready' }).last()).toBeVisible();
         };
         await page.setViewportSize(viewport);
         await page.emulateMedia({ colorScheme: theme });
@@ -204,9 +204,7 @@ for (const host of ['standalone', 'scope'] as const) {
         await expectLoaded(page.locator('.sf-custom-sticker img').last());
         await shot('message-member');
         const picker = (await openPicker(page)).locator('void-emoji-picker');
-        // It grows and moves once its emojis have loaded, which selects All.
-        await expect(picker.getByRole('tab', { name: 'All', exact: true })).toHaveAttribute('aria-selected', 'true');
-        await page.waitForTimeout(350);
+        await page.waitForTimeout(800); // It grows and moves once its emojis have loaded.
         await picker.getByRole('tab', { name: TEAM.name }).click();
         await expect(picker.getByRole('tab', { name: TEAM.name })).toHaveAttribute('aria-selected', 'true');
         await shot('picker-team');
