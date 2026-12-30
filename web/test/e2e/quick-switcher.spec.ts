@@ -26,6 +26,32 @@ test('arrow keys keep the selected quick switcher row in view', async ({ page })
   await checkSwitcherKeepsSelectionInView(page, seeded!.prefix);
 });
 
+test('a focused row is pressed once with Enter and gives the arrow keys back to the input', async ({ page }) => {
+  const { daemonAddr, adminToken } = getConfig();
+  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${adminToken}` });
+  await page.goto(`http://${daemonAddr}/ui/?channel=lounge`);
+  await expect(page.getByText('reading', { exact: false }).first()).toBeVisible();
+  await page.keyboard.press('Control+k');
+  const input = page.getByRole('searchbox', { name: 'Jump to channel or DM' });
+  await expect(input).toBeFocused();
+  await page.keyboard.type(seeded!.prefix);
+  const list = page.getByRole('group', { name: 'Jump to Conversation' });
+  const rows = list.getByRole('button');
+  await expect(rows.nth(2)).toBeVisible();
+  const names = await rows.locator('.sf-picker__name').allTextContents();
+
+  await rows.nth(1).focus();
+  await expect(rows.nth(1)).toHaveAttribute('aria-current', 'true');
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(2)).toHaveAttribute('aria-current', 'true');
+  await expect(input).toBeFocused();
+
+  await rows.nth(1).focus();
+  await page.keyboard.press('Enter');
+  await expect(list).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`channel=${names[1]}(&|$)|/c/${names[1]}(/|$)`));
+});
+
 /** A star's shape and layout size, which the dialog's opening animation does not change. */
 const look = (star: Locator) =>
   star.evaluate((el) => {
@@ -54,7 +80,7 @@ test('a starred row shows the sidebar star and says "Starred"', async ({ page })
     await expect(row).toHaveCount(1);
     await expect(row.locator('.sf-star--on')).toBeVisible();
     expect(await look(row.locator('.sf-star--on'))).toEqual(sidebarLook);
-    await expect(row).toMatchAriaSnapshot(`- listitem: "# ${channel} Starred"`);
+    await expect(row).toMatchAriaSnapshot(`- button "# ${channel} Starred"`);
     expect(await row.ariaSnapshot()).not.toContain('★');
     // The hidden text stays inside its row, so it can't add scrolling to the dialog.
     expect(

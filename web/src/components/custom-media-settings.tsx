@@ -137,7 +137,7 @@ function Upload(props: { store: CustomMediaStore; limits: CustomMediaLimits | nu
         </void-field>
       </Show>
       <Show when={scope() === 'team'}>
-        <void-field label="Team" helper="Only members of this team can see or use it.">
+        <void-field label="Team">
           <void-select
             class="sf-custom-upload__team"
             size="sm"
@@ -155,6 +155,7 @@ function Upload(props: { store: CustomMediaStore; limits: CustomMediaLimits | nu
               <For each={teams()}>{(t) => <option value={t.id}>{t.name}</option>}</For>
             </select>
           </void-select>
+          <void-field-helper>Only members of this team can see or use it.</void-field-helper>
         </void-field>
       </Show>
       <div class="sf-custom-upload__file">
@@ -181,7 +182,7 @@ function Upload(props: { store: CustomMediaStore; limits: CustomMediaLimits | nu
       </div>
       <div class="sf-settings__desc">{limitsText()}</div>
       <div class="sf-settings__grid">
-        <void-field label="Name" helper="What people type to find it." error={nameProblem()}>
+        <void-field label="Name" error={nameProblem()}>
           <void-input
             size="sm"
             name="custom_media_name"
@@ -190,8 +191,9 @@ function Upload(props: { store: CustomMediaStore; limits: CustomMediaLimits | nu
             value={name()}
             ref={voidEvents('void-input', { 'void-input': (e) => setName(e.detail.value) })}
           />
+          <void-field-helper>What people type to find it.</void-field-helper>
         </void-field>
-        <void-field label="Description" helper="Read aloud by screen readers, and searched.">
+        <void-field label="Description">
           <void-input
             size="sm"
             name="custom_media_alt"
@@ -199,6 +201,7 @@ function Upload(props: { store: CustomMediaStore; limits: CustomMediaLimits | nu
             value={altText()}
             ref={voidEvents('void-input', { 'void-input': (e) => setAltText(e.detail.value) })}
           />
+          <void-field-helper>Read aloud by screen readers, and searched.</void-field-helper>
         </void-field>
       </div>
       <Problem text={error()} />

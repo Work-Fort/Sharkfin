@@ -5,7 +5,7 @@ import { initialsFor } from '../lib/date';
 import { compareNames } from '../lib/channel-rank';
 import { channelLabel } from '../lib/channel-tree';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
-import { voidEvents } from '../lib/void-events';
+import { domEvent, voidEvents } from '../lib/void-events';
 import { StarIcon } from './star-icon';
 
 interface QuickSwitcherProps {
@@ -169,6 +169,11 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
 
   function handleKeyDown(e: KeyboardEvent) {
     const list = items();
+    if ((e.target as Element | null)?.closest?.('void-list-item')) {
+      // A focused row is a button that presses itself; the arrow keys go back to the input.
+      if (e.key === 'Enter') return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') focusInput();
+    }
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (list.length > 0) moveSelection((selectedIndex() + 1) % list.length);
@@ -224,13 +229,16 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
               </void-empty>
             }
           >
-            <void-list ref={(el: HTMLElement) => { listEl = el; }} class="sf-quick-switcher__list">
+            <void-list ref={(el: HTMLElement) => { listEl = el; }} class="sf-quick-switcher__list" aria-label="Jump to Conversation">
               <For each={items()}>
                 {(item, idx) => (
                   <void-list-item
                     interactive
                     selected={idx() === selectedIndex() || undefined}
-                    ref={voidEvents('void-list-item', { 'void-click': () => choose(item) })}
+                    ref={[
+                      voidEvents('void-list-item', { 'void-click': () => choose(item) }),
+                      domEvent('focusin', () => setSelectedIndex(idx())),
+                    ]}
                   >
                     <Show
                       when={item.kind === 'dm'}

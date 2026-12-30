@@ -63,7 +63,7 @@ export function UserPickerDialog(props: UserPickerDialogProps) {
               </void-empty>
             }
           >
-            <void-list dividers>
+            <void-list dividers aria-label={props.title}>
               <For each={filtered()}>
                 {(u) => (
                   <void-list-item
