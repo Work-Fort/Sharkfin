@@ -238,22 +238,53 @@ describe('ChannelSidebar', () => {
     expect(onOpenSettings).toHaveBeenCalledOnce();
   });
 
-  it('omits duplicate Sharkfin title and renders compact search header when hideTitle is true', () => {
+  it.each([true, false])('puts the buttons on a line above the filter box, and the title only without hideTitle (hideTitle %s)', (hideTitle) => {
     const el = renderInto(() => (
       <ChannelSidebar
         channels={channels} dms={dms} unreads={unreads} users={users}
         activeChannel="general" onSelectChannel={() => {}}
-        currentUsername="me"
-        hideTitle={true}
+        currentUsername="me" hideTitle={hideTitle} onOpenSettings={() => {}}
       />
     ));
-    expect(el.querySelector('.sf-sidebar__title')).toBeFalsy();
-    const head = el.querySelector('.sf-sidebar__head--compact');
-    expect(head).toBeTruthy();
-    expect(head?.querySelector('void-input.sf-sidebar__search')).toBeTruthy();
-    expect(head?.querySelector('void-button[aria-label="New channel"]')).toBeFalsy();
+    expect(!!el.querySelector('.sf-sidebar__title')).toBe(!hideTitle);
+    const [head, input, ...rest] = [...el.querySelector('.sf-sidebar__top')!.children];
+    expect(head!.matches('.sf-sidebar__head')).toBe(true);
+    expect(head!.querySelector('void-button[aria-label="Settings"]')).toBeTruthy();
+    expect(head!.querySelector('void-button[aria-label="New channel"]')).toBeFalsy();
+    expect(input!.matches('void-input[type="search"]')).toBe(true);
+    expect(rest).toEqual([]);
     const channelsPanel = el.querySelector('void-tabs-content[value="channels"]');
     expect(channelsPanel?.querySelector('void-button[aria-label="New channel"]')).toBeTruthy();
+  });
+
+  it('leaves out the line above the filter box when it would be empty', () => {
+    const el = renderInto(() => (
+      <ChannelSidebar
+        channels={channels} dms={dms} unreads={unreads} users={users}
+        activeChannel="general" onSelectChannel={() => {}}
+        currentUsername="me" hideTitle={true}
+      />
+    ));
+    expect(el.querySelector('.sf-sidebar__head')).toBeNull();
+    expect(el.querySelector('.sf-sidebar__top > void-input')).toBeTruthy();
+  });
+
+  it.each([true, false])('names the box Filter channels, with a Search messages row below it (hideTitle %s)', (hideTitle) => {
+    const onOpenSearch = vi.fn();
+    const el = renderInto(() => (
+      <ChannelSidebar
+        channels={channels} dms={dms} unreads={unreads} users={users}
+        activeChannel="general" onSelectChannel={() => {}}
+        currentUsername="me" hideTitle={hideTitle}
+        onOpenDecisions={() => {}} onOpenSearch={onOpenSearch} onOpenLatestFeed={() => {}}
+      />
+    ));
+    const input = el.querySelector('void-input')!;
+    expect(input.getAttribute('placeholder') ?? (input as any).placeholder).toBe('Filter channels');
+    expect(input.getAttribute('aria-label')).toBe('Filter channels');
+    expect([...el.querySelectorAll('.sf-sidebar__feed-label')].map((e) => e.textContent)).toEqual(['Decisions', 'Search messages', 'Latest feed']);
+    el.querySelector('.sf-sidebar__search-item')!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onOpenSearch).toHaveBeenCalledOnce();
   });
 
   it('shows urgent @mention badges on channels and unread badges on DMs', () => {

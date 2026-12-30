@@ -128,7 +128,7 @@ async function layoutProblems(sidebar: Locator): Promise<string[]> {
         problems.push(`${name(el)} sticks out: ${box.left}..${box.right} in ${frame.left}..${frame.right}`);
       }
     }
-    // The search box and the actions beside it share one line, and the box stays usable.
+    // The title and the buttons share one line, and the filter box stays usable.
     const head = [...nav.querySelectorAll('.sf-sidebar__head > *')].filter(visible).map((el) => el.getBoundingClientRect());
     for (const box of head) {
       const middle = box.top + box.height / 2;
