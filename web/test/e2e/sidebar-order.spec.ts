@@ -219,8 +219,8 @@ test('dragging to the edge of the list scrolls it to sub-channels out of view', 
   await page.setViewportSize({ width: 1280, height: 520 });
   await open(page);
   const list = page.locator('.sf-standalone__sidebar void-tabs-content[value="channels"]');
-  await row(page, 'music').scrollIntoViewIfNeeded();
-  await list.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  // The last sub-channel at the bottom of the list, however many channels of other specs follow it.
+  await row(page, 'music').evaluate((el) => el.scrollIntoView({ block: 'end' }));
   const box = (await list.boundingBox())!;
   const from = (await row(page, 'music').boundingBox())!;
   expect((await row(page, 'budget').boundingBox())!.y, 'budget starts out of reach').toBeLessThan(box.y + 60);
