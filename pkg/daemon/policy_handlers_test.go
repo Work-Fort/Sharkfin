@@ -188,14 +188,12 @@ func TestAdminPolicyDBModeValidationAndSuperAdminGuard(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, doReq(http.MethodPut, "/api/v1/admin/policy", string(hijackRaw), infraAuth).Code)
 	require.Equal(t, http.StatusForbidden, doReq(http.MethodPost, "/api/v1/admin/policy/import", string(hijackRaw), infraAuth).Code)
 
-	// A delegated admin may only make routine changes: not drop a public channel's rule or
-	// name a channel that doesn't exist. A super admin may.
+	// A delegated admin may drop a channel's rule and name a channel that doesn't exist.
 	v2Raw, _ := json.Marshal(map[string]string{
 		"policy": `{"groups":{"super_admin":["owner"],"admin":["infra"],"human":["bob"]},"channels":[{"channel":"*","read":["group:admin"],"write":["group:admin"],"manage":["group:admin"]},{"channel":"secret","read":["group:human"]}]}`,
 		"note":   "grant bob secret read",
 	})
-	require.Equal(t, http.StatusForbidden, doReq(http.MethodPut, "/api/v1/admin/policy", string(v2Raw), infraAuth).Code)
-	putOK := doReq(http.MethodPut, "/api/v1/admin/policy", string(v2Raw), ownerAuth)
+	putOK := doReq(http.MethodPut, "/api/v1/admin/policy", string(v2Raw), infraAuth)
 	require.Equal(t, http.StatusOK, putOK.Code)
 	require.Contains(t, putOK.Body.String(), `"version":2`)
 	// Live active policy swaps atomically without restart.

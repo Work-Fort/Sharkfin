@@ -27,8 +27,6 @@ type DelegatedContext struct {
 	// IsAdmin reports whether a name or subject belongs to an administrator.
 	// It also covers those who never signed in.
 	IsAdmin func(entry string) bool
-	// Channel finds the channel a rule's name or UUID stands for.
-	Channel func(ref string) (ChannelInfo, bool)
 	// HandleTaken reports whether somebody holds or held a handle, or it is
 	// reserved for a team or another name.
 	HandleTaken func(handle string) bool
@@ -144,6 +142,7 @@ func (c *delegatedCheck) signedInAdminHas(group string) bool {
 }
 
 // carries returns why membership in a group gives more than routine rights.
+// Reading, writing in and managing channels is routine, as in channels.
 func (c *delegatedCheck) carries(p *Policy, who string) string {
 	for _, r := range p.Rules {
 		if !slices.Contains(r.Principals, who) {
@@ -185,16 +184,6 @@ func (c *delegatedCheck) carries(p *Policy, who string) string {
 	for _, r := range p.Channels {
 		if slices.Contains(r.Share, who) {
 			return fmt.Sprintf("it holds the protected capability %s on %q", CapChannelShare, r.Channel)
-		}
-		named := !strings.ContainsAny(r.Channel, "*?[\\")
-		if slices.Contains(r.Manage, who) && !named {
-			return fmt.Sprintf("it manages the channels %q", r.Channel)
-		}
-		if r.Channel == "*" || !slices.Contains(slices.Concat(r.Read, r.Write, r.Manage), who) {
-			continue
-		}
-		if ch, ok := c.channel(r.Channel); !named || !ok || !ch.Public {
-			return fmt.Sprintf("it has access to %q, which is not a named public channel", r.Channel)
 		}
 	}
 	for _, r := range p.Handles {
@@ -285,13 +274,6 @@ func diffEntries[T any](before, after []T) (removed, added []T, sameOrder bool) 
 	return removed, added, slices.Equal(keptBefore, keptAfter)
 }
 
-// channel finds the channel an exact rule pattern matches. A former name
-// doesn't count, because rules match current ones.
-func (c *delegatedCheck) channel(pattern string) (ChannelInfo, bool) {
-	ch, ok := c.Channel(pattern)
-	return ch, ok && ruleMatchesChannel(pattern, ch.UUID, ch.Name)
-}
-
 func wildcardIn(entries []string) string {
 	for _, e := range entries {
 		if strings.ContainsAny(e, "*?[") {
@@ -301,48 +283,31 @@ func wildcardIn(entries []string) string {
 	return ""
 }
 
+// channels lets a delegated admin change every channel rule: of public and
+// private channels, for patterns, and for any principal, administrators
+// included. None of that makes anybody an administrator, and super admins don't
+// depend on these rules. Only who may share stays as it is.
 func (c *delegatedCheck) channels() error {
-	removed, added, _ := diffEntries(c.before.Channels, c.after.Channels)
-	check := func(p *Policy, r ChannelRule, isNew bool) error {
-		where := fmt.Sprintf("the rule for channel %q", r.Channel)
-		if strings.ContainsAny(r.Channel, "*?[\\") {
-			return fmt.Errorf("only super_admin can change %s: it is a pattern", where)
-		}
-		if len(r.Share) > 0 {
-			return fmt.Errorf("only super_admin can change %s: it gives the protected capability %s", where, CapChannelShare)
-		}
-		ch, ok := c.channel(r.Channel)
-		if ok && !ch.Public {
-			return fmt.Errorf("only super_admin can change %s: the channel is private", where)
-		}
-		if !ok && isNew {
-			return fmt.Errorf("only super_admin can change %s: there is no such public channel", where)
-		}
-		who := slices.Concat(r.Read, r.Write, r.Manage)
-		if w := wildcardIn(who); w != "" {
-			return fmt.Errorf("only super_admin can change %s: it names everyone matching %q", where, w)
-		}
-		if w := c.applies(p, who); w != "" {
-			return fmt.Errorf("only super_admin can change %s: it applies to an administrator (%s)", where, w)
-		}
-		// Without a rule of its own, the public default opens the channel to
-		// everyone it names, administrators included.
-		if ok && !isNew && c.before.HasExplicitChannelRule(ch.UUID, ch.Name) && !c.after.HasExplicitChannelRule(ch.UUID, ch.Name) {
-			return fmt.Errorf("only super_admin can remove the last rule for channel %q: that opens it to everyone with public access", r.Channel)
-		}
-		return nil
-	}
-	for _, r := range removed {
-		if err := check(c.before, r, false); err != nil {
-			return err
-		}
-	}
-	for _, r := range added {
-		if err := check(c.after, r, true); err != nil {
-			return err
+	before, after := shareGrants(c.before), shareGrants(c.after)
+	for _, g := range slices.Concat(before, after) {
+		if slices.Contains(before, g) != slices.Contains(after, g) {
+			return fmt.Errorf("only super_admin can change who holds the protected capability %s on channel %q (%s)", CapChannelShare, g.channel, g.who)
 		}
 	}
 	return nil
+}
+
+type shareGrant struct{ channel, who string }
+
+// shareGrants lists who may share the files of which channels, over all rules.
+func shareGrants(p *Policy) []shareGrant {
+	var out []shareGrant
+	for _, r := range p.Channels {
+		for _, who := range r.Share {
+			out = append(out, shareGrant{r.Channel, who})
+		}
+	}
+	return out
 }
 
 func (c *delegatedCheck) handles() error {

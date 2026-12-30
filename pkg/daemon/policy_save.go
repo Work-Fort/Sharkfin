@@ -321,7 +321,7 @@ func (h *RESTHandler) checkDraft(actor *domain.Identity, super bool, base *store
 
 // delegatedContext gathers who is an administrator, and which handles are taken.
 func (h *RESTHandler) delegatedContext(people *policyPeople, before, after *policy.Policy) (policy.DelegatedContext, error) {
-	ctx := policy.DelegatedContext{Channel: people.Channel, TeamsKnown: h.teams != nil && h.teams.Usable() == nil}
+	ctx := policy.DelegatedContext{TeamsKnown: h.teams != nil && h.teams.Usable() == nil}
 	admins := map[string]bool{}
 	for i := range people.list {
 		ident := &people.list[i]
