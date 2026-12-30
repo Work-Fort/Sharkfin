@@ -184,7 +184,7 @@ async function checkSidebar(page: Page, sidebar: Locator, width: number, file: s
   test.slow();
   expect(await layoutProblems(sidebar), `channels at ${width}px`).toEqual([]);
   await sweepHover(page, sidebar, `channels at ${width}px`);
-  await shown(sidebar, `[data-channel="${LONG}"]`).hover();
+  await shown(sidebar, `[data-channel="${LONG}"]`).first().hover();
   expect(await layoutProblems(sidebar), `hovered channel at ${width}px`).toEqual([]);
   await shoot(page, sidebar, `${file}-${width}-channels`);
   await sidebar.getByRole('tab', { name: 'DMs' }).click();
