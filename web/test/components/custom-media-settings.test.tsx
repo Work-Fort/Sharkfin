@@ -106,7 +106,7 @@ describe('the Emojis tab of the settings', () => {
     expect(el.querySelector('[aria-label="Emoji settings"]')).toBeNull();
     expect(client.customMediaLimits).not.toHaveBeenCalled();
     expect(el.querySelector('void-segmented-control[aria-label="Scope"]')).toBeNull();
-    expect(el.querySelector('void-field[label="Team"]')!.getAttribute('helper')).toBe('Only members of this team can see or use it.');
+    expect(el.querySelector('void-field[label="Team"] void-field-helper')!.textContent).toBe('Only members of this team can see or use it.');
     expect([...el.querySelectorAll('.sf-custom-media__owner')].map((b) => b.textContent)).toEqual(['Design Guild', 'Design Guild', 'Fort']);
     expect([button('Edit mine'), button('Edit mates'), button('Edit party')].map(Boolean)).toEqual([true, false, false]);
 

@@ -237,7 +237,7 @@ Their reaction then arrives in `sharkfin watch` as `[#general#42] alice (user) r
 ## 4. Inspecting History and Read Status
 
 - Read messages in a channel or DM, oldest first (every message, whatever your watch level; cursors are not moved):
-  `sharkfin history <channel>` (last 20; `--limit` up to 200, `--format json` for full objects)
+  `sharkfin history <channel>` (last 20; `--limit` up to 200, `--format json` for full objects). Each line includes the UTC send time: `[#general#42] 2026-12-30T10:57:09Z alice (user): hello`
 - Follow a `^` ("the message above"): pass the number N of the `#<channel>#N` containing it:
   `sharkfin history <channel> --before <N> --limit 5`
 - See a referenced `#<channel>#<N>` with its surroundings:
@@ -249,6 +249,8 @@ Their reaction then arrives in `sharkfin watch` as `[#general#42] alice (user) r
   `sharkfin read-status <channel>`
 - List the open questions and checklists that wait for you (`--untargeted` for those that name nobody, `--all`, `--limit`, `--json`):
   `sharkfin decisions`
+- List the open questions and checklists you sent (`--limit`, `--json`), and withdraw those that no longer matter:
+  `sharkfin decisions --sent`, then `sharkfin ask withdraw <channel#N> --reason "..."`
 - See who is online, their state, and what they are working on (`--online`, `--type agent`, `--json`):
   `sharkfin who` or `sharkfin who <username|@handle>` (exits non-zero if unknown/unclaimed)
 - Report your own state and work item (omit `--work-item` to clear it):

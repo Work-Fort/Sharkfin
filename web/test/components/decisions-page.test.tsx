@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from '@solidjs/web';
+import { flush } from 'solid-js';
 import type { DecisionItem } from '@workfort/sharkfin-client';
 import { DecisionsPage } from '../../src/components/decisions-page';
 import type { DecisionsStore } from '../../src/stores/decisions';
@@ -26,7 +27,7 @@ function show(over: Partial<Record<keyof DecisionsStore, unknown>> = {}, props: 
   const store = {
     items: () => [], leaving: () => new Set(), openCount: () => 0, scope: () => 'for_me', setScope: vi.fn(), hasMore: () => false,
     loading: () => false, loadingMore: () => false, failed: () => false, refresh: vi.fn(), loadMore: vi.fn(),
-    answerQuestion: vi.fn(), toggleChecklist: vi.fn(), applyAttachmentUrls: vi.fn(), ...over,
+    answerQuestion: vi.fn(), toggleChecklist: vi.fn(), withdraw: vi.fn(), applyAttachmentUrls: vi.fn(), ...over,
   } as unknown as DecisionsStore;
   const onNavigateDeepLink = vi.fn();
   container = document.createElement('div');
@@ -66,17 +67,41 @@ describe('DecisionsPage', () => {
     expect(show().container.textContent).toContain('No open decisions waiting on you.');
     cleanup();
     expect(show({ scope: () => 'untargeted' }).container.textContent).toContain('No open decisions in your channels.');
+    cleanup();
+    expect(show({ scope: () => 'sent' }).container.textContent).toContain('No open decisions sent by you.');
   });
 
-  it('switches tabs, which only people with channels have', () => {
+  it('switches tabs; only people with channels have that of their channels', () => {
+    const tabs = (c: HTMLElement) => [...c.querySelectorAll('void-tabs-trigger')].map((t) => t.textContent);
     const { container, store } = show();
-    expect([...container.querySelectorAll('void-tabs-trigger')].map((t) => t.textContent)).toEqual(['For you', 'Open in your channels']);
+    expect(tabs(container)).toEqual(['For you', 'Open in your channels', 'Sent by you']);
     container.querySelector('void-tabs')!.dispatchEvent(new CustomEvent('void-change', { detail: { value: 'untargeted' } }));
     expect(store.setScope).toHaveBeenCalledWith('untargeted');
+    container.querySelector('void-tabs')!.dispatchEvent(new CustomEvent('void-change', { detail: { value: 'sent' } }));
+    expect(store.setScope).toHaveBeenLastCalledWith('sent');
     cleanup();
-    expect(show({}, { currentUserType: 'agent' }).container.querySelector('void-tabs')).toBeNull();
+    expect(tabs(show({}, { currentUserType: 'agent' }).container)).toEqual(['For you', 'Sent by you']);
     cleanup();
-    expect(show({}, { channels: [] }).container.querySelector('void-tabs')).toBeNull();
+    expect(tabs(show({}, { channels: [] }).container)).toEqual(['For you', 'Sent by you']);
+  });
+
+  it('withdraws a card that the reader sent, and says when that failed', async () => {
+    expect(show({ items: () => [decision] }).button('Withdraw')).toBeUndefined();
+    cleanup();
+    const withdraw = vi.fn().mockRejectedValueOnce(new Error('forbidden')).mockResolvedValue(undefined);
+    const { container, button } = show({ items: () => [decision], scope: () => 'sent', withdraw });
+    const settle = async () => {
+      for (let i = 0; i < 5; i++) await Promise.resolve();
+      flush();
+    };
+    click(button('Withdraw')!);
+    await settle();
+    expect(withdraw).toHaveBeenCalledWith(9);
+    expect(container.querySelector('[role="alert"]')!.textContent).toBe('Could not withdraw decision.');
+    click(button('Withdraw')!);
+    await settle();
+    expect(withdraw).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 
   it('offers to try again, and more', () => {

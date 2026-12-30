@@ -1103,9 +1103,9 @@ export interface FeedResult {
 
 /**
  * Which open cards listMyDecisions lists: "for_me" names the caller, in every channel and DM they can read;
- * "untargeted" names nobody, in the channels they joined.
+ * "untargeted" names nobody, in the channels they joined; "sent" is what the caller posted, whomever it is for.
  */
-export type DecisionsScope = "for_me" | "untargeted";
+export type DecisionsScope = "for_me" | "untargeted" | "sent";
 
 export interface ListMyDecisionsOptions {
   /** Page size (server default 50, at most 200). */

@@ -668,7 +668,7 @@ describe('SettingsDialog notification preferences', () => {
       ['none', 'Muted'],
     ]);
     const field = select.closest('void-field')!;
-    expect(field.getAttribute('helper') ?? (field as HTMLElement & { helper?: string }).helper).toBe(
+    expect(field.querySelector('void-field-helper')!.textContent).toBe(
       'Applied when you join a new channel. Existing channels are not changed.',
     );
     stored = { ...stored, default_channel_notify_level: 'none' };

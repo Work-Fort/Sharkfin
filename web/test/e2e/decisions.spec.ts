@@ -1,5 +1,5 @@
-// Decisions (/chat/decisions): the sidebar badge, answering in place, checklists, the jump to the channel, the two tabs
-// and live updates. With DECISIONS_SHOTS_DIR set, also screenshots, dark and light, desktop and phone.
+// Decisions (/chat/decisions): the sidebar badge, answering in place, checklists, the jump to the channel, the tabs,
+// withdrawing what the reader sent, and live updates. With DECISIONS_SHOTS_DIR set, also screenshots, dark and light, desktop and phone.
 import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { request } from './files';
@@ -56,7 +56,7 @@ const decisions = async (token: string, query = '') => {
 
 /** Closes what other tests left open for the reader, so that counts are exact. */
 async function closeAll(): Promise<void> {
-  for (const scope of ['for_me', 'untargeted']) {
+  for (const scope of ['for_me', 'untargeted', 'sent']) {
     for (const d of (await decisions(me(), `?limit=200&scope=${scope}`)).decisions ?? []) {
       await fetch(`http://${getConfig().daemonAddr}/api/v1/messages/${d.message.id}/a2ui-resolve`, {
         method: 'POST',
@@ -143,6 +143,59 @@ for (const host of ['standalone', 'scope'] as const) {
     await page.waitForLoadState('networkidle');
     await page.reload();
     await expect(page.getByText('No open decisions waiting on you.')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+  });
+}
+
+for (const host of ['standalone', 'scope'] as const) {
+  test(`lists the cards that the reader sent and withdraws them (${host})`, async ({ page }) => {
+    await closeAll();
+    const channel = `sent-${host}-${Date.now().toString(36)}`;
+    await request('channel_create', { name: channel, public: true }, me());
+    await request('channel_join', { channel }, asker());
+    const ask = (question: string, more: object = {}) =>
+      request('ask', { channel, question, options: [{ label: 'Yes' }, { label: 'No' }], for: ['alice'], ...more }, me());
+    await ask('Ship the release?');
+    await ask('Release steps', { checklist: true, options: [{ label: 'Tag the release' }, { label: 'Deploy' }] });
+    const third = await ask('Who takes the review?', { for: undefined });
+
+    if (host === 'scope') {
+      await openScopeHost(page, { token: me(), channel });
+    } else {
+      await page.setExtraHTTPHeaders({ Authorization: `Bearer ${me()}` });
+      await page.goto(`http://${getConfig().daemonAddr}/?channel=${channel}`);
+    }
+    await entry(page).click();
+    await expect(page.getByText('No open decisions waiting on you.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Withdraw' })).toHaveCount(0);
+
+    await page.locator('void-tabs-trigger', { hasText: 'Sent by you' }).click();
+    await expect(items(page)).toHaveCount(3);
+    await expect(items(page).getByRole('button', { name: 'Withdraw' })).toHaveCount(3);
+    // Sending a card doesn't count.
+    await expect(badge(page)).toHaveCount(0);
+    await shots(page, `${host}-6-sent`);
+
+    // Posted and closed elsewhere, both without a reload.
+    await ask('Late question?');
+    await expect(items(page)).toHaveCount(4);
+    await request('a2ui_respond', { message_id: third.id, choices: ['A'] }, asker());
+    await expect(item(page, 'Who takes the review?')).toHaveCount(0);
+
+    // Refused for another reason than that it is closed: the card stays.
+    const resolve = '**/a2ui-resolve';
+    await page.route(resolve, (route) => route.fulfill({ status: 403, body: 'forbidden by policy' }));
+    await item(page, 'Late question?').getByRole('button', { name: 'Withdraw' }).click();
+    await expect(item(page, 'Late question?').getByRole('alert')).toHaveText('Could not withdraw decision.');
+    await page.unroute(resolve);
+
+    for (const text of ['Late question?', 'Ship the release?', 'Release steps']) {
+      await item(page, text).getByRole('button', { name: 'Withdraw' }).click();
+      await expect(item(page, text)).toHaveCount(0);
+    }
+    await expect(page.getByText('No open decisions sent by you.')).toBeVisible();
+    await shots(page, `${host}-7-sent-empty`);
+    expect((await decisions(asker())).decisions ?? []).toHaveLength(0);
     await page.waitForLoadState('networkidle');
   });
 }

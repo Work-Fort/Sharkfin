@@ -4207,13 +4207,29 @@ func TestE2E_HistoryFollowsCaret(t *testing.T) {
 		return string(out)
 	}
 
+	// Lines show the UTC sent_at the server reports.
+	var sent []struct {
+		SentAt string `json:"sent_at"`
+	}
+	if err := json.Unmarshal([]byte(history("--format", "json")), &sent); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 2 {
+		t.Fatalf("history --format json returned %d messages, want 2", len(sent))
+	}
+	for _, m := range sent {
+		if _, err := time.Parse(time.RFC3339, m.SentAt); err != nil || !strings.HasSuffix(m.SentAt, "Z") {
+			t.Fatalf("sent_at = %q, want RFC 3339 UTC", m.SentAt)
+		}
+	}
+
 	// Cursors are per-channel seqs (the N in #caret#N) by default.
-	want := fmt.Sprintf("[#caret#%d] alice (user): the message above\n", above)
+	want := fmt.Sprintf("[#caret#%d] %s alice (user): the message above\n", above, sent[0].SentAt)
 	if got := history("--before", fmt.Sprint(caret), "--limit", "1"); got != want {
 		t.Errorf("--before = %q, want %q", got, want)
 	}
 	got := history("--around", fmt.Sprint(caret), "--limit", "5")
-	if wantAround := want + fmt.Sprintf("[#caret#%d] alice (user): CC @bot ^\n", caret); got != wantAround {
+	if wantAround := want + fmt.Sprintf("[#caret#%d] %s alice (user): CC @bot ^\n", caret, sent[1].SentAt); got != wantAround {
 		t.Errorf("--around = %q, want %q", got, wantAround)
 	}
 	// --by-id pages by global message id.

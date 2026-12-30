@@ -19,9 +19,6 @@ import (
 )
 
 const (
-	decisionsForMe      = "for_me"
-	decisionsUntargeted = "untargeted"
-
 	defaultDecisionsPage = 50
 	maxDecisionsPage     = 200
 )
@@ -29,25 +26,25 @@ const (
 // decisionsCursor is where a page ended. It only continues the list of the same
 // caller and scope.
 type decisionsCursor struct {
-	Caller string `json:"c"`
-	Scope  string `json:"s"`
-	SentAt string `json:"t"`
-	ID     int64  `json:"i"`
+	Caller string               `json:"c"`
+	Scope  domain.DecisionScope `json:"s"`
+	SentAt string               `json:"t"`
+	ID     int64                `json:"i"`
 }
 
 // parseDecisionsRequest checks a request of the identity and fills in defaults.
-func parseDecisionsRequest(rawQuery, identityID string) (scope string, limit int, after *domain.DecisionCursor, err error) {
+func parseDecisionsRequest(rawQuery, identityID string) (scope domain.DecisionScope, limit int, after *domain.DecisionCursor, err error) {
 	var q sharkfinv1.ListMyDecisionsRequest
 	if err := decodeStorageQuery(rawQuery, &q); err != nil {
 		return "", 0, nil, err
 	}
-	scope, limit = q.Scope, int(q.Limit)
+	scope, limit = domain.DecisionScope(q.Scope), int(q.Limit)
 	switch scope {
 	case "":
-		scope = decisionsForMe
-	case decisionsForMe, decisionsUntargeted:
+		scope = domain.DecisionsForMe
+	case domain.DecisionsForMe, domain.DecisionsUntargeted, domain.DecisionsSent:
 	default:
-		return "", 0, nil, fmt.Errorf("scope must be %s or %s", decisionsForMe, decisionsUntargeted)
+		return "", 0, nil, fmt.Errorf("scope must be %s, %s or %s", domain.DecisionsForMe, domain.DecisionsUntargeted, domain.DecisionsSent)
 	}
 	switch {
 	case limit < 0 || limit > maxDecisionsPage:
@@ -69,7 +66,8 @@ func parseDecisionsRequest(rawQuery, identityID string) (scope string, limit int
 // --- GET /api/v1/me/decisions ---
 
 // handleListMyDecisions lists the open question and checklist cards that wait
-// for the caller. It marks nothing as read.
+// for the caller, or that the caller sent. It marks nothing as read. A card in the
+// list may still not be the caller's to answer or withdraw: those check again.
 func (h *RESTHandler) handleListMyDecisions(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	caller, identity := h.callerIdentity(w, r)
@@ -85,10 +83,10 @@ func (h *RESTHandler) handleListMyDecisions(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	everything := readsEveryChannel(h.store, h.policy, caller, identity.ID)
-	none := scope == decisionsUntargeted && identity.Type != domain.IdentityTypeUser
+	none := scope == domain.DecisionsUntargeted && identity.Type != domain.IdentityTypeUser
 	page, err := h.store.ListDecisions(domain.DecisionQuery{
 		IdentityID: identity.ID,
-		Untargeted: scope == decisionsUntargeted,
+		Scope:      scope,
 		After:      after,
 		Limit:      limit,
 		Readable: func(ch *domain.Channel, member bool) bool {
@@ -156,10 +154,10 @@ func decisionsChangedFrame() []byte {
 	return marshalEvent(domain.EventDecisionsChanged, &sharkfinv1.DecisionsChangedEvent{})
 }
 
-// DecisionsChangedForCard tells the people a card is for that their open cards
-// changed: whoever it names, member of the channel or not, or the people in the
-// channel when it names nobody. A card in a direct message that names nobody is
-// in no list, so nobody is told. The event says nothing about the card. Those who
+// DecisionsChangedForCard tells its sender and the people a card is for that their
+// open cards changed: whoever it names, member of the channel or not, or the people
+// in the channel when it names nobody. A card in a direct message that names nobody
+// is only in its sender's list. The event says nothing about the card. Those who
 // can't read the channel get none, as nothing changes for them.
 func (h *Hub) DecisionsChangedForCard(messageID, channelID int64, store domain.Store) {
 	targets, err := store.ListPromptTargets(messageID)
@@ -172,10 +170,15 @@ func (h *Hub) DecisionsChangedForCard(messageID, channelID int64, store domain.S
 		log.Error("hub: read the channel of a card", "message", messageID, "err", err)
 		return
 	}
-	if len(targets) == 0 && ch.Type != "channel" {
-		return
+	// Everyone in the channel may answer a card that names nobody.
+	anyone := len(targets) == 0 && ch.Type == "channel"
+	// Whom the card names, and its sender.
+	named := make(map[string]bool, len(targets)+1)
+	if msg, err := store.GetMessageByID(messageID); err != nil {
+		log.Error("hub: read who sent a card", "message", messageID, "err", err)
+	} else {
+		named[msg.IdentityID] = true
 	}
-	named := make(map[string]bool, len(targets))
 	for _, t := range targets {
 		if t.IdentityID != "" {
 			named[t.IdentityID] = true
@@ -186,7 +189,7 @@ func (h *Hub) DecisionsChangedForCard(messageID, channelID int64, store domain.S
 	reached := map[string]auth.Identity{}
 	for _, conns := range h.clients {
 		for client := range conns {
-			if named[client.identityID] || (len(targets) == 0 && client.identityType == domain.IdentityTypeUser) {
+			if named[client.identityID] || (anyone && client.identityType == domain.IdentityTypeUser) {
 				reached[client.identityID] = client.authIdentity
 			}
 		}
@@ -198,10 +201,10 @@ func (h *Hub) DecisionsChangedForCard(messageID, channelID int64, store domain.S
 			continue
 		}
 		var ok bool
-		if len(targets) == 0 {
-			ok, err = store.IsChannelMember(ch.ID, id)
-		} else {
+		if named[id] {
 			ok, err = memberOrOpen(store, polRel, who, ch, id)
+		} else {
+			ok, err = store.IsChannelMember(ch.ID, id)
 		}
 		if err != nil || !ok {
 			delete(reached, id)

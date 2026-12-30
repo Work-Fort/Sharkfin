@@ -85,11 +85,16 @@ func (s *Store) ListDecisions(q domain.DecisionQuery) (domain.DecisionPage, erro
 	}
 
 	channels, which, args := mine, forMe, []any{q.IdentityID}
-	if q.Untargeted {
+	switch q.Scope {
+	case domain.DecisionsUntargeted:
 		which, args = "t.untargeted", nil
-		if channels, err = decisionChannels(tx, q, true, which); err != nil {
-			return page, err
-		}
+		channels, err = decisionChannels(tx, q, true, which)
+	case domain.DecisionsSent:
+		which = "m.identity_id = ?"
+		channels, err = decisionChannels(tx, q, false, which, q.IdentityID)
+	}
+	if err != nil {
+		return page, err
 	}
 	if len(channels) == 0 {
 		return page, nil
@@ -106,7 +111,7 @@ func (s *Store) ListDecisions(q domain.DecisionQuery) (domain.DecisionPage, erro
 		SELECT m.id, m.seq, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata, CAST(m.created_at AS TEXT)
 		FROM messages m
 		JOIN identities i ON m.identity_id = i.id
-		WHERE m.id IN (SELECT t.message_id FROM prompt_targets t WHERE `+which+` AND `+openPrompt+`)
+		WHERE m.id IN (SELECT t.message_id FROM prompt_targets t JOIN messages m ON m.id = t.message_id WHERE `+which+` AND `+openPrompt+`)
 			AND m.channel_id IN (`+in+`)`+after+`
 		ORDER BY CAST(m.created_at AS TEXT), m.id
 		LIMIT ?`, args...)

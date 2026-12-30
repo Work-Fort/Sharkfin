@@ -86,11 +86,16 @@ func (s *Store) ListDecisions(q domain.DecisionQuery) (domain.DecisionPage, erro
 	}
 
 	channels, which := mine, forMe
-	if q.Untargeted {
+	switch q.Scope {
+	case domain.DecisionsUntargeted:
 		which = "t.untargeted"
-		if channels, err = decisionChannels(tx, q, true, which); err != nil {
-			return page, err
-		}
+		channels, err = decisionChannels(tx, q, true, which)
+	case domain.DecisionsSent:
+		which = "m.identity_id = $1"
+		channels, err = decisionChannels(tx, q, false, which)
+	}
+	if err != nil {
+		return page, err
 	}
 	if len(channels) == 0 {
 		return page, nil
@@ -100,8 +105,13 @@ func (s *Store) ListDecisions(q domain.DecisionQuery) (domain.DecisionPage, erro
 		args = append(args, v)
 		return fmt.Sprintf("$%d", len(args))
 	}
-	selected, after := "t.untargeted", ""
-	if !q.Untargeted {
+	var selected, after string
+	switch q.Scope {
+	case domain.DecisionsUntargeted:
+		selected = "t.untargeted"
+	case domain.DecisionsSent:
+		selected = "m.identity_id = " + arg(q.IdentityID)
+	default:
 		selected = "t.identity_id = " + arg(q.IdentityID)
 	}
 	if q.After != nil {
@@ -114,7 +124,7 @@ func (s *Store) ListDecisions(q domain.DecisionQuery) (domain.DecisionPage, erro
 		SELECT m.id, m.seq, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata, to_char(m.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
 		FROM messages m
 		JOIN identities i ON m.identity_id = i.id
-		WHERE m.id IN (SELECT t.message_id FROM prompt_targets t WHERE `+selected+` AND `+openPrompt+`)
+		WHERE m.id IN (SELECT t.message_id FROM prompt_targets t JOIN messages m ON m.id = t.message_id WHERE `+selected+` AND `+openPrompt+`)
 			AND m.channel_id = ANY($1)`+after+`
 		ORDER BY m.created_at, m.id
 		LIMIT $2`, args...)

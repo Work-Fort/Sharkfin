@@ -119,6 +119,47 @@ describe('createDecisionsStore', () => {
     expect(store.openCount()).toBe(52);
   });
 
+  it('withdraws a sent card without changing the count', async () => {
+    const { client, store, setActive, ids } = setup();
+    setActive(true);
+    await settle();
+    store.setScope('sent');
+    await settle();
+    expect(client.listMyDecisions).toHaveBeenLastCalledWith({ scope: 'sent', limit: 50 });
+    client.a2uiWithdraw = vi.fn().mockResolvedValue(undefined);
+    client.listMyDecisions.mockResolvedValue(page([2], 2));
+    await store.withdraw(1);
+    await settle();
+    expect(client.a2uiWithdraw).toHaveBeenCalledWith(1);
+    expect(store.openCount()).toBe(2);
+    expect([...store.leaving()]).toEqual([1]);
+    vi.advanceTimersByTime(LEAVE_MS);
+    flush();
+    expect(ids()).toEqual([2]);
+  });
+
+  it('reads the list again when a card was closed before the withdrawal, and throws other errors', async () => {
+    const { client, store, setActive, ids } = setup();
+    setActive(true);
+    await settle();
+    store.setScope('sent');
+    await settle();
+    client.a2uiWithdraw = vi.fn().mockRejectedValue(Object.assign(new Error('forbidden'), { status: 403 }));
+    await expect(store.withdraw(1)).rejects.toThrow('forbidden');
+    await settle();
+    expect(ids()).toEqual([1, 2]);
+    expect(store.leaving().size).toBe(0);
+    client.a2uiWithdraw.mockRejectedValue(Object.assign(new Error('already answered'), { status: 409 }));
+    client.listMyDecisions.mockResolvedValue(page([2], 2));
+    await store.withdraw(1);
+    await settle();
+    expect([...store.leaving()]).toEqual([1]);
+    vi.advanceTimersByTime(LEAVE_MS);
+    flush();
+    expect(ids()).toEqual([2]);
+    expect(store.failed()).toBe(false);
+  });
+
   it('says when it could not load, and recovers', async () => {
     const { client, store, setActive, ids } = setup();
     await settle();
