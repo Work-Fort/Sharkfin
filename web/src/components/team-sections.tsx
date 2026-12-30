@@ -54,7 +54,7 @@ export function UnreadBadge(props: { count: number; where: string }) {
 }
 
 interface TeamSectionsProps {
-  /** The channels that are not in a section above the teams. */
+  /** The channels that are not starred, those with mentions included. */
   channels: Channel[];
   /** Keys of the person's own teams, listed before the others. */
   ownTeams: ReadonlySet<string>;

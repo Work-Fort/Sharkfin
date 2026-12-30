@@ -54,14 +54,15 @@ func (ev *WakeEvent) valid(name string) bool {
 		return name == WakeEventOfflineMention || (name == "" && ev.Event == WakeEventOfflineMention)
 	}
 	return ev.Event == name && ev.MessageID > 0 && ev.Seq > 0 && ev.Target != "" && ev.TargetID != "" && ev.ChannelUUID != "" &&
-		ev.TargetType == "agent" && ev.FromType == "user" && ev.ChannelType == "channel" && ev.ResolvedHandle == "" && ev.Body == "" &&
+		ev.TargetType == "agent" && ev.FromType == "user" && ev.ChannelType == "channel" && ev.ResolvedHandle == "" && ev.Body == "" && ev.TargetProof != "" &&
 		!strings.HasPrefix(ev.Target, "worker-wi-") && !strings.HasPrefix(ev.Target, "local-worker-")
 }
 
 // StreamWakeEvents follows GET /api/v1/wake/events and calls onEvent for each
 // offline_mention and offline_channel_message event until ctx is done, the
 // server closes the stream, or onEvent returns an error (which is returned).
-// Start a target at most once per MessageID and TargetID. Events sent while
+// Start a target at most once per MessageID and TargetID, and for an
+// offline_channel_message only after CheckWakeTarget said yes. Events sent while
 // disconnected are missed: the server doesn't send them again. The caller must be a wake
 // subscriber under the server policy; otherwise a *ServerError (403) is
 // returned. A cancelled ctx returns nil. The client's request timeout does
@@ -137,4 +138,30 @@ func (c *RESTClient) StreamWakeEvents(ctx context.Context, onEvent func(WakeEven
 		return fmt.Errorf("client: read wake stream: %w", err)
 	}
 	return nil
+}
+
+// CheckWakeTarget asks whether an offline_channel_message still holds: its target
+// has the same username, may still be woken by it and can read the channel. Ask
+// right before each start, also a deferred or repeated one, and start nothing
+// unless it returns true. A check uses nothing up. It answers false for an
+// offline_mention, which has no such check.
+func (c *RESTClient) CheckWakeTarget(ctx context.Context, ev WakeEvent) (bool, error) {
+	if ev.Event != WakeEventOfflineChannelMessage {
+		return false, nil
+	}
+	in := struct {
+		ChannelUUID string `json:"channel_uuid"`
+		TargetID    string `json:"target_id"`
+		Target      string `json:"target"`
+		MessageID   int64  `json:"message_id,string"`
+		TargetProof string `json:"target_proof"`
+	}{ev.ChannelUUID, ev.TargetID, ev.Target, ev.MessageID, ev.TargetProof}
+	var out struct {
+		Eligible bool `json:"eligible"`
+	}
+	status, err := c.transport.do(ctx, http.MethodPost, "/api/v1/wake/check-target", in, &out)
+	if err != nil {
+		return false, err
+	}
+	return status == http.StatusOK && out.Eligible, nil
 }

@@ -4,7 +4,6 @@ import type { Channel, ChannelTeam } from '@workfort/sharkfin-client';
 import {
   compareNames,
   flattenChannelTree,
-  rankMentionedChannels,
   rankStarredChannels,
   remainingChannels,
   sidebarChannelOrder,
@@ -64,14 +63,14 @@ export function teamSections(channels: Channel[], searchTerm = ''): Map<string, 
   return sections;
 }
 
-/** Unread messages in the channels. Channels with mentions are in the Mentions section, not in these lists. */
+/** Unread messages in the channels, those with mentions included. */
 export function sumUnreads(channels: Channel[], unreads: UnreadLookup): number {
   return channels.reduce((sum, ch) => sum + (unreads.get(ch.name)?.unreadCount ?? 0), 0);
 }
 
 /**
- * Keys of the teams the person is in, or has joined a channel of. Takes every channel, also those listed in the
- * sections above the teams, so that a mention does not move a team.
+ * Keys of the teams the person is in, or has joined a channel of. Takes every channel, also the starred ones listed
+ * above the teams, so that a star does not move a team.
  */
 export function ownTeamIds(channels: Channel[], myTeams: ChannelTeam[] = []): Set<string> {
   return new Set([...myTeams.map((t) => t.id), ...channels.filter((c) => c.member).map(teamKeyOf)]);
@@ -149,14 +148,16 @@ export function reuseNodes(previous: ChannelTreeNode[] | undefined, next: Channe
   });
 }
 
-/** Every channel in sidebar order, also those in closed sections and behind the "Show more" rows. */
-export function teamChannelOrder(channels: Channel[], unreads: UnreadLookup, myTeams: ChannelTeam[] = []): Channel[] {
-  if (!needsTeamSections(channels)) return sidebarChannelOrder(channels, unreads);
-  const sections = teamSections(remainingChannels(channels, unreads));
-  const { listed } = orderTeams(sections, { unreads, active: '' }, ownTeamIds(channels, myTeams), true);
+/**
+ * Every channel once, at its permanent place in the sidebar, also those in closed sections and behind the "Show more"
+ * rows. What is unread or mentioned changes nothing.
+ */
+export function teamChannelOrder(channels: Channel[], myTeams: ChannelTeam[] = []): Channel[] {
+  if (!needsTeamSections(channels)) return sidebarChannelOrder(channels);
+  const sections = teamSections(remainingChannels(channels));
+  const { listed } = orderTeams(sections, { unreads: new Map(), active: '' }, ownTeamIds(channels, myTeams), true);
   return [
-    ...rankMentionedChannels(channels, unreads),
-    ...rankStarredChannels(channels, unreads),
+    ...rankStarredChannels(channels),
     ...listed.flatMap((key) => flattenChannelTree(sections.get(key)!.channels)),
   ];
 }

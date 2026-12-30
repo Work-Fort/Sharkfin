@@ -34,7 +34,7 @@ describe('ChannelSidebar', () => {
         currentUsername="me"
       />
     ));
-    const names = el.querySelectorAll('.sf-channel__name');
+    const names = el.querySelectorAll('[data-section="channels"] .sf-channel__name');
     expect(names.length).toBe(2);
     expect(names[0].textContent).toBe('general');
     expect(names[1].textContent).toBe('random');
@@ -75,7 +75,7 @@ describe('ChannelSidebar', () => {
         currentUsername="me"
       />
     ));
-    const items = el.querySelectorAll('void-list void-list-item');
+    const items = el.querySelectorAll('[data-section="channels"] void-list-item');
     items[1].dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     expect(onSelect).toHaveBeenCalledWith('random');
   });
@@ -88,7 +88,7 @@ describe('ChannelSidebar', () => {
         currentUsername="me"
       />
     ));
-    const dmList = el.querySelectorAll('void-list')[1];
+    const dmList = el.querySelector('[data-section="dms"] void-list');
     const dmItems = dmList?.querySelectorAll('void-list-item');
     expect(dmItems?.length).toBe(1);
   });
@@ -191,7 +191,7 @@ describe('ChannelSidebar', () => {
       detail: { value: 'bob' },
     }));
 
-    const dmList = el.querySelectorAll('void-list')[1];
+    const dmList = el.querySelector('[data-section="dms"] void-list');
     const dmItems = dmList?.querySelectorAll('void-list-item');
     expect(dmItems?.length).toBe(1);
   });

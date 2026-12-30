@@ -26,6 +26,7 @@ import (
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite"
 	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite/sqlitetest"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
@@ -54,9 +55,10 @@ type cwState struct {
 	Identities map[string]*cwIdentity `json:"identities"`
 	Channels   map[string]*cwChannel  `json:"channels"`
 	Policy     struct {
-		Active  bool     `json:"active"`
-		Callers []string `json:"callers"`
-		Targets []string `json:"targets"`
+		Active      bool     `json:"active"`
+		Callers     []string `json:"callers"`
+		Targets     []string `json:"targets"`
+		Subscribers []string `json:"subscribers"`
 	} `json:"policy"`
 }
 
@@ -73,29 +75,35 @@ type cwAudit struct {
 	On       bool   `json:"on"`
 }
 
+type cwPost struct {
+	MessageID string `json:"message_id"`
+	Channel   string `json:"channel"`
+	From      string `json:"from"`
+	FromType  string `json:"from_type"`
+	Body      string `json:"body"`
+	Direct    []struct {
+		Target string `json:"target"`
+		Handle string `json:"handle"`
+	} `json:"direct"`
+}
+
+type cwEvent struct {
+	Event          string `json:"event"`
+	TargetID       string `json:"target_id"`
+	ResolvedHandle string `json:"resolved_handle"`
+}
+
 type cwVectors struct {
-	CacheControl string          `json:"cache_control"`
-	Now          time.Time       `json:"now"`
-	State        json.RawMessage `json:"state"`
-	Posts        []struct {
+	CacheControl      string          `json:"cache_control"`
+	CheckCacheControl string          `json:"check_cache_control"`
+	Now               time.Time       `json:"now"`
+	State             json.RawMessage `json:"state"`
+	Posts             []struct {
 		ID     string          `json:"id"`
 		Change json.RawMessage `json:"change"`
 		OptIns []cwOptIn       `json:"opt_ins"`
-		Post   struct {
-			Channel  string `json:"channel"`
-			From     string `json:"from"`
-			FromType string `json:"from_type"`
-			Body     string `json:"body"`
-			Direct   []struct {
-				Target string `json:"target"`
-				Handle string `json:"handle"`
-			} `json:"direct"`
-		} `json:"post"`
-		Events []struct {
-			Event          string `json:"event"`
-			TargetID       string `json:"target_id"`
-			ResolvedHandle string `json:"resolved_handle"`
-		} `json:"events"`
+		Post   cwPost          `json:"post"`
+		Events []cwEvent       `json:"events"`
 	} `json:"posts"`
 	Scenarios []struct {
 		ID     string    `json:"id"`
@@ -112,6 +120,11 @@ type cwVectors struct {
 			Audit     *cwAudit        `json:"audit"`
 		} `json:"steps"`
 	} `json:"opt_in_scenarios"`
+	CheckTarget []struct {
+		ID     string        `json:"id"`
+		OptIns []cwOptIn     `json:"opt_ins"`
+		Steps  []cwCheckStep `json:"steps"`
+	} `json:"check_target"`
 }
 
 func loadChannelWakeVectors(t *testing.T) *cwVectors {
@@ -127,12 +140,14 @@ func loadChannelWakeVectors(t *testing.T) *cwVectors {
 	require.NoError(t, json.Unmarshal(raw, v))
 	require.NotEmpty(t, v.Posts)
 	require.NotEmpty(t, v.Scenarios)
+	require.NotEmpty(t, v.CheckTarget)
 	return v
 }
 
 // cwEnv is a server in the state of the vectors, with their IDs.
 type cwEnv struct {
 	t     *testing.T
+	path  string
 	store domain.Store
 	db    *sql.DB
 	hub   *Hub
@@ -146,27 +161,10 @@ type cwEnv struct {
 
 func newCWEnv(t *testing.T, v *cwVectors, optIns []cwOptIn) *cwEnv {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "s.db")
-	store, err := sqlitetest.OpenAt(path)
-	require.NoError(t, err)
-	t.Cleanup(func() { store.Close() })
-	db, err := sql.Open("sqlite", path+"?_pragma=busy_timeout(5000)")
-	require.NoError(t, err)
-	t.Cleanup(func() { db.Close() })
-
-	bus := domain.NewEventBus()
-	e := &cwEnv{t: t, store: store, db: db, hub: NewHub(bus), rel: policy.NewDynamicReloader(nil, nil), mux: http.NewServeMux(), offline: map[string]func(){}}
-	e.hub.SetPolicy(e.rel)
-	e.rest = NewRESTHandler(store, e.hub, bus)
-	e.rest.SetPolicy(e.rel)
-	e.rest.SetPresence(NewPresenceHandler(20 * time.Second))
-	e.mux.HandleFunc("GET /api/v1/me/wake-channels", e.rest.handleListWakeChannels)
-	e.mux.HandleFunc("PUT /api/v1/me/wake-channels/{channel}", e.rest.handleSetWakeChannel)
-	e.mux.HandleFunc("DELETE /api/v1/me/wake-channels/{channel}", e.rest.handleRemoveWakeChannel)
-	e.mux.HandleFunc("GET /api/v1/channels/{channel}/wake-agents", e.rest.handleListWakeAgents)
-	e.mux.HandleFunc("PUT /api/v1/channels/{channel}/wake-agents/{username}", e.rest.handleSetWakeAgent)
-	e.mux.HandleFunc("DELETE /api/v1/channels/{channel}/wake-agents/{username}", e.rest.handleRemoveWakeAgent)
-
+	e := &cwEnv{t: t, path: filepath.Join(t.TempDir(), "s.db")}
+	e.start()
+	t.Cleanup(e.stop)
+	store := e.store
 	require.NoError(t, json.Unmarshal(v.State, &e.state))
 	for id, i := range e.state.Identities {
 		stored, err := store.UpsertIdentity("sub-"+id, i.Username, i.Username, i.Type, "user")
@@ -179,7 +177,7 @@ func newCWEnv(t *testing.T, v *cwVectors, optIns []cwOptIn) *cwEnv {
 		e.exec("UPDATE channels SET uuid = ? WHERE id = ?", id, num)
 	}
 	// Whoever isn't hidden from alice shares this channel with her.
-	_, err = store.CreateChannel("mates", false, nil, "channel")
+	_, err := store.CreateChannel("mates", false, nil, "channel")
 	require.NoError(t, err)
 	for _, o := range optIns {
 		_, _, err := store.SetChannelWake(e.channel(o.Channel).ID, o.Identity, o.CreatedAt)
@@ -187,6 +185,38 @@ func newCWEnv(t *testing.T, v *cwVectors, optIns []cwOptIn) *cwEnv {
 	}
 	e.apply(nil)
 	return e
+}
+
+// start runs a server on the stored state.
+func (e *cwEnv) start() {
+	e.t.Helper()
+	open := sqlitetest.OpenAt
+	if _, err := os.Stat(e.path); err == nil {
+		open = func(path string) (domain.BackupStore, error) { return sqlite.Open(path) } // a restart
+	}
+	store, err := open(e.path)
+	require.NoError(e.t, err)
+	db, err := sql.Open("sqlite", e.path+"?_pragma=busy_timeout(5000)")
+	require.NoError(e.t, err)
+	bus := domain.NewEventBus()
+	e.store, e.db, e.hub, e.rel = store, db, NewHub(bus), policy.NewDynamicReloader(nil, nil)
+	e.mux, e.offline = http.NewServeMux(), map[string]func(){}
+	e.hub.SetPolicy(e.rel)
+	e.rest = NewRESTHandler(store, e.hub, bus)
+	e.rest.SetPolicy(e.rel)
+	e.rest.SetPresence(NewPresenceHandler(20 * time.Second))
+	e.mux.HandleFunc("GET /api/v1/me/wake-channels", e.rest.handleListWakeChannels)
+	e.mux.HandleFunc("PUT /api/v1/me/wake-channels/{channel}", e.rest.handleSetWakeChannel)
+	e.mux.HandleFunc("DELETE /api/v1/me/wake-channels/{channel}", e.rest.handleRemoveWakeChannel)
+	e.mux.HandleFunc("GET /api/v1/channels/{channel}/wake-agents", e.rest.handleListWakeAgents)
+	e.mux.HandleFunc("PUT /api/v1/channels/{channel}/wake-agents/{username}", e.rest.handleSetWakeAgent)
+	e.mux.HandleFunc("DELETE /api/v1/channels/{channel}/wake-agents/{username}", e.rest.handleRemoveWakeAgent)
+	e.mux.Handle("POST /api/v1/wake/check-target", withCacheControl("no-store", http.HandlerFunc(e.rest.handleCheckWakeTarget)))
+}
+
+func (e *cwEnv) stop() {
+	e.db.Close()
+	e.store.Close()
 }
 
 func (e *cwEnv) exec(q string, args ...any) {
@@ -299,7 +329,7 @@ func (e *cwEnv) apply(change json.RawMessage) {
 		"public_channels": map[string]any{"read": subs(everyone)},
 		"directory":       map[string]any{"read": []string{"sub-nobody"}},
 		"channels":        rules,
-		"wake":            map[string]any{"callers": subs(e.state.Policy.Callers), "targets": subs(e.state.Policy.Targets)},
+		"wake":            map[string]any{"callers": subs(e.state.Policy.Callers), "targets": subs(e.state.Policy.Targets), "subscribers": subs(e.state.Policy.Subscribers)},
 	})
 	require.NoError(t, err)
 	pol, err := policy.Parse(raw)
@@ -307,9 +337,9 @@ func (e *cwEnv) apply(change json.RawMessage) {
 	e.rel.SetPolicy(pol, raw)
 }
 
-func (e *cwEnv) call(caller, method, target string) *httptest.ResponseRecorder {
+func (e *cwEnv) call(caller, method, target, body string) *httptest.ResponseRecorder {
 	e.t.Helper()
-	r := httptest.NewRequest(method, target, nil)
+	r := httptest.NewRequest(method, target, strings.NewReader(body))
 	if i := e.state.Identities[caller]; i != nil {
 		r = r.WithContext(auth.ContextWithIdentity(r.Context(), auth.Identity{
 			ID: "sub-" + caller, Username: i.Username, DisplayName: i.Username, Type: i.Type, External: i.External,
@@ -320,6 +350,38 @@ func (e *cwEnv) call(caller, method, target string) *httptest.ResponseRecorder {
 	return w
 }
 
+// post stores a post and returns it with what it wakes.
+func (e *cwEnv) post(p cwPost, at time.Time) domain.MessageEvent {
+	t := e.t
+	t.Helper()
+	ch := e.channel(p.Channel)
+	from, author := "nobody", "id-alice"
+	if i := e.state.Identities[p.From]; i != nil {
+		from, author = i.Username, p.From
+	}
+	id, seq, err := e.store.SendMessage(ch.ID, author, p.Body, nil, nil, nil)
+	require.NoError(t, err)
+	msg := domain.MessageEvent{
+		ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: ch.Type, ChannelAccess: ch.Access(),
+		From: from, FromType: p.FromType, FromSubject: "sub-" + p.From, Body: p.Body, MessageID: id, MessageSeq: seq,
+		SentAt: at, MentionsExplicit: true,
+	}
+	for _, d := range p.Direct {
+		name := e.state.Identities[d.Target].Username
+		if d.Handle != "" {
+			_, err := e.store.CreateMentionGroupWithMode(d.Handle, d.Target, domain.MentionGroupModeExclusive)
+			require.NoError(t, err)
+			_, _, err = e.store.ClaimHandle(d.Handle, d.Target)
+			require.NoError(t, err)
+			name = d.Handle
+		}
+		msg.Mentions = append(msg.Mentions, name)
+		msg.MentionIdentityIDs = append(msg.MentionIdentityIDs, d.Target)
+	}
+	msg.ChannelWakes = e.rest.channelWakesFor(ch.ID, p.FromType, msg)
+	return msg
+}
+
 func TestChannelWakeVectors_Posts(t *testing.T) {
 	v := loadChannelWakeVectors(t)
 	for _, c := range v.Posts {
@@ -327,31 +389,8 @@ func TestChannelWakeVectors_Posts(t *testing.T) {
 			t.Parallel()
 			e := newCWEnv(t, v, c.OptIns)
 			e.apply(c.Change)
+			msg := e.post(c.Post, v.Now)
 			ch := e.channel(c.Post.Channel)
-			from, author := "nobody", "id-alice"
-			if i := e.state.Identities[c.Post.From]; i != nil {
-				from, author = i.Username, c.Post.From
-			}
-			id, seq, err := e.store.SendMessage(ch.ID, author, c.Post.Body, nil, nil, nil)
-			require.NoError(t, err)
-			msg := domain.MessageEvent{
-				ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: ch.Type, ChannelAccess: ch.Access(),
-				From: from, FromType: c.Post.FromType, FromSubject: "sub-" + c.Post.From, Body: c.Post.Body, MessageID: id, MessageSeq: seq,
-				SentAt: v.Now, MentionsExplicit: true,
-			}
-			for _, d := range c.Post.Direct {
-				name := e.state.Identities[d.Target].Username
-				if d.Handle != "" {
-					_, err := e.store.CreateMentionGroupWithMode(d.Handle, d.Target, domain.MentionGroupModeExclusive)
-					require.NoError(t, err)
-					_, _, err = e.store.ClaimHandle(d.Handle, d.Target)
-					require.NoError(t, err)
-					name = d.Handle
-				}
-				msg.Mentions = append(msg.Mentions, name)
-				msg.MentionIdentityIDs = append(msg.MentionIdentityIDs, d.Target)
-			}
-			msg.ChannelWakes = e.rest.channelWakesFor(ch.ID, c.Post.FromType, msg)
 			got := e.rest.wakeEventsFor(e.rel.Current(), msg)
 			slices.SortFunc(got, func(a, b WakeEvent) int { return strings.Compare(a.TargetID, b.TargetID) })
 			require.Len(t, got, len(c.Events))
@@ -366,10 +405,10 @@ func TestChannelWakeVectors_Posts(t *testing.T) {
 					continue
 				}
 				require.Equal(t, WakeEvent{
-					Event: ev.Event, Target: ev.Target, TargetID: ev.TargetID, TargetType: "agent", From: from, FromType: "user",
-					Channel: ch.Name, ChannelUUID: ch.UUID, ChannelType: "channel", Seq: seq, MessageID: id, SentAt: ev.SentAt,
+					Event: ev.Event, Target: ev.Target, TargetID: ev.TargetID, TargetType: "agent", From: msg.From, FromType: "user",
+					Channel: ch.Name, ChannelUUID: ch.UUID, ChannelType: "channel", Seq: msg.MessageSeq, MessageID: msg.MessageID, SentAt: ev.SentAt,
 				}, ev)
-				recorded, err := e.store.HasChannelWakeDelivery(id, ev.TargetID)
+				recorded, err := e.store.HasChannelWakeDelivery(msg.MessageID, ev.TargetID)
 				require.NoError(t, err)
 				require.True(t, recorded)
 			}
@@ -399,7 +438,7 @@ func TestChannelWakeVectors_OptIns(t *testing.T) {
 					target += sep + "cursor=" + url.QueryEscape(cursor)
 				}
 				logs.Reset()
-				w := e.call(step.Caller, step.Method, target)
+				w := e.call(step.Caller, step.Method, target, "")
 				require.Equal(t, step.Status, w.Code, "%s: %s", where, w.Body)
 				audits := strings.Count(logs.String(), "audit: channel wake")
 				if step.Audit == nil {

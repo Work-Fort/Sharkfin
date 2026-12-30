@@ -90,7 +90,7 @@ const separator = (page: Page) => page.getByRole('separator', { name: 'Resize si
 async function openStandalone(page: Page) {
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${tokens.viewer}` });
   await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${HOME}`);
-  await expect(shown(page, `[data-channel="${LONG}"]`)).toBeVisible();
+  await expect(shown(page, `[data-channel="${LONG}"]`).first()).toBeVisible();
 }
 
 const paneWidth = (page: Page) =>
@@ -184,7 +184,7 @@ async function checkSidebar(page: Page, sidebar: Locator, width: number, file: s
   test.slow();
   expect(await layoutProblems(sidebar), `channels at ${width}px`).toEqual([]);
   await sweepHover(page, sidebar, `channels at ${width}px`);
-  await shown(sidebar, `[data-channel="${LONG}"]`).hover();
+  await shown(sidebar, `[data-channel="${LONG}"]`).first().hover();
   expect(await layoutProblems(sidebar), `hovered channel at ${width}px`).toEqual([]);
   await shoot(page, sidebar, `${file}-${width}-channels`);
   await sidebar.getByRole('tab', { name: 'DMs' }).click();
@@ -210,7 +210,7 @@ for (const width of WIDTHS) {
     await openScopeHost(page, { token: tokens.viewer, channel: HOME });
     await page.addStyleTag({ content: `#app { grid-template-columns: ${width}px minmax(0, 1fr) !important; }` });
     const sidebar = shown(page, '#sidebar .sf-sidebar');
-    await expect(shown(sidebar, `[data-channel="${LONG}"]`)).toBeVisible();
+    await expect(shown(sidebar, `[data-channel="${LONG}"]`).first()).toBeVisible();
     // The host's border is inside its column.
     expect(await sidebar.evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(width - 1.5);
     await checkSidebar(page, sidebar, width, 'scope');

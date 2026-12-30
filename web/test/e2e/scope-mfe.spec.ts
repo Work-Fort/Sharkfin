@@ -62,8 +62,8 @@ test.describe('Scope module-federation mount', () => {
         await installChimeCounter(page);
         await openScopeHost(page, { notificationsMuted: muted });
         const chimes = () => page.evaluate(() => (window as unknown as { __chimes: number }).__chimes);
-        const mentionBadge = page.locator(`#sidebar void-list-item[data-channel="${channel}"] void-badge[color="error"]`);
-        await expect(page.locator(`#sidebar void-list-item[data-channel="${channel}"]`)).toBeVisible();
+        const mentionBadge = page.locator(`#sidebar void-list-item[data-channel="${channel}"]:not([data-section="mentions"] *) void-badge[color="error"]`);
+        await expect(page.locator(`#sidebar void-list-item[data-channel="${channel}"]:not([data-section="mentions"] *)`)).toBeVisible();
         await expect(mentionBadge).toHaveCount(0);
         expect(await chimes()).toBe(0);
 
@@ -137,8 +137,8 @@ test.describe('Scope module-federation mount', () => {
       const toggle = page.locator('#sidebar void-button.sf-sound-toggle');
       const mutedIcon = toggle.locator('line[x1="22"]');
       const soundIcon = toggle.locator('path[d^="M15.54"]');
-      const mentionBadge = page.locator(`#sidebar void-list-item[data-channel="${channel}"] void-badge[color="error"]`);
-      await expect(page.locator(`#sidebar void-list-item[data-channel="${channel}"]`)).toBeVisible();
+      const mentionBadge = page.locator(`#sidebar void-list-item[data-channel="${channel}"]:not([data-section="mentions"] *) void-badge[color="error"]`);
+      await expect(page.locator(`#sidebar void-list-item[data-channel="${channel}"]:not([data-section="mentions"] *)`)).toBeVisible();
       await expect(soundIcon).toHaveCount(1);
       expect(await scope.setCalls()).toEqual([]);
 
@@ -194,8 +194,8 @@ test.describe('Scope module-federation mount', () => {
       await openScopeHost(page);
       const scope = scopeSounds(page);
       const toggle = page.locator('#sidebar void-button.sf-sound-toggle');
-      const mentionBadge = page.locator(`#sidebar void-list-item[data-channel="${channel}"] void-badge[color="error"]`);
-      await expect(page.locator(`#sidebar void-list-item[data-channel="${channel}"]`)).toBeVisible();
+      const mentionBadge = page.locator(`#sidebar void-list-item[data-channel="${channel}"]:not([data-section="mentions"] *) void-badge[color="error"]`);
+      await expect(page.locator(`#sidebar void-list-item[data-channel="${channel}"]:not([data-section="mentions"] *)`)).toBeVisible();
       await toggle.click();
       await expect(toggle.locator('line[x1="22"]')).toHaveCount(1);
       expect(await page.evaluate(() => localStorage.getItem('sharkfin:sound'))).toBe('off');

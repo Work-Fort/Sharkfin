@@ -39,6 +39,14 @@ func setSetting(db interface {
 	return nil
 }
 
+// InitSetting implements domain.SettingsStore.
+func (s *Store) InitSetting(key, value string) (string, error) {
+	if _, err := s.db.Exec("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING", key, value); err != nil {
+		return "", fmt.Errorf("init setting: %w", err)
+	}
+	return s.GetSetting(key)
+}
+
 // ListSettings returns all settings as a map.
 func (s *Store) ListSettings() (map[string]string, error) {
 	rows, err := s.db.Query("SELECT key, value FROM settings ORDER BY key")

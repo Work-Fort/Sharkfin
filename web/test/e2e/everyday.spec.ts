@@ -45,9 +45,9 @@ async function post(channel: string, body: string): Promise<number> {
 }
 
 const box = (page: Page) => page.locator('void-compose-input textarea');
-// The page on its own also draws the sidebar in a drawer for narrow screens.
+// The page on its own also draws the sidebar in a drawer for narrow screens. Mentions repeats channels.
 const row = (page: Page, channel: string) =>
-  page.locator(`void-list-item[aria-label="#${channel}"]`).filter({ visible: true });
+  page.locator(`void-list-item[aria-label="#${channel}"]:not([data-section="mentions"] *)`).filter({ visible: true });
 const messages = (page: Page) => page.locator('.sf-msg');
 const message = (page: Page, text: string) => messages(page).filter({ hasText: text });
 

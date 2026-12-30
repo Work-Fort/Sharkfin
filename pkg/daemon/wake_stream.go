@@ -64,6 +64,9 @@ type WakeEvent struct {
 	MessageID      int64  `json:"message_id"`
 	Body           string `json:"body"`
 	SentAt         string `json:"sent_at"`
+	// TargetProof is only for the subscriber that gets the event, and only in
+	// offline_channel_message (see wake_target.go). Never log it.
+	TargetProof string `json:"target_proof,omitempty"`
 }
 
 const wakeEventOfflineMention = "offline_mention"
@@ -163,7 +166,7 @@ func (h *RESTHandler) handleWakeEvents(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				continue
 			}
-			events := h.wakeEventsFor(h.policy.Current(), msg)
+			events := h.wakeEventsForSubscriber(h.policy.Current(), msg, identity.ID)
 			if len(events) == 0 {
 				continue
 			}

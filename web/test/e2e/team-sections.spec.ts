@@ -122,13 +122,14 @@ test('the current team is open, the others closed with their counts, and choices
   await addTeams(page, { counts: { ...BUSY } });
   const sidebar = await openStandalone(page);
   await expect.poll(() => titles(sidebar)).toEqual([
-    'Atlas 1', 'Beacon 1', 'Cobalt 1', 'Delta 1', 'Ember 1', 'Harbor 1', 'Other channels',
+    'Atlas 1', 'Beacon 1', 'Cobalt 1', 'Delta 1', 'Ember 1', 'Harbor 1', 'Onyx 1', 'Other channels',
   ]);
   await expect(sidebar.locator('.sf-team .sf-channel__chevron[aria-expanded="true"]').first()).toBeVisible();
   await expect(sidebar.locator('.sf-team__head .sf-channel__chevron[aria-expanded="true"]')).toHaveCount(1);
   await isOpen(sidebar, 'cobalt-1', true);
   expect(await names(mentions(sidebar))).toEqual(['onyx-1-dev-triage']);
   await expect(row(sidebar, 'onyx-1-dev-triage').locator('void-badge')).toHaveText(['3', '@2']);
+  await expect(team(sidebar, 'onyx-1').locator('void-badge'), 'its closed team counts it too').toHaveText('3');
   await expect(team(sidebar, 'harbor-1').locator('void-badge')).toHaveText('7');
   await expect(team(sidebar, 'none').locator('void-badge')).toHaveText('2');
   await shoot(page, 'desktop');
@@ -197,7 +198,7 @@ test('search finds every channel, grouped by team', async ({ page }) => {
   await isOpen(sidebar, 'atlas-1', false);
 });
 
-test('new messages and opened channels move no team and no channel, mentions are listed on top until read', async ({ page }) => {
+test('new messages and opened channels move no team and no channel, mentions are repeated on top until read', async ({ page }) => {
   const world = await addTeams(page);
   const sidebar = await openStandalone(page);
   const before = await titles(sidebar);
@@ -216,17 +217,21 @@ test('new messages and opened channels move no team and no channel, mentions are
   await refresh(page);
   await expect(mentions(sidebar).locator('[data-channel]')).toHaveCount(2);
   expect(await names(mentions(sidebar))).toEqual(['cobalt-1-general', 'nimbus-1-dev-triage']);
-  await expect(row(sidebar, 'cobalt-1-general'), 'listed once').toHaveCount(1);
-  expect(await titles(sidebar)).toEqual(before);
+  expect(await names(team(sidebar, 'cobalt-1')), 'still in its team').toEqual([...cobalt, 'cobalt-1-releases']);
+  // Another team with something unread is listed after the person's own.
+  const withNimbus = [...before.slice(0, -1), 'Nimbus 1', 'Other channels'];
+  expect(await titles(sidebar)).toEqual(withNimbus);
 
-  // Reading one puts it back in its team.
-  await row(sidebar, 'cobalt-1-general').click();
+  // Reading one takes away only its row in Mentions.
+  await row(mentions(sidebar), 'cobalt-1-general').click();
   await expect(row(team(sidebar, 'cobalt-1'), 'cobalt-1-general')).toHaveAttribute('aria-current', 'page');
+  await expect(mentions(sidebar).locator('[data-channel]')).toHaveCount(1);
   expect(await names(mentions(sidebar))).toEqual(['nimbus-1-dev-triage']);
-  await row(sidebar, 'nimbus-1-dev-triage').click();
+  expect(await names(team(sidebar, 'cobalt-1'))).toEqual([...cobalt, 'cobalt-1-releases']);
+  await row(mentions(sidebar), 'nimbus-1-dev-triage').click();
   await expect(mentions(sidebar)).toHaveCount(0);
   await isOpen(sidebar, 'nimbus-1', true);
-  expect(await titles(sidebar)).toEqual([...before.slice(0, -1), 'Nimbus 1', 'Other channels']);
+  expect(await titles(sidebar)).toEqual(withNimbus);
 });
 
 test('the keyboard opens and closes sections and shows more', async ({ page }) => {
@@ -283,13 +288,15 @@ const orderWorld = (): Partial<World> => ({
 async function checkOrder(page: Page, sidebar: Locator, shot: string) {
   await expect(mentions(sidebar).locator('[data-channel]')).toHaveCount(2);
   expect(await names(mentions(sidebar))).toEqual(['beacon-1-design', 'onyx-1-dev-triage']);
-  expect(await names(sidebar.locator('[data-section="starred"]'))).toEqual(['atlas-1-dev', 'delta-1-ops']);
+  expect(await names(sidebar.locator('[data-section="starred"]'))).toEqual([
+    'atlas-1-dev', 'beacon-1-design', 'delta-1-ops',
+  ]);
   await expect(row(sidebar, 'delta-1-ops').locator('void-badge')).toHaveText('5');
   expect(await names(team(sidebar, 'cobalt-1'))).toEqual([
     'cobalt-1-design', 'cobalt-1-dev', 'cobalt-1-dev-nightly', 'cobalt-1-dev-triage', 'cobalt-1-general',
   ]);
-  const all = await names(sidebar);
-  expect(new Set(all).size, 'every channel once').toBe(all.length);
+  const permanent = await names(sidebar.locator('[data-section="starred"], [data-section="teams"]'));
+  expect(new Set(permanent).size, 'every channel once below the mentions').toBe(permanent.length);
   await shoot(page, `${shot}-channels`);
 
   await sidebar.getByRole('tab', { name: 'DMs' }).click();
@@ -328,13 +335,8 @@ test('Alt+Up and Alt+Down follow the order of the sidebar', async ({ page }) => 
   await isCurrent('beacon-1-design');
   await page.keyboard.press('Alt+ArrowUp');
   await isCurrent('atlas-1-dev');
-  // Then the mentions. Reading them puts the channel back in its team.
-  await page.keyboard.press('Alt+ArrowUp');
-  await expect(row(team(sidebar, 'onyx-1'), 'onyx-1-dev-triage')).toHaveAttribute('aria-current', 'page');
-  await expect(mentions(sidebar)).toHaveCount(0);
 
-  // Up from the first channel is the last DM, down from it the first channel.
-  await row(sidebar, 'atlas-1-dev').click();
+  // Mentions only repeats channels, so up from the first starred channel is the last DM.
   await page.keyboard.press('Alt+ArrowUp');
   const dm = (peer: string) => sidebar.locator('.sf-dm-item').filter({ hasText: peer });
   await expect(dm('theo')).toHaveAttribute('aria-current', 'page');
@@ -344,6 +346,83 @@ test('Alt+Up and Alt+Down follow the order of the sidebar', async ({ page }) => 
     await expect(dm(peer)).toHaveAttribute('aria-current', 'page');
   }
   await expect(sidebar.locator('[data-section="unread-dms"]')).toHaveCount(0);
+  expect(await names(mentions(sidebar)), 'the mention was passed over').toEqual(['onyx-1-dev-triage']);
+});
+
+/** The rows below Mentions: name and whether nested under a parent. */
+const permanentRows = (sidebar: Locator) =>
+  sidebar
+    .locator(':is([data-section="starred"], [data-section="channels"], [data-section="teams"]) [data-channel]')
+    .evaluateAll((rows) =>
+      rows.map((r) => `${r.classList.contains('sf-channel-item--child') ? '- ' : ''}${(r as HTMLElement).dataset.channel}`),
+    );
+const repeatedIds = (page: Page) =>
+  page.evaluate(() => {
+    const ids = [...document.querySelectorAll('.sf-sidebar [id]')].filter((el) => el.checkVisibility()).map((el) => el.id);
+    return ids.filter((id, i) => ids.indexOf(id) !== i);
+  });
+
+for (const layout of ['teams', 'plain'] as const) {
+  for (const screen of ['desktop', 'phone'] as const) {
+    test(`${layout}, ${screen}: a mention repeats a channel on top, and no other row moves`, async ({ page }) => {
+      const starred = ['atlas-1-design', 'atlas-1-ops', 'atlas-1-releases'];
+      const channels = data.channels
+        .filter((c) => layout === 'teams' || c.team?.slug === 'atlas-1')
+        .map((c) => (starred.includes(c.name) ? { ...c, starred: true } : c));
+      const world = await addTeams(page, { channels, noLounge: true });
+      if (screen === 'phone') await page.setViewportSize({ width: 390, height: 844 });
+      await openStandalone(page, 'atlas-1-general');
+      /** On a phone, picking a channel closes the drawer. */
+      const openDrawer = async () => {
+        if (screen === 'desktop') return;
+        await expect(sidebar).toHaveCount(0);
+        await page.locator('.sf-standalone__menu-btn').click();
+      };
+      const sidebar = screen === 'phone' ? shown(page, 'void-drawer .sf-sidebar') : sidebarOf(page);
+      await openDrawer();
+      await expect(row(sidebar, 'atlas-1-ops')).toBeVisible();
+      const quiet = await permanentRows(sidebar);
+      expect(quiet.slice(0, 3)).toEqual(starred);
+      expect(quiet).toEqual(expect.arrayContaining(['atlas-1-dev', '- atlas-1-dev-nightly', '- atlas-1-dev-triage']));
+
+      world.counts = { 'atlas-1-ops': [2, 1], 'atlas-1-dev': [1, 1] };
+      await refresh(page);
+      await expect(mentions(sidebar).locator('[data-channel]')).toHaveCount(2);
+      expect(await names(mentions(sidebar))).toEqual(['atlas-1-dev', 'atlas-1-ops']);
+      expect(await permanentRows(sidebar)).toEqual(quiet);
+      for (const name of ['atlas-1-dev', 'atlas-1-ops']) await expect(row(sidebar, name)).toHaveCount(2);
+      expect(await repeatedIds(page)).toEqual([]);
+      await shoot(page, `mentions-${layout}-${screen}-before`);
+
+      // One read from its row in Mentions, the other from its permanent row.
+      await row(mentions(sidebar), 'atlas-1-ops').click();
+      await expect(page.locator('.sf-main__channel-name')).toContainText('atlas-1-ops');
+      await openDrawer();
+      await expect(mentions(sidebar).locator('[data-channel]')).toHaveCount(1);
+      await expect(row(sidebar, 'atlas-1-ops')).toHaveCount(1);
+      expect(await permanentRows(sidebar)).toEqual(quiet);
+      await sidebar.locator('[data-channel="atlas-1-dev"]:not([data-section="mentions"] *)').click();
+      await expect(page.locator('.sf-main__channel-name')).toContainText('atlas-1-dev');
+      await openDrawer();
+      await expect(mentions(sidebar)).toHaveCount(0);
+      expect(await permanentRows(sidebar)).toEqual(quiet);
+      await shoot(page, `mentions-${layout}-${screen}-after`);
+    });
+  }
+}
+
+test('a link shows the permanent row of a channel with mentions, not the one in Mentions', async ({ page }) => {
+  await addTeams(page, { counts: { 'cobalt-1-dev': [1, 1] } });
+  const sidebar = await openStandalone(page, 'atlas-1-dev');
+  await sidebar.getByRole('button', { name: 'Show 42 more channels' }).click();
+  await expect(row(mentions(sidebar), 'cobalt-1-dev')).toBeInViewport();
+  const permanent = row(team(sidebar, 'cobalt-1'), 'cobalt-1-dev');
+  await expect(permanent).toHaveCount(0);
+  await page.keyboard.press('Control+k');
+  await page.locator('void-dialog[open] input').first().fill('cobalt-1-dev');
+  await page.keyboard.press('Enter');
+  await expect(permanent).toHaveAttribute('aria-current', 'page');
+  await expect(permanent).toBeInViewport({ ratio: 0.95 });
 });
 
 const atlas = data.channels.filter((c) => c.team?.slug === 'atlas-1');
@@ -377,7 +456,10 @@ for (const [name, world] of Object.entries({
     const sidebar = await openStandalone(page, 'atlas-1-general');
     await expect(sidebar.locator('.sf-team')).toHaveCount(0);
     await expect(sidebar.getByRole('heading', { name: 'Channels', exact: true })).toBeVisible();
-    await expect(sidebar.locator('[data-channel]')).toHaveCount(world.channels.length + ('noLounge' in world ? 0 : 1));
+    await expect(sidebar.locator('[data-channel]')).toHaveCount(
+      // One is listed in Mentions as well.
+      world.channels.length + 1 + ('noLounge' in world ? 0 : 1),
+    );
     if (name === 'only one team') await shoot(page, 'single-team');
   });
 }
@@ -389,7 +471,7 @@ test('at 180 px long names give way to the counts', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('sharkfin:sidebar-width', '180'));
   await addTeams(page, { channels, counts: { ...BUSY, 'onyx-1-general': [12, 0] } });
   const sidebar = await openStandalone(page);
-  await expect(team(sidebar, 'onyx-1').locator('void-badge')).toHaveText('12');
+  await expect(team(sidebar, 'onyx-1').locator('void-badge')).toHaveText('15');
   const box = (await sidebar.boundingBox())!;
   for (const badge of await shown(sidebar, 'void-badge').all()) {
     const b = (await badge.boundingBox())!;

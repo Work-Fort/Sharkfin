@@ -70,7 +70,7 @@ test('Shift+Escape clears every unread badge and the server keeps them cleared',
   await page.goto(`http://${daemonAddr}/ui/?channel=${HOME}`);
 
   // The sidebar renders in both the desktop pane and the mobile drawer; use the visible one.
-  const row = (name: string) => page.locator(`void-list-item[data-channel="${name}"]`).filter({ visible: true });
+  const row = (name: string) => page.locator(`void-list-item[data-channel="${name}"]:not([data-section="mentions"] *)`).filter({ visible: true });
   const badges = (name: string) => row(name).locator('void-badge');
   await expect(badges(ONE)).toHaveText('2');
   await expect(badges(TWO)).toHaveText('@1');
@@ -108,7 +108,7 @@ test('Latest feed keeps badges until Shift+Escape clears them', async ({ page })
   await page.goto(`http://${daemonAddr}/ui/?channel=${HOME}`);
 
   const badges = (name: string) =>
-    page.locator(`void-list-item[data-channel="${name}"]`).filter({ visible: true }).locator('void-badge');
+    page.locator(`void-list-item[data-channel="${name}"]:not([data-section="mentions"] *)`).filter({ visible: true }).locator('void-badge');
   await expect(page.locator('.sf-main__channel-name')).toContainText(HOME);
   await page.locator('void-list-item').filter({ hasText: 'Latest feed', visible: true }).click();
   await expect(page.locator('.sf-feed__header')).toBeVisible();
@@ -181,7 +181,7 @@ test('Mark all as read button shows its shortcut, clears badges and then rests c
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${aliceToken}` });
   await page.goto(`http://${daemonAddr}/ui/?channel=${HOME}`);
 
-  const row = (name: string) => page.locator(`void-list-item[data-channel="${name}"]`).filter({ visible: true });
+  const row = (name: string) => page.locator(`void-list-item[data-channel="${name}"]:not([data-section="mentions"] *)`).filter({ visible: true });
   const badges = (name: string) => row(name).locator('void-badge');
   await expect(badges(ONE)).toHaveText('2');
   await expect(badges(TWO)).toHaveText('@1');
@@ -229,7 +229,7 @@ test('Mark all as read in the mobile drawer clears badges and keeps the drawer o
 
   await page.locator('void-hamburger.sf-standalone__menu-btn').click();
   const drawer = page.locator('void-drawer.sf-standalone__drawer');
-  const row = (name: string) => drawer.locator(`void-list-item[data-channel="${name}"]`);
+  const row = (name: string) => drawer.locator(`void-list-item[data-channel="${name}"]:not([data-section="mentions"] *)`);
   await expect(row(ONE)).toBeVisible();
   await expect(row(ONE).locator('void-badge')).toHaveText('2');
   await expect(row(TWO).locator('void-badge')).toHaveText('@1');

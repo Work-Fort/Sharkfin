@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -194,5 +195,60 @@ func TestStreamWakeEventsIgnoresClientTimeout(t *testing.T) {
 	})
 	if err != nil || len(got) != 1 || got[0] != "late" {
 		t.Fatalf("err = %v, got = %v", err, got)
+	}
+}
+
+func TestCheckWakeTarget(t *testing.T) {
+	ev := WakeEvent{Event: WakeEventOfflineChannelMessage, ChannelUUID: "ch-1", TargetID: "id-1", Target: "build", MessageID: 9007199254740993, TargetProof: "opaque"}
+	var gotBody string
+	status, answer := http.StatusOK, `{"eligible":true}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/wake/check-target" || r.Header.Get("Authorization") != "Bearer sfk_test" {
+			t.Errorf("request %s %s", r.Method, r.URL.Path)
+		}
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
+		w.WriteHeader(status)
+		fmt.Fprint(w, answer)
+	}))
+	defer srv.Close()
+	c := NewRESTClient(srv.URL, WithAPIKey("sfk_test"))
+	for _, tc := range []struct {
+		status  int
+		answer  string
+		want    bool
+		wantErr bool
+	}{
+		{200, `{"eligible":true}`, true, false},
+		{200, `{"eligible":false}`, false, false},
+		{200, `{}`, false, false},
+		{200, `{"eligible":null}`, false, false},
+		{200, `{"eligible":"true"}`, false, true},
+		{200, ``, false, true},
+		{202, `{"eligible":true}`, false, false},
+		{204, ``, false, false},
+		{400, `bad`, false, true},
+		{401, `{"eligible":true}`, false, true},
+		{403, `no`, false, true},
+		{503, `down`, false, true},
+	} {
+		status, answer = tc.status, tc.answer
+		got, err := c.CheckWakeTarget(context.Background(), ev)
+		if got != tc.want || (err != nil) != tc.wantErr {
+			t.Errorf("%d %s: got %v, %v", tc.status, tc.answer, got, err)
+		}
+		if err != nil && strings.Contains(err.Error(), ev.TargetProof) {
+			t.Errorf("the error has the proof: %v", err)
+		}
+	}
+	if want := `{"channel_uuid":"ch-1","target_id":"id-1","target":"build","message_id":"9007199254740993","target_proof":"opaque"}`; gotBody != want {
+		t.Errorf("body = %s, want %s", gotBody, want)
+	}
+
+	gotBody = ""
+	status, answer = 200, `{"eligible":true}`
+	ev.Event = WakeEventOfflineMention
+	if ok, err := c.CheckWakeTarget(context.Background(), ev); ok || err != nil || gotBody != "" {
+		t.Errorf("a mention was checked: %v, %v, %s", ok, err, gotBody)
 	}
 }

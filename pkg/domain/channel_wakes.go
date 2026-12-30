@@ -47,6 +47,9 @@ type ChannelWakeStore interface {
 	// HasChannelWakeDelivery reports whether a message woke identityID through
 	// an opt-in that still exists.
 	HasChannelWakeDelivery(messageID int64, identityID string) (bool, error)
+	// GetChannelWakeDelivery returns the opt-in through which a message woke
+	// identityID, or nil when there is no record or that opt-in is gone.
+	GetChannelWakeDelivery(messageID int64, identityID string) (*ChannelWakeOptIn, error)
 	// PruneChannelWakeDeliveries removes up to limit records from before a time.
 	// Opt-ins and messages stay.
 	PruneChannelWakeDeliveries(before time.Time, limit int) (int64, error)
