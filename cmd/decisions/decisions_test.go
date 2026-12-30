@@ -27,6 +27,8 @@ func TestDecisions(t *testing.T) {
 		switch q := r.URL.Query(); {
 		case q.Get("scope") == "untargeted":
 			_, _ = io.WriteString(w, `{"decisions":[`+card(7, checklist)+`],"open_count":3}`)
+		case q.Get("scope") == "sent":
+			_, _ = io.WriteString(w, `{"decisions":[`+card(8, question)+`],"open_count":3,"next_cursor":"n"}`)
 		case q.Get("cursor") == "":
 			_, _ = io.WriteString(w, `{"decisions":[`+card(1, question)+`,`+card(2, question)+`],"open_count":3,"next_cursor":"n"}`)
 		default:
@@ -75,8 +77,19 @@ func TestDecisions(t *testing.T) {
 	require.Contains(t, out, `"for_me":{`)
 	require.Contains(t, out, `"untargeted":{`)
 
-	_, err = run("--all", "--untargeted")
-	require.Error(t, err)
+	out, err = run("--sent", "--limit", "1")
+	require.NoError(t, err)
+	require.Equal(t, []string{"/api/v1/me/decisions?limit=1&scope=sent"}, asked)
+	require.Equal(t, "1 open sent by you, and more\n#general#8  2026-12-01T09:00:00Z  @builder  question  Ship it?\n", out)
+
+	out, err = run("--json", "--sent", "--limit", "1")
+	require.NoError(t, err)
+	require.JSONEq(t, `{"decisions":[`+card(8, question)+`],"open_count":3,"next_cursor":"n"}`, out)
+
+	for _, both := range [][]string{{"--all", "--untargeted"}, {"--all", "--sent"}, {"--untargeted", "--sent"}} {
+		_, err = run(both...)
+		require.Error(t, err, both)
+	}
 	_, err = run("--limit", "0")
 	require.Error(t, err)
 	require.Empty(t, asked)
