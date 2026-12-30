@@ -80,6 +80,16 @@ type decisionVectors struct {
 		Affected []string
 		After    []decisionRead
 	}
+	Withdrawals []struct {
+		ID           string
+		ChangeBefore decisionPatch `json:"change_before"`
+		ChangeDuring decisionPatch `json:"change_during"`
+		Caller, Card string
+		Status       int
+		Responses    []string
+		SentBefore   bool `json:"sent_before"`
+		SentAfter    bool `json:"sent_after"`
+	}
 }
 
 type decisionIdentity struct{ Username, Type string }
@@ -91,12 +101,14 @@ type decisionChannel struct {
 	Public      bool
 	Members     []string
 	Denied      []string
+	ReadOnly    []string `json:"read_only"`
 	Archived    bool
 }
 
 type decisionCard struct {
 	Channel   string
 	SentAt    string `json:"sent_at"`
+	Sender    string
 	Kind      string
 	For       []string
 	Responses []string
@@ -130,6 +142,7 @@ func loadDecisionVectors(t *testing.T) decisionVectors {
 	require.NotEmpty(t, v.Lists)
 	require.NotEmpty(t, v.Changes)
 	require.NotEmpty(t, v.Bindings)
+	require.NotEmpty(t, v.Withdrawals)
 	require.NotEmpty(t, v.Cursors)
 	require.NotEmpty(t, v.InvalidRequests)
 	return v
@@ -187,18 +200,22 @@ func (f *decisionsFixture) exec(query string, args ...any) {
 	require.NotZero(f.t, n, query)
 }
 
-// setPolicy lets everyone read every channel but those they are denied.
+// setPolicy lets everyone read every channel but those they are denied, and write
+// to it unless they may only read.
 func (f *decisionsFixture) setPolicy() {
 	rules := []map[string]any{}
 	for _, id := range sortedKeys(f.channels) {
 		ch := f.channels[id]
-		read := []string{}
+		read, write := []string{}, []string{}
 		for _, who := range sortedKeys(f.idents) {
 			if !slices.Contains(ch.Denied, who) {
 				read = append(read, "sub-"+who)
+				if !slices.Contains(ch.ReadOnly, who) {
+					write = append(write, "sub-"+who)
+				}
 			}
 		}
-		rules = append(rules, map[string]any{"channel": ch.Name, "read": read, "write": read})
+		rules = append(rules, map[string]any{"channel": ch.Name, "read": read, "write": write})
 	}
 	raw, err := json.Marshal(map[string]any{"channels": rules})
 	require.NoError(f.t, err)
@@ -277,7 +294,7 @@ func (f *decisionsFixture) apply(p decisionPatch, tell bool) {
 			f.channels[id] = ch
 		}
 		before := *ch
-		ch.Members, ch.Denied = nil, nil
+		ch.Members, ch.Denied, ch.ReadOnly = nil, nil, nil
 		decode(p.Channels[id], ch)
 		var patch map[string]json.RawMessage
 		decode(p.Channels[id], &patch)
@@ -286,6 +303,9 @@ func (f *decisionsFixture) apply(p decisionPatch, tell bool) {
 		}
 		if patch["denied"] == nil {
 			ch.Denied = before.Denied
+		}
+		if patch["read_only"] == nil {
+			ch.ReadOnly = before.ReadOnly
 		}
 		if !known {
 			members := make([]string, len(ch.Members))
@@ -344,14 +364,16 @@ func (f *decisionsFixture) apply(p decisionPatch, tell bool) {
 		if !known {
 			require.NoError(f.t, err)
 			meta := f.message(card)
-			msg, seq, err := f.store.SendMessage(ch.ID, f.stored["id-2"], "Q?", nil, nil, meta)
+			sender := f.idents[card.Sender]
+			require.NotNil(f.t, sender, id)
+			msg, seq, err := f.store.SendMessage(ch.ID, f.stored[card.Sender], "Q?", nil, nil, meta)
 			require.NoError(f.t, err)
 			f.msgIDs[id] = msg
 			at, err := time.Parse(time.RFC3339Nano, card.SentAt)
 			require.NoError(f.t, err)
 			f.exec("UPDATE messages SET created_at = '%s' WHERE id = %d", at.Format("2006-01-02 15:04:05.000"), msg)
 			if tell {
-				f.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, domain.Message{ID: msg, Seq: seq, From: "bob", FromType: "user", Body: "Q?", Metadata: meta, CreatedAt: at}, nil, nil, f.store)
+				f.hub.BroadcastMessage(ch.ID, ch.UUID, ch.Name, ch.Type, domain.Message{ID: msg, Seq: seq, From: sender.Username, FromType: sender.Type, Body: "Q?", Metadata: meta, CreatedAt: at}, nil, nil, f.store)
 			}
 			for _, reader := range card.ReadBy {
 				require.NoError(f.t, f.store.MarkRead(f.stored[reader], ch.ID, &msg))
@@ -365,7 +387,7 @@ func (f *decisionsFixture) apply(p decisionPatch, tell bool) {
 			}
 		}
 		for _, how := range card.Responses {
-			f.exec("INSERT INTO message_prompt_responses (message_id, kind, responder_identity_id) VALUES (%d, '%s', '%s')", f.msgIDs[id], card.Kind, f.stored["id-2"])
+			f.exec("INSERT INTO message_prompt_responses (message_id, kind, responder_identity_id, withdrawn) VALUES (%d, '%s', '%s', %t)", f.msgIDs[id], card.Kind, f.stored["id-2"], how == "withdrawn")
 			if !tell {
 				continue
 			}
@@ -453,7 +475,7 @@ func TestDecisionsContract(t *testing.T) {
 		}
 		scope, limit, _, err := parseDecisionsRequest(r.Query, "i")
 		require.NoError(t, err, r.ID)
-		require.Equal(t, r.Scope, scope, r.ID)
+		require.Equal(t, r.Scope, string(scope), r.ID)
 		require.Equal(t, r.Limit, limit, r.ID)
 	}
 
@@ -528,6 +550,17 @@ func TestDecisionsContract(t *testing.T) {
 					f.hub.Register(conns[id])
 				}
 				f.apply(c.Change, true)
+				if len(c.Change.Identities) == 0 && len(c.Change.Channels) == 0 {
+					// Events about one card are sent at once: one to each who is affected, none to others.
+					for id, conn := range conns {
+						want := 0
+						if slices.Contains(c.Affected, id) {
+							want = 1
+						}
+						require.Equal(t, want, decisionsChangedEvents(t, conn), id)
+					}
+					c.Affected = nil
+				}
 				for _, id := range c.Affected {
 					require.Eventually(t, func() bool {
 						for {
@@ -550,7 +583,57 @@ func TestDecisionsContract(t *testing.T) {
 				}
 			})
 		}
+		for _, c := range v.Withdrawals {
+			t.Run("withdrawal "+c.ID, func(t *testing.T) {
+				t.Parallel()
+				f := open(t)
+				f.apply(v.State, false)
+				f.apply(c.ChangeBefore, false)
+				sent := func() bool { return slices.Contains(f.ids(f.list(c.Caller, "sent", 0, "")), c.Card) }
+				require.Equal(t, c.SentBefore, sent())
+				rest := NewRESTHandler(beforeResolve{f.store, func() { f.apply(c.ChangeDuring, false) }}, f.hub, nil)
+				rest.SetPolicy(f.rel)
+				req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"withdrawn":true}`))
+				req.SetPathValue("id", strconv.FormatInt(f.msgIDs[c.Card], 10))
+				req = req.WithContext(auth.ContextWithIdentity(req.Context(), f.auth(c.Caller)))
+				rec := httptest.NewRecorder()
+				rest.handleResolvePrompt(rec, req)
+				require.Equal(t, c.Status, rec.Code, rec.Body.String())
+				require.Equal(t, c.SentAfter, sent())
+				msg, err := f.store.GetMessageByID(f.msgIDs[c.Card])
+				require.NoError(t, err)
+				require.Len(t, msg.PromptResponses, len(c.Responses))
+				for i, how := range c.Responses {
+					require.Equal(t, how == "withdrawn", msg.PromptResponses[i].Withdrawn)
+				}
+			})
+		}
 	})
+}
+
+// beforeResolve is a store in which something else happens after a request to
+// close a card passed its checks and before its response is stored.
+type beforeResolve struct {
+	domain.Store
+	change func()
+}
+
+func (s beforeResolve) ResolvePrompt(answer domain.NewPromptAnswer, reply *domain.NewMessage) (domain.PromptResponse, *domain.SendResult, error) {
+	s.change()
+	return s.Store.ResolvePrompt(answer, reply)
+}
+
+// decisionsChangedEvents takes the frames sent to conn so far and counts the
+// events, which must say nothing.
+func decisionsChangedEvents(t *testing.T, conn *WSClient) (n int) {
+	t.Helper()
+	for len(conn.send) > 0 {
+		if frame := <-conn.send; strings.Contains(string(frame), domain.EventDecisionsChanged) {
+			require.JSONEq(t, `{"type":"decisions.changed","d":{}}`, string(frame))
+			n++
+		}
+	}
+	return n
 }
 
 func TestDecisionsNotSignedIn(t *testing.T) {
@@ -572,6 +655,7 @@ func TestDecisionsMarkNothingRead(t *testing.T) {
 		require.NotEmpty(t, before)
 		f.list("id-1", "", 0, "")
 		f.list("id-1", "untargeted", 0, "")
+		f.list("id-1", "sent", 0, "")
 		after, err := f.store.GetUnreadCounts(f.stored["id-1"])
 		require.NoError(t, err)
 		require.Equal(t, before, after)
@@ -603,8 +687,8 @@ func TestDecisionsAnswerFollowsIdentity(t *testing.T) {
 	})
 }
 
-// Of a card that names nobody, only the people in its channel hear: nobody else
-// has it in a list, and nobody at all when it is in a direct message.
+// Of a card that names nobody, only the people in its channel and its sender hear:
+// nobody else has it in a list, and only its sender when it is in a direct message.
 func TestDecisionsChangedUntargeted(t *testing.T) {
 	decisionsBackends(t, func(t *testing.T, open func(t *testing.T) *decisionsFixture) {
 		f := open(t)
@@ -633,20 +717,18 @@ func TestDecisionsChangedUntargeted(t *testing.T) {
 			names, want   []string
 		}{
 			{"nobody named, channel", "c-team", nil, []string{"id-1", "id-2"}},
-			{"nobody named, direct message", "c-dm", nil, nil},
-			{"nobody named, direct message with an agent", "c-bot", nil, nil},
-			{"agent named, channel", "c-team", []string{"robot"}, []string{"id-3"}},
-			{"person named, direct message", "c-dm", []string{"alice"}, []string{"id-1"}},
+			{"nobody named, direct message", "c-dm", nil, []string{"id-2"}},
+			{"nobody named, direct message with an agent", "c-bot", nil, []string{"id-2"}},
+			{"agent named, channel", "c-team", []string{"robot"}, []string{"id-2", "id-3"}},
+			{"person named, direct message", "c-dm", []string{"alice"}, []string{"id-1", "id-2"}},
 		} {
 			msg, _, err := f.store.SendMessage(f.chIDs[c.channel], f.stored["id-2"], "Q?", nil, nil, f.message(&decisionCard{Kind: "question", For: c.names}))
 			require.NoError(t, err, c.name)
 			f.hub.DecisionsChangedForCard(msg, f.chIDs[c.channel], f.store)
 			var got []string
 			for _, id := range sortedKeys(conns) {
-				for len(conns[id].send) > 0 {
-					if strings.Contains(string(<-conns[id].send), domain.EventDecisionsChanged) {
-						got = append(got, id)
-					}
+				for range decisionsChangedEvents(t, conns[id]) {
+					got = append(got, id)
 				}
 			}
 			require.Equal(t, c.want, got, c.name)

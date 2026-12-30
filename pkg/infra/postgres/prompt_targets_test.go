@@ -133,9 +133,9 @@ func TestPromptTargetsMigration(t *testing.T) {
 	// A person who takes the name later gets none of the old cards.
 	exec("INSERT INTO identities (id, auth_id, username, display_name, type) VALUES ('id-nobody', 'sub-nobody', 'nobody', '', 'user')")
 	s := &Store{db: db}
-	list := func(identity string, untargeted bool) (ids []int64, open int) {
+	list := func(identity string, scope domain.DecisionScope) (ids []int64, open int) {
 		page, err := s.ListDecisions(domain.DecisionQuery{
-			IdentityID: identity, Untargeted: untargeted, Limit: 50,
+			IdentityID: identity, Scope: scope, Limit: 50,
 			Readable: func(*domain.Channel, bool) bool { return true },
 		})
 		require.NoError(t, err)
@@ -144,16 +144,20 @@ func TestPromptTargetsMigration(t *testing.T) {
 		}
 		return ids, page.OpenCount
 	}
-	ids, open := list("id-alice", false)
+	ids, open := list("id-alice", domain.DecisionsForMe)
 	require.Equal(t, []int64{15, 1, 2, 6}, ids)
 	require.Equal(t, 4, open)
-	ids, open = list("id-alice", true)
+	ids, open = list("id-alice", domain.DecisionsUntargeted)
 	require.Equal(t, []int64{4, 5, 10}, ids)
 	require.Equal(t, 4, open)
-	ids, open = list("id-recycled", false)
+	// The sender has every open card once, whomever it names, and none counts.
+	ids, open = list("id-bob", domain.DecisionsSent)
+	require.Equal(t, []int64{14, 15, 16, 1, 2, 3, 4, 5, 6, 10}, ids)
+	require.Zero(t, open)
+	ids, open = list("id-recycled", domain.DecisionsForMe)
 	require.Equal(t, []int64{16}, ids)
 	require.Equal(t, 1, open)
-	ids, open = list("id-nobody", false)
+	ids, open = list("id-nobody", domain.DecisionsForMe)
 	require.Empty(t, ids)
 	require.Zero(t, open)
 }

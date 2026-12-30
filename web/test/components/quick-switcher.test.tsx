@@ -206,6 +206,38 @@ describe('QuickSwitcher', () => {
     expect(selected()).toEqual(['sharkfin']);
   });
 
+  it('opens a focused row once with Enter', async () => {
+    const onSelect = vi.fn();
+    const onClose = vi.fn();
+    const el = renderInto(() => (
+      <QuickSwitcher
+        open={true}
+        channels={channels}
+        dms={[]}
+        unreads={[]}
+        users={[]}
+        activeChannel="general"
+        currentUsername="kazw"
+        onSelect={onSelect}
+        onClose={onClose}
+      />
+    ));
+    document.body.append(el);
+    try {
+      const row = el.querySelectorAll<HTMLElement & { updateComplete: Promise<unknown> }>('void-list-item')[1];
+      await row.updateComplete;
+      expect(row.getAttribute('role')).toBe('button');
+      row.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      await row.updateComplete;
+      expect(row.getAttribute('aria-current')).toBe('true');
+      row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      expect(onSelect.mock.calls).toEqual([['infrastructure']]);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      el.remove();
+    }
+  });
+
   it('scrolls the selected row into view for arrow keys only', () => {
     const scrolled: Array<[string | null | undefined, unknown]> = [];
     const original = Element.prototype.scrollIntoView;

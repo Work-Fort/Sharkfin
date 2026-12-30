@@ -50,9 +50,34 @@ describe("listMyDecisions", () => {
     });
   });
 
+  it("lists what the caller sent", async () => {
+    const { client, fetch } = answering({ open_count: 2 });
+    expect(await client.listMyDecisions({ scope: "sent" })).toEqual({ decisions: [], openCount: 2 });
+    expect(fetch.mock.calls[0]![0]).toBe("http://host/api/v1/me/decisions?scope=sent");
+  });
+
   it("reads an empty page", async () => {
     const { client, fetch } = answering({});
     expect(await client.listMyDecisions()).toEqual({ decisions: [], openCount: 0 });
     expect(fetch.mock.calls[0]![0]).toBe("http://host/api/v1/me/decisions");
+  });
+});
+
+describe("a2uiWithdraw", () => {
+  it("closes the card without an answer", async () => {
+    const { client, fetch } = answering({});
+    await client.a2uiWithdraw(9);
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(url).toBe("http://host/api/v1/messages/9/a2ui-resolve");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({ withdrawn: true });
+    await client.a2uiWithdraw(9, { reason: "Asked again" });
+    expect(JSON.parse(String(fetch.mock.calls[1]![1]?.body))).toEqual({ withdrawn: true, summary: "Asked again" });
+  });
+
+  it("throws the status of a refusal", async () => {
+    const fetch = vi.fn(async () => new Response("already answered", { status: 409 }));
+    const client = new SharkfinClient("ws://host/ws", { fetch: fetch as unknown as typeof globalThis.fetch });
+    await expect(client.a2uiWithdraw(9)).rejects.toMatchObject({ status: 409 });
   });
 });

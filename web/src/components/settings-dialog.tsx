@@ -805,7 +805,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
           <void-tabs-content value="preferences">
             <void-stack gap="inside">
-              <void-field label="Image size" helper="How large images are in messages, on this device.">
+              <void-field label="Image size">
                 <void-segmented-control
                   class="sf-settings__choice"
                   value={imageSize()}
@@ -819,6 +819,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     )}
                   </For>
                 </void-segmented-control>
+                <void-field-helper>How large images are in messages, on this device.</void-field-helper>
               </void-field>
             </void-stack>
           </void-tabs-content>
@@ -849,7 +850,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 <div class="sf-settings__grid sf-settings__grid--wide">
                   <For each={NOTIFICATION_FIELDS}>
                     {(field) => (
-                      <void-field label={field.label} helper={field.helper}>
+                      <void-field label={field.label}>
                         <void-select
                           size="sm"
                           aria-label={field.label}
@@ -866,6 +867,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                             </For>
                           </select>
                         </void-select>
+                        <void-field-helper>{field.helper}</void-field-helper>
                       </void-field>
                     )}
                   </For>
@@ -1021,7 +1023,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   </div>
 
                   <div class="sf-settings__grid">
-                    <void-field label="Session TTL" helper="Duration &ge; 1m (e.g. 168h)">
+                    <void-field label="Session TTL">
                       <void-input
                         size="sm"
                         name="session_ttl"
@@ -1029,9 +1031,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         value={sessionTTL()}
                         ref={voidEvents('void-input', { 'void-input': (e) => setSessionTTL(e.detail.value) })}
                       />
+                      <void-field-helper>Duration &ge; 1m (e.g. 168h)</void-field-helper>
                     </void-field>
 
-                    <void-field label="Presence Timeout" helper="Duration &ge; 5s (e.g. 20s)">
+                    <void-field label="Presence Timeout">
                       <void-input
                         size="sm"
                         name="presence_timeout"
@@ -1039,9 +1042,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         value={presenceTimeout()}
                         ref={voidEvents('void-input', { 'void-input': (e) => setPresenceTimeout(e.detail.value) })}
                       />
+                      <void-field-helper>Duration &ge; 5s (e.g. 20s)</void-field-helper>
                     </void-field>
 
-                    <void-field label="Alertmanager Channel" helper="Target channel for webhook alerts">
+                    <void-field label="Alertmanager Channel">
                       <void-input
                         size="sm"
                         name="alertmanager_channel"
@@ -1049,9 +1053,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         value={alertChannel()}
                         ref={voidEvents('void-input', { 'void-input': (e) => setAlertChannel(e.detail.value) })}
                       />
+                      <void-field-helper>Target channel for webhook alerts</void-field-helper>
                     </void-field>
 
-                    <void-field label="Max Upload Size" helper="Largest attachment (e.g. 100MiB)">
+                    <void-field label="Max Upload Size">
                       <void-input
                         size="sm"
                         name="media_max_upload"
@@ -1059,9 +1064,10 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         value={maxUpload()}
                         ref={voidEvents('void-input', { 'void-input': (e) => setMaxUpload(e.detail.value) })}
                       />
+                      <void-field-helper>Largest attachment (e.g. 100MiB)</void-field-helper>
                     </void-field>
 
-                    <void-field label="Public Link Address" helper="Where public file links point. They are off without an address here or in --public-share-url.">
+                    <void-field label="Public Link Address">
                       <void-input
                         size="sm"
                         name="public_share_url"
@@ -1069,6 +1075,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         value={shareUrl()}
                         ref={voidEvents('void-input', { 'void-input': (e) => setShareUrl(e.detail.value) })}
                       />
+                      <void-field-helper>Where public file links point. They are off without an address here or in --public-share-url.</void-field-helper>
                     </void-field>
                   </div>
                 </Show>
@@ -1129,7 +1136,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   />
                 </void-field>
 
-                <void-field label="Revision Note" helper="Optional change note stored with DB policy revisions">
+                <void-field label="Revision Note">
                   <void-input
                     size="sm"
                     name="policy_note"
@@ -1137,6 +1144,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     value={policyNote()}
                     ref={voidEvents('void-input', { 'void-input': (e) => setPolicyNote(e.detail.value) })}
                   />
+                  <void-field-helper>Optional change note stored with DB policy revisions</void-field-helper>
                 </void-field>
 
                 <void-actions>
@@ -1258,13 +1266,14 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   <void-skeleton shape="text" />
                 </Show>
 
-                <void-field label="Filter users" helper="Match username, display name, role or type">
+                <void-field label="Filter users">
                   <void-input
                     size="sm"
                     name="user_filter"
                     value={userFilter()}
                     ref={voidEvents('void-input', { 'void-input': (e) => setUserFilter(e.detail.value) })}
                   />
+                  <void-field-helper>Match username, display name, role or type</void-field-helper>
                 </void-field>
 
                 <Show when={!usersLoading() && identities().length === 0 && !usersError()}>

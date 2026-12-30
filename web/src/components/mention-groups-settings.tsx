@@ -259,7 +259,7 @@ export function MentionGroupsSettings(props: MentionGroupsSettingsProps) {
         Mentioning a group mentions all its members. Only who made a group can change or delete it.
       </div>
       <div class="sf-groups__create">
-        <void-field label="New group" helper="Letters, digits, _ and -. People write it after an @." error={nameProblem()}>
+        <void-field label="New group" error={nameProblem()}>
           <void-input
             size="sm"
             name="new_group"
@@ -277,6 +277,7 @@ export function MentionGroupsSettings(props: MentionGroupsSettingsProps) {
               }),
             ]}
           />
+          <void-field-helper>Letters, digits, _ and -. People write it after an @.</void-field-helper>
         </void-field>
         <void-button
           class="sf-settings__choice"
