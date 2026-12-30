@@ -6,15 +6,28 @@ import "errors"
 // ErrInvalidDecisionCursor is returned for a cursor of another list, or none.
 var ErrInvalidDecisionCursor = errors.New("invalid cursor: start again at the first page")
 
-// Decisions are the open question and checklist cards that wait for someone.
+// Decisions are the open question and checklist cards that wait for someone, or
+// that someone sent.
+
+// DecisionScope says which open cards a DecisionQuery lists.
+type DecisionScope string
+
+const (
+	// DecisionsForMe are the cards that name the identity.
+	DecisionsForMe DecisionScope = "for_me"
+	// DecisionsUntargeted are those that name nobody, in the channels that the
+	// identity joined.
+	DecisionsUntargeted DecisionScope = "untargeted"
+	// DecisionsSent are those that the identity posted, whomever they are for.
+	DecisionsSent DecisionScope = "sent"
+)
 
 // DecisionQuery selects one page of an identity's open cards.
 type DecisionQuery struct {
 	IdentityID string
-	// Untargeted lists the cards that name nobody, in the channels that the
-	// identity joined, instead of those that name it. OpenCount stays that of
-	// the cards that name it.
-	Untargeted bool
+	// Scope selects the cards of the page. OpenCount is that of DecisionsForMe
+	// with every scope.
+	Scope DecisionScope
 	// After is where the page before ended; nil starts at the oldest card.
 	After *DecisionCursor
 	Limit int

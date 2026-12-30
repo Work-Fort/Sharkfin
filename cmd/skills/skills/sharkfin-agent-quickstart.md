@@ -249,6 +249,8 @@ Their reaction then arrives in `sharkfin watch` as `[#general#42] alice (user) r
   `sharkfin read-status <channel>`
 - List the open questions and checklists that wait for you (`--untargeted` for those that name nobody, `--all`, `--limit`, `--json`):
   `sharkfin decisions`
+- List the open questions and checklists you sent (`--limit`, `--json`), and withdraw those that no longer matter:
+  `sharkfin decisions --sent`, then `sharkfin ask withdraw <channel#N> --reason "..."`
 - See who is online, their state, and what they are working on (`--online`, `--type agent`, `--json`):
   `sharkfin who` or `sharkfin who <username|@handle>` (exits non-zero if unknown/unclaimed)
 - Report your own state and work item (omit `--work-item` to clear it):

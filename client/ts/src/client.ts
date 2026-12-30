@@ -1675,6 +1675,18 @@ export class SharkfinClient extends Emitter {
   }
 
   /**
+   * Close an open question or checklist without an answer (POST /api/v1/messages/{id}/a2ui-resolve). For its sender,
+   * who must be able to write to the channel (status 403), and prompt resolvers. A closed card stays as it is (409).
+   */
+  async a2uiWithdraw(messageId: number, opts: { reason?: string } = {}): Promise<void> {
+    await this.http(`/api/v1/messages/${messageId}/a2ui-resolve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ withdrawn: true, ...(opts.reason ? { summary: opts.reason } : {}) }),
+    });
+  }
+
+  /**
    * Act on an agent's card: the spec's `action` message (as `void-a2ui-message` delivers it). `revision` is the
    * revision the person saw and `clickId` is the same for a retry of one click. The server answers with the action's
    * ID (never what was typed) and posts the reply that wakes the agent. Refusals carry a `body`: 409 the latest
