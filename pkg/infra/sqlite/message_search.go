@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/messagesearch"
 )
 
 // searchTime is created_at as text that sorts by the instant: UTC with nine
@@ -45,13 +46,13 @@ func (s *Store) SearchMessages(ctx context.Context, q domain.MessageSearchQuery)
 		add(searchTime+" < ?", q.Before.UTC().Format(searchTimeLayout))
 	}
 	preselected := "SELECT rowid FROM message_search WHERE message_search MATCH ? UNION ALL SELECT message_id FROM message_search_pending"
-	if domain.SearchMayMatchRedaction(q.Tokens) {
+	if messagesearch.MayMatchRedaction(q.Tokens) {
 		preselected += " UNION ALL SELECT message_id FROM message_custom_emojis UNION ALL SELECT message_id FROM message_stickers"
 	}
 	// Words have only letters, marks and numbers, so quoted ones are no syntax.
 	add("m.id IN ("+preselected+")", `"`+strings.Join(q.Tokens, `" "`)+`"`)
 
-	return q.Collect(ctx, domain.MessageSearchSource{
+	return messagesearch.Collect(ctx, q, messagesearch.Source{
 		Channels: channels,
 		Candidates: func(beyond *domain.MessageSearchCursor, n int) ([]domain.Message, error) {
 			where, args := where, args[:len(args):len(args)]
@@ -158,7 +159,7 @@ func (s *Store) IndexMessages(ctx context.Context) (bool, error) {
 		if _, err := tx.ExecContext(ctx, "DELETE FROM message_search WHERE rowid = ?", m.ID); err != nil {
 			return false, fmt.Errorf("clear index of message: %w", err)
 		}
-		if words := domain.SearchTokens(m.Body); len(words) > 0 {
+		if words := messagesearch.Tokens(m.Body); len(words) > 0 {
 			if _, err := tx.ExecContext(ctx, "INSERT INTO message_search (rowid, words) VALUES (?, ?)", m.ID, strings.Join(words, " ")); err != nil {
 				return false, fmt.Errorf("index message: %w", err)
 			}

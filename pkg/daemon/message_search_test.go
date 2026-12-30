@@ -30,6 +30,7 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/infra"
 	"github.com/Work-Fort/sharkfin/pkg/infra/sqlite/sqlitetest"
+	"github.com/Work-Fort/sharkfin/pkg/messagesearch"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
@@ -415,7 +416,7 @@ func validSnippet(q, body, snippet string) bool {
 		}
 	}
 	full := []rune(strings.TrimSpace(text))
-	if n := len([]rune(snippet)); n > domain.MaxSnippet || piece == "" {
+	if n := len([]rune(snippet)); n > messagesearch.MaxSnippet || piece == "" {
 		return false
 	}
 	p := []rune(piece)
@@ -427,16 +428,16 @@ func validSnippet(q, body, snippet string) bool {
 		solid := func(i int) bool {
 			return i >= 0 && i < len(full) && unicode.In(full[i], unicode.L, unicode.M, unicode.N)
 		}
-		for _, w := range domain.SearchTokens(q) {
+		for _, w := range messagesearch.Tokens(q) {
 			n := len([]rune(w))
 			for i := at; i+n <= at+len(p); i++ {
-				if !solid(i-1) && !solid(i+n) && slices.Equal(domain.SearchTokens(string(full[i:i+n])), []string{w}) {
+				if !solid(i-1) && !solid(i+n) && slices.Equal(messagesearch.Tokens(string(full[i:i+n])), []string{w}) {
 					return true
 				}
 			}
 		}
-		for _, w := range domain.SearchTokens(q) {
-			if len([]rune(w)) > domain.MaxSnippet-2 && strings.HasPrefix(w, domain.SearchTokens(piece)[0]) {
+		for _, w := range messagesearch.Tokens(q) {
+			if len([]rune(w)) > messagesearch.MaxSnippet-2 && strings.HasPrefix(w, messagesearch.Tokens(piece)[0]) {
 				return true
 			}
 		}
@@ -452,14 +453,14 @@ func nfc(s string) string {
 func TestSearchVectorsText(t *testing.T) {
 	v := loadSearchVectors(t)
 	for _, c := range v.Tokens {
-		require.Equal(t, c.Tokens, append([]string{}, domain.SearchTokens(c.Text)...), c.ID)
+		require.Equal(t, c.Tokens, append([]string{}, messagesearch.Tokens(c.Text)...), c.ID)
 	}
 	for _, c := range v.Matches {
-		require.Equal(t, c.Match, domain.MatchesSearch(domain.SearchTokens(c.Q), c.Body), c.ID)
+		require.Equal(t, c.Match, messagesearch.Matches(messagesearch.Tokens(c.Q), c.Body), c.ID)
 	}
 	for _, c := range v.Snippets {
 		require.Equal(t, c.Valid, validSnippet(c.Q, c.Body, c.Snippet), c.ID)
-		made := domain.SearchSnippet(domain.SearchTokens(c.Q), c.Body)
+		made := messagesearch.Snippet(messagesearch.Tokens(c.Q), c.Body)
 		require.True(t, validSnippet(c.Q, c.Body, made), "%s: %q", c.ID, made)
 	}
 	// Every place of the word, and every length of the text around it.
@@ -467,7 +468,7 @@ func TestSearchVectorsText(t *testing.T) {
 		for before := 0; before < 300; before += 7 {
 			for after := 0; after < 300; after += 7 {
 				body := strings.Repeat(unit, before) + " deploy " + strings.Repeat(unit, after)
-				made := domain.SearchSnippet([]string{"deploy"}, body)
+				made := messagesearch.Snippet([]string{"deploy"}, body)
 				require.True(t, validSnippet("deploy", body, made), "%q of %q", made, body)
 			}
 		}
@@ -640,14 +641,14 @@ func TestSearchIndexKeepsEveryMatch(t *testing.T) {
 			queries = append(queries, c.Q)
 		}
 		for id := 200; id <= 206; id++ {
-			for _, w := range domain.SearchTokens(bodies[id]) {
+			for _, w := range messagesearch.Tokens(bodies[id]) {
 				queries = append(queries, w, strings.ToUpper(w))
 			}
 		}
 		for _, q := range queries {
 			want := []string{}
 			for id := 300; id > 0; id-- {
-				if body, ok := bodies[id]; ok && domain.MatchesSearch(domain.SearchTokens(q), body) {
+				if body, ok := bodies[id]; ok && messagesearch.Matches(messagesearch.Tokens(q), body) {
 					want = append(want, strconv.Itoa(id))
 				}
 			}

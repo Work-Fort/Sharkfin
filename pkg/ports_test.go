@@ -58,6 +58,7 @@ type portRule struct {
 var portRules = []portRule{
 	{pkg: "pkg/domain", only: []string{}},
 	{pkg: "pkg/seqrewrite", only: []string{module + "/pkg/domain"}},
+	{pkg: "pkg/messagesearch", only: []string{module + "/pkg/domain", "golang.org/x/text/unicode/norm"}},
 	{pkg: "pkg/media", never: slices.Concat(infra, aws)},
 	// Rules are parsed, checked and evaluated in plain Go types.
 	{
@@ -95,6 +96,7 @@ func TestPortGuardFindsViolations(t *testing.T) {
 		"pkg/domain/a.go":        file("context", "encoding/json"),
 		"pkg/domain/a_test.go":   file("github.com/stretchr/testify/require"),
 		"pkg/seqrewrite/a.go":    file("strings", module+"/pkg/domain"),
+		"pkg/messagesearch/a.go": file("strings", module+"/pkg/domain", "golang.org/x/text/unicode/norm"),
 		"pkg/media/a.go":         file("github.com/gabriel-vasile/mimetype"),
 		"pkg/policy/a.go":        file("path", module+"/pkg/domain", "github.com/tailscale/hujson"),
 		"pkg/policy/a_test.go":   file(policyProto),

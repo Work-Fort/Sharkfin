@@ -25,6 +25,7 @@ import (
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/messagesearch"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
@@ -201,7 +202,7 @@ func (m messageSearcher) search(ctx context.Context, caller auth.Identity, ident
 		From:       s.from,
 		After:      s.after,
 		Before:     s.before,
-		Tokens:     domain.SearchTokens(s.q),
+		Tokens:     messagesearch.Tokens(s.q),
 		Limit:      s.limit,
 	}
 	if s.cursor != "" {
@@ -221,7 +222,7 @@ func (m messageSearcher) search(ctx context.Context, caller auth.Identity, ident
 	}
 	viewer := authorizer{m.store, m.policy}.viewer(identity.Username)
 	q.Matches = func(msg *domain.Message) bool {
-		return domain.MatchesSearch(q.Tokens, viewer.fields(msg.Body, msg.CustomContent).body)
+		return messagesearch.Matches(q.Tokens, viewer.fields(msg.Body, msg.CustomContent).body)
 	}
 	page, err := m.store.SearchMessages(ctx, q)
 	if err != nil {
@@ -234,7 +235,7 @@ func (m messageSearcher) search(ctx context.Context, caller auth.Identity, ident
 			Message:            msg,
 			ChannelUuid:        hit.Channel.UUID,
 			ChannelDisplayName: hit.Channel.DisplayName,
-			Snippet:            domain.SearchSnippet(q.Tokens, msg.Body),
+			Snippet:            messagesearch.Snippet(q.Tokens, msg.Body),
 		})
 	}
 	if page.More {

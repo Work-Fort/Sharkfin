@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/messagesearch"
 )
 
 // searchIndexLock is the advisory lock of the server that makes the search index.
@@ -54,7 +55,7 @@ func (s *Store) SearchMessages(ctx context.Context, q domain.MessageSearchQuery)
 	}
 	if words.Valid {
 		matches := "message_search_vector(%s.body) @@ " + arg("("+words.String+") | 'searchall'") + "::tsquery"
-		if domain.SearchMayMatchRedaction(q.Tokens) {
+		if messagesearch.MayMatchRedaction(q.Tokens) {
 			where += " AND m.id IN (SELECT f.id FROM messages f WHERE " + fmt.Sprintf(matches, "f") +
 				" UNION ALL SELECT message_id FROM message_custom_emojis UNION ALL SELECT message_id FROM message_stickers)"
 		} else {
@@ -62,7 +63,7 @@ func (s *Store) SearchMessages(ctx context.Context, q domain.MessageSearchQuery)
 		}
 	}
 
-	return q.Collect(ctx, domain.MessageSearchSource{
+	return messagesearch.Collect(ctx, q, messagesearch.Source{
 		Channels: channels,
 		Candidates: func(beyond *domain.MessageSearchCursor, n int) ([]domain.Message, error) {
 			where, args := where, append(args[:len(args):len(args)], n)

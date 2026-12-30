@@ -36,9 +36,9 @@ for (const host of ['standalone', 'scope'] as const) {
       await request('channel_create', { name, public: true }, me());
       await request('channel_join', { channel: name }, other());
     }
-    await request('send_message', { channel: old, message: `Archived needle${id}` }, other());
+    await request('send_message', { channel: old, body: `Archived needle${id}` }, other());
     await request('channel_archive', { channel: old }, me());
-    for (let i = 1; i <= 27; i++) await request('send_message', { channel, message: `Release ${i} **needle${id}** <b>text</b>` }, i === 1 ? me() : other());
+    for (let i = 1; i <= 27; i++) await request('send_message', { channel, body: `Release ${i} **needle${id}** <b>text</b>` }, i === 1 ? me() : other());
 
     if (host === 'scope') {
       await openScopeHost(page, { token: me(), channel });
@@ -49,7 +49,7 @@ for (const host of ['standalone', 'scope'] as const) {
     const entry = page.locator('.sf-sidebar__search-item:visible');
     const dialog = page.locator('void-dialog.sf-search');
     const hits = dialog.locator('.sf-search__hit');
-    const words = dialog.locator('void-input[aria-label="Search messages"] input');
+    const words = dialog.getByRole('searchbox', { name: 'Search messages' });
     await entry.click();
     await expect(words).toBeFocused();
     await shots(page, `${host}-1-empty`);
@@ -65,7 +65,7 @@ for (const host of ['standalone', 'scope'] as const) {
     await expect(dialog.getByRole('button', { name: 'Load older' })).toHaveCount(0);
 
     // The filters.
-    await dialog.locator('void-input[aria-label="From"] input').fill('overseer');
+    await dialog.getByRole('textbox', { name: 'From' }).fill('overseer');
     await dialog.getByRole('button', { name: 'Search', exact: true }).click();
     await expect(hits).toHaveCount(1);
     const combobox = dialog.getByRole('combobox', { name: 'Channel' });
@@ -88,7 +88,7 @@ for (const host of ['standalone', 'scope'] as const) {
     // A message in an archived channel, which the sidebar doesn't list.
     await entry.click();
     await words.fill(`archived needle${id}`);
-    await dialog.locator('void-input[aria-label="From"] input').fill('');
+    await dialog.getByRole('textbox', { name: 'From' }).fill('');
     await words.press('Enter');
     await expect(hits).toHaveCount(1);
     await expect(hits.first()).toContainText(`#${old}`);
