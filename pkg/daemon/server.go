@@ -241,6 +241,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	}
 
 	closers = append(closers, newWatchSweeper(cfg.Store, watchSweepInterval))
+	closers = append(closers, newChannelWakeSweeper(cfg.Store, channelWakePruneInterval))
 
 	external := auth.NewExternalSubjects(cfg.ExtraOIDC)
 	// Accounts from before the flag existed, or whose issuer has a new prefix.
@@ -326,6 +327,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	if oidcProvider != nil {
 		rest.actors.issuer = strings.TrimRight(cfg.OIDC.Issuer, "/")
 	}
+	hub.SetChannelWakes(rest.channelWakesFor)
 	// Ends open wake event streams on shutdown, before the HTTP servers wait
 	// for active requests.
 	closers = append(closers, rest.wake)
@@ -398,6 +400,12 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("POST /api/v1/messages/{id}/reactions", mw(http.HandlerFunc(rest.handlePostReaction)))
 		mux.Handle("PUT /api/v1/messages/{id}/reactions/{emoji}", mw(http.HandlerFunc(rest.handleAddReaction)))
 		mux.Handle("DELETE /api/v1/messages/{id}/reactions/{emoji}", mw(http.HandlerFunc(rest.handleRemoveReaction)))
+		mux.Handle("GET /api/v1/me/wake-channels", mw(http.HandlerFunc(rest.handleListWakeChannels)))
+		mux.Handle("PUT /api/v1/me/wake-channels/{channel}", mw(http.HandlerFunc(rest.handleSetWakeChannel)))
+		mux.Handle("DELETE /api/v1/me/wake-channels/{channel}", mw(http.HandlerFunc(rest.handleRemoveWakeChannel)))
+		mux.Handle("GET /api/v1/channels/{channel}/wake-agents", mw(http.HandlerFunc(rest.handleListWakeAgents)))
+		mux.Handle("PUT /api/v1/channels/{channel}/wake-agents/{username}", mw(http.HandlerFunc(rest.handleSetWakeAgent)))
+		mux.Handle("DELETE /api/v1/channels/{channel}/wake-agents/{username}", mw(http.HandlerFunc(rest.handleRemoveWakeAgent)))
 		mux.Handle("GET /api/v1/channels/{channel}/read-cursors", mw(http.HandlerFunc(rest.handleGetReadCursors)))
 		mux.Handle("POST /api/v1/channels/{channel}/read", mw(http.HandlerFunc(rest.handleMarkRead)))
 		mux.Handle("POST /api/v1/webhooks", mw(http.HandlerFunc(rest.handleRegisterWebhook)))

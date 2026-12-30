@@ -348,6 +348,9 @@ const (
 	SettingAlertmanagerChannel = "alertmanager_channel"
 	SettingMediaMaxUpload      = "media_max_upload"
 	SettingPublicShareURL      = "public_share_url"
+	// SettingChannelWakeReplay is how long a post that woke an offline agent
+	// waits for it to connect (see ChannelWakeStore).
+	SettingChannelWakeReplay = "channel_wake_replay"
 	// SettingDefaultChannelsMigrated records that the default channel flags were
 	// filled from auto_join_channels and --seed-channels. Since then the flags
 	// decide, and the stored auto_join_channels value is not read any more.
@@ -648,6 +651,9 @@ type NotificationMessage struct {
 	ChannelType   string
 	ChannelAccess ChannelAccess
 	Mentioned     bool
+	// ChannelWake is set by GetWatchMessages: the post woke the identity while
+	// it was offline (see ChannelWakeStore).
+	ChannelWake bool
 }
 
 // Session represents a revocable long-lived authentication session.
@@ -898,6 +904,9 @@ type MessageEvent struct {
 	ThreadID    *int64
 	Metadata    *string // JSON string, opaque
 	Attachments []Attachment
+	// ChannelWakes are the agents this post wakes because they opted in for the
+	// channel. It is decided once, before the event is published.
+	ChannelWakes []ChannelWake
 	CustomContent
 }
 

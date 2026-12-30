@@ -410,6 +410,21 @@ func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([
 
 // GetMessagesBetween implements domain.MessageStore.GetMessagesBetween.
 func (s *Store) GetMessagesBetween(identityID string, sinceID, upToID int64, limit int) ([]domain.NotificationMessage, error) {
+	return s.messagesBetween(identityID, sinceID, upToID, limit, "FALSE", "")
+}
+
+// GetWatchMessages implements domain.MessageStore.GetWatchMessages.
+func (s *Store) GetWatchMessages(identityID string, sinceID, upToID int64, wakesOnly bool, limit int) ([]domain.NotificationMessage, error) {
+	const woken = "m.id IN (SELECT message_id FROM channel_wake_deliveries WHERE identity_id = $1)"
+	if wakesOnly {
+		return s.messagesBetween(identityID, sinceID, upToID, limit, woken, "OR TRUE) AND ("+woken) // whatever the level says
+	}
+	return s.messagesBetween(identityID, sinceID, upToID, limit, woken, "OR "+woken)
+}
+
+// messagesBetween lists the messages that notify identityID. wakeColumn is the
+// SQL for whether one woke it, and wakeFilter joins that to the condition.
+func (s *Store) messagesBetween(identityID string, sinceID, upToID int64, limit int, wakeColumn, wakeFilter string) ([]domain.NotificationMessage, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 200
 	}
@@ -417,13 +432,14 @@ func (s *Store) GetMessagesBetween(identityID string, sinceID, upToID int64, lim
 	level := effectiveNotifyLevel("cm", time.Now())
 	rows, err := s.db.Query(`
 		SELECT m.id, m.seq, m.channel_id, m.identity_id, m.body, m.created_at, i.username, i.type, m.thread_id, m.metadata, c.uuid, c.name, c.type, c.public, COALESCE(c.audience_mode, ''), COALESCE(c.audience_team_id, ''),
-		       EXISTS (SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.identity_id = $1) AS mentioned
+		       EXISTS (SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.identity_id = $1) AS mentioned,
+		       `+wakeColumn+` AS channel_wake
 		FROM messages m
 		JOIN channels c ON m.channel_id = c.id
 		LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.identity_id = $1
 		JOIN identities i ON m.identity_id = i.id
 		WHERE m.id > $2 AND m.id <= $4 AND m.identity_id != $1
-		  AND (
+		  AND ((
 		    (c.type = 'dm' AND cm.identity_id IS NOT NULL AND `+level+` != 'none')
 		    OR (
 		      c.type != 'dm' AND (
@@ -438,7 +454,7 @@ func (s *Store) GetMessagesBetween(identityID string, sinceID, upToID int64, lim
 		        ))
 		      )
 		    )
-		  )
+		  ) `+wakeFilter+`)
 		ORDER BY m.id ASC
 		LIMIT $3
 	`, identityID, sinceID, limit, upToID)
@@ -454,7 +470,7 @@ func (s *Store) GetMessagesBetween(identityID string, sinceID, upToID int64, lim
 		if err := rows.Scan(
 			&nm.ID, &nm.Seq, &nm.ChannelID, &nm.IdentityID, &nm.Body, &nm.CreatedAt,
 			&nm.From, &nm.FromType, &nm.ThreadID, &nm.Metadata,
-			&nm.ChannelUUID, &nm.ChannelName, &nm.ChannelType, &nm.ChannelAccess.Public, &nm.ChannelAccess.Audience, &nm.ChannelAccess.TeamID, &nm.Mentioned,
+			&nm.ChannelUUID, &nm.ChannelName, &nm.ChannelType, &nm.ChannelAccess.Public, &nm.ChannelAccess.Audience, &nm.ChannelAccess.TeamID, &nm.Mentioned, &nm.ChannelWake,
 		); err != nil {
 			return nil, fmt.Errorf("scan notification message: %w", err)
 		}

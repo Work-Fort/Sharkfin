@@ -7,7 +7,8 @@ import { getConfig } from './scope-host';
 
 const SHOTS = process.env.TOP_BAR_SHOTS_DIR;
 
-test.use({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+// Wide enough for the channel's actions to be buttons in the header, not one menu.
+test.use({ viewport: { width: 1440, height: 720 }, deviceScaleFactor: 2 });
 
 const channels: string[] = [];
 test.afterAll(async () => {

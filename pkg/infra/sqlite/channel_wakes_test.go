@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: Apache-2.0
+package sqlite
+
+import (
+	"testing"
+
+	"github.com/Work-Fort/sharkfin/pkg/infra/storetest"
+)
+
+func TestChannelWakes(t *testing.T) { storetest.ChannelWakes(t, openIdentityStore) }

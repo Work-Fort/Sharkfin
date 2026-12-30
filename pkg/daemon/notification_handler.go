@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ const (
 	defaultNotifPongTimeout  = 150 * time.Second
 	maxNotifDelay            = 300 * time.Second
 	maxNotifBodyRunes        = 200
+	notifReplayPage          = 200
 )
 
 // notificationPayload is the in-process notification shape. It is emitted on
@@ -220,6 +222,7 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 	connDone := make(chan struct{})
 	lastDismissed := make(map[string]int64)
 	lastSentID := sinceID
+	replaying, replayedIDs := true, map[int64]bool{}
 	defer func() {
 		close(connDone)
 		for _, p := range pending {
@@ -256,6 +259,9 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 		}
 		if n.ID > lastSentID {
 			lastSentID = n.ID
+		}
+		if replaying {
+			replayedIDs[n.ID] = true
 		}
 		return true
 	}
@@ -312,16 +318,50 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 	}
 
 	// Replay missed notifications if ?since= or Last-Event-ID was supplied.
-	if hasSince {
-		missed, err := h.store.GetMessagesSince(identityID, sinceID, 200)
+	// Without one, an agent still gets the posts that woke it, and no other
+	// history. All pages up to the latest message now come before live events,
+	// which move the subscriber's cursor past them.
+	replayWakes := localIdentity.Type == domain.IdentityTypeAgent
+	replayed := hasSince
+	if hasSince || replayWakes {
+		_, head, err := h.store.NotificationHead()
 		if err != nil {
 			log.Warn("notifications: replay failed", "user", username, "since", sinceID, "err", err)
-		} else {
+		}
+		for cursor := sinceID; err == nil && cursor < head; {
+			var missed []domain.NotificationMessage
+			if replayWakes {
+				missed, err = h.store.GetWatchMessages(identityID, cursor, head, !hasSince, notifReplayPage)
+			} else {
+				missed, err = h.store.GetMessagesBetween(identityID, cursor, head, notifReplayPage)
+			}
+			if err != nil {
+				log.Warn("notifications: replay failed", "user", username, "since", cursor, "err", err)
+				if replayWakes {
+					return // a later message would move the cursor past the ones not read
+				}
+				break
+			}
 			for _, nm := range missed {
+				cursor = nm.ID
 				if !checkPolicyChannelAccess(h.policy, caller, nm.ChannelUUID, nm.ChannelName, nm.ChannelAccess, "read") {
 					continue
 				}
 				evt := missedMessageEvent(nm, identityID)
+				if nm.ChannelWake {
+					if n := h.channelWakeNotification(evt, caller, identityID, fullBody); n != nil {
+						// Not held back by a read cursor or a delay: neither says
+						// that this session has the post.
+						if !writeNotif(n) {
+							return
+						}
+						replayed = true
+						continue
+					}
+				}
+				if !hasSince {
+					continue
+				}
 				n, chID := h.classifyNotificationForMode(evt, username, identityID, effectiveMode(), fullBody)
 				if n == nil {
 					continue
@@ -354,8 +394,13 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 					return
 				}
 			}
+			if len(missed) < notifReplayPage {
+				break
+			}
 		}
 	}
+
+	replaying = false
 
 	if reactions != nil {
 		if err := reactions.replay(); err != nil {
@@ -399,13 +444,26 @@ func (h *WSHandler) handleNotificationSubscribe(w http.ResponseWriter, r *http.R
 			if msg.From == username {
 				continue // don't notify sender
 			}
-			if hasSince && msg.MessageID > 0 && msg.MessageID <= lastSentID {
-				continue // already delivered in replay
-			}
 			if !checkPolicyChannelAccess(h.policy, caller, msg.ChannelUUID, msg.ChannelName, msg.ChannelAccess, "read") {
 				continue
 			}
 
+			if slices.ContainsFunc(msg.ChannelWakes, func(c domain.ChannelWake) bool { return c.IdentityID == identityID }) {
+				// Posted while this agent was starting. The replay may have sent a
+				// later message without seeing this one yet, so the ID decides.
+				if replayedIDs[msg.MessageID] {
+					continue
+				}
+				if n := h.channelWakeNotification(msg, caller, identityID, fullBody); n != nil {
+					if !writeNotif(n) {
+						return
+					}
+					continue
+				}
+			}
+			if replayed && msg.MessageID > 0 && msg.MessageID <= lastSentID {
+				continue // already delivered in replay
+			}
 			notification, chID := h.classifyNotificationForMode(msg, username, identityID, effectiveMode(), fullBody)
 			if notification == nil {
 				continue
@@ -671,10 +729,9 @@ func notificationSoundFor(urgency string) string {
 	}
 }
 
-func classifyNotificationUrgency(store domain.Store, msg domain.MessageEvent, username, identityID, mode string, wantFull bool) (*notificationPayload, int64, error) {
-	if mode == domain.NotifyModeNone {
-		return nil, 0, nil
-	}
+// newNotification is the notification for msg in ch, without its sound and card
+// action. critical is the subscriber's setting for the channel.
+func newNotification(ch *domain.Channel, msg domain.MessageEvent, title, urgency string, critical, wantFull bool) *notificationPayload {
 	body := msg.Body
 	if body == "" {
 		// Attachment-only messages still need a readable notification preview.
@@ -691,7 +748,30 @@ func classifyNotificationUrgency(store domain.Store, msg domain.MessageEvent, us
 	if sentAt.IsZero() {
 		sentAt = time.Now().UTC()
 	}
+	if critical {
+		urgency = domain.UrgencyCritical
+	}
+	return &notificationPayload{
+		ID:          msg.MessageID,
+		Seq:         msg.MessageSeq,
+		Channel:     msg.ChannelName,
+		ChannelUUID: ch.UUID,
+		ChannelType: msg.ChannelType,
+		From:        msg.From,
+		FromType:    fromType,
+		Title:       title,
+		Body:        body,
+		Urgency:     urgency,
+		Route:       notifRoute(ch, msg),
+		SentAt:      sentAt.UTC().Format(time.RFC3339),
+		Attachments: attachmentBriefs(msg.Attachments),
+	}
+}
 
+func classifyNotificationUrgency(store domain.Store, msg domain.MessageEvent, username, identityID, mode string, wantFull bool) (*notificationPayload, int64, error) {
+	if mode == domain.NotifyModeNone {
+		return nil, 0, nil
+	}
 	mentioned := isTargetMentioned(username, identityID, msg.Mentions, msg.MentionIdentityIDs)
 
 	ch, err := store.GetChannelByName(msg.ChannelName)
@@ -703,24 +783,7 @@ func classifyNotificationUrgency(store domain.Store, msg domain.MessageEvent, us
 		return nil, 0, err
 	}
 	notify := func(title, urgency string) (*notificationPayload, int64, error) {
-		if settings.Critical {
-			urgency = domain.UrgencyCritical
-		}
-		return &notificationPayload{
-			ID:          msg.MessageID,
-			Seq:         msg.MessageSeq,
-			Channel:     msg.ChannelName,
-			ChannelUUID: ch.UUID,
-			ChannelType: msg.ChannelType,
-			From:        msg.From,
-			FromType:    fromType,
-			Title:       title,
-			Body:        body,
-			Urgency:     urgency,
-			Route:       notifRoute(ch, msg),
-			SentAt:      sentAt.UTC().Format(time.RFC3339),
-			Attachments: attachmentBriefs(msg.Attachments),
-		}, ch.ID, nil
+		return newNotification(ch, msg, title, urgency, settings.Critical, wantFull), ch.ID, nil
 	}
 	mention := fmt.Sprintf("Mention in #%s", ch.Label())
 

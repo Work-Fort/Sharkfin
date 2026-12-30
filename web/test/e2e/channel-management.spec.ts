@@ -6,10 +6,13 @@ import WebSocket from 'ws';
 import { teamData } from '../team-data';
 import { getConfig, openScopeHost } from './scope-host';
 
+// Wide enough for the channel's actions to be buttons in its header, not one menu.
+test.use({ viewport: { width: 1440, height: 720 } });
+
 /** Set to a directory to save pictures of the dialogs in both color schemes. */
 const SHOTS = process.env.CHANNEL_SHOTS;
 /** NARROW_WIDTH of channel-header.tsx: up to this window width the header's actions are in one menu. */
-const NARROW = 1240;
+const NARROW = 1360;
 
 async function savePictures(page: Page, name: string) {
   if (!SHOTS) return;
@@ -280,7 +283,7 @@ async function addMany(page: Page) {
 
 for (const host of ['standalone', 'scope'] as const) {
   test(`the dialogs fit and work with 100 teams and 700 channels (${host})`, async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 1440, height: 800 });
     const admin = await session(getConfig().adminToken);
     await admin.request('channel_rename', { channel: loose, name: `cm-new-${run}` });
     await admin.request('channel_rename', { channel: `cm-new-${run}`, name: loose });

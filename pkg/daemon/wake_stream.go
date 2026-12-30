@@ -45,8 +45,10 @@ func (s *wakeStreams) closed() bool {
 	}
 }
 
-// WakeEvent is one offline_mention event: target was offline when a wake
-// caller mentioned it directly (or wrote to it in a DM).
+// WakeEvent is one event of the stream. offline_mention: target was offline when
+// a wake caller mentioned it directly (or wrote to it in a DM).
+// offline_channel_message: target is an agent that was offline when a person
+// posted in a channel it opted in for; it has no body.
 type WakeEvent struct {
 	Event          string `json:"event"`
 	Target         string `json:"target"`
@@ -186,9 +188,11 @@ type wakeCandidate struct {
 	resolvedHandle string
 }
 
-// wakeEventsFor returns the offline_mention events msg produces under pol: one
-// per offline identity that a wake caller mentioned directly (or wrote to in a
-// DM) and that can read the message. It fails closed without a policy.
+// wakeEventsFor returns the events msg produces under pol, at most one per
+// identity: offline_mention for each offline identity that a wake caller
+// mentioned directly (or wrote to in a DM) and that can read the message, and
+// offline_channel_message for the other agents in msg.ChannelWakes. It fails
+// closed without a policy.
 func (h *RESTHandler) wakeEventsFor(pol *policy.Policy, msg domain.MessageEvent) []WakeEvent {
 	if pol == nil {
 		return nil
@@ -293,6 +297,27 @@ func (h *RESTHandler) wakeEventsFor(pol *policy.Policy, msg domain.MessageEvent)
 			MessageID:      msg.MessageID,
 			Body:           body,
 			SentAt:         sentAt,
+		})
+	}
+	for _, w := range msg.ChannelWakes {
+		// A direct mention wins, also when that made no event because the agent
+		// is online by now.
+		if seen[w.IdentityID] {
+			continue
+		}
+		out = append(out, WakeEvent{
+			Event:       wakeEventOfflineChannelMessage,
+			Target:      w.Username,
+			TargetID:    w.IdentityID,
+			TargetType:  domain.IdentityTypeAgent,
+			From:        msg.From,
+			FromType:    domain.IdentityTypeUser,
+			Channel:     ch.Name,
+			ChannelUUID: ch.UUID,
+			ChannelType: ch.Type,
+			Seq:         msg.MessageSeq,
+			MessageID:   msg.MessageID,
+			SentAt:      sentAt,
 		})
 	}
 	return out

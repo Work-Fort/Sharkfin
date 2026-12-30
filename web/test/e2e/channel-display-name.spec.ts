@@ -6,6 +6,9 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import WebSocket from 'ws';
 
+// Wide enough for the channel's actions to be buttons in its header, not one menu.
+test.use({ viewport: { width: 1440, height: 720 } });
+
 interface Config {
   daemonAddr: string;
   adminToken: string;
