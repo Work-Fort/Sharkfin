@@ -7,6 +7,7 @@ import {
   rankStarredChannels,
   remainingChannels,
   sidebarChannelOrder,
+  type ChildOrder,
   type UnreadLookup,
 } from './channel-rank';
 import { buildChannelTree, channelShortName, type ChannelTreeNode } from './channel-tree';
@@ -152,12 +153,12 @@ export function reuseNodes(previous: ChannelTreeNode[] | undefined, next: Channe
  * Every channel once, at its permanent place in the sidebar, also those in closed sections and behind the "Show more"
  * rows. What is unread or mentioned changes nothing.
  */
-export function teamChannelOrder(channels: Channel[], myTeams: ChannelTeam[] = []): Channel[] {
-  if (!needsTeamSections(channels)) return sidebarChannelOrder(channels);
+export function teamChannelOrder(channels: Channel[], myTeams: ChannelTeam[] = [], order?: ChildOrder): Channel[] {
+  if (!needsTeamSections(channels)) return sidebarChannelOrder(channels, order);
   const sections = teamSections(remainingChannels(channels));
   const { listed } = orderTeams(sections, { unreads: new Map(), active: '' }, ownTeamIds(channels, myTeams), true);
   return [
     ...rankStarredChannels(channels),
-    ...listed.flatMap((key) => flattenChannelTree(sections.get(key)!.channels)),
+    ...listed.flatMap((key) => flattenChannelTree(sections.get(key)!.channels, order)),
   ];
 }

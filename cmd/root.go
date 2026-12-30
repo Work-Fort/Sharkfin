@@ -29,6 +29,7 @@ import (
 	"github.com/Work-Fort/sharkfin/cmd/react"
 	"github.com/Work-Fort/sharkfin/cmd/readstatus"
 	"github.com/Work-Fort/sharkfin/cmd/references"
+	"github.com/Work-Fort/sharkfin/cmd/search"
 	"github.com/Work-Fort/sharkfin/cmd/send"
 	"github.com/Work-Fort/sharkfin/cmd/setstate"
 	"github.com/Work-Fort/sharkfin/cmd/skills"
@@ -169,6 +170,7 @@ func init() {
 	rootCmd.AddCommand(channel.NewChannelCmd())
 	rootCmd.AddCommand(decisions.NewDecisionsCmd())
 	rootCmd.AddCommand(references.NewReferencesCmd())
+	rootCmd.AddCommand(search.NewSearchCmd())
 	rootCmd.AddCommand(wakechannel.NewWakeChannelCmd())
 	rootCmd.AddCommand(handle.NewHandleCmd())
 	rootCmd.AddCommand(history.NewHistoryCmd())

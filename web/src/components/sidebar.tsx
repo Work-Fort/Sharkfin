@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createEffect, createSignal, createMemo, For, onSettled, Show } from 'solid-js';
+import { createEffect, createSignal, createMemo, For, onSettled, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Channel, ChannelTeam, DM, UnreadCount, User } from '@workfort/sharkfin-client';
 import {
@@ -16,8 +16,11 @@ import { titleWhenCutOff } from '../lib/cut-off-title';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { SoundToggleButton } from './sound-toggle';
 import { StarButton } from './star-button';
+import { ChannelOrderMenu } from './channel-order-menu';
 import { stopNativeClick } from '../lib/stop-click';
 import { guardTaps } from '../lib/tap-guard';
+import { watchLongPress } from '../lib/long-press';
+import { watchRowDrag } from '../lib/row-drag';
 import {
   isUnreadDm,
   rankChannelTree,
@@ -30,6 +33,7 @@ import {
 } from '../lib/channel-rank';
 import { needsTeamSections, ownTeamIds, reuseNodes, sameItems, sumUnreads, teamKeyOf } from '../lib/team-sections';
 import { showSectionOf } from '../stores/team-sections';
+import type { SidebarOrderStore } from '../stores/sidebar-order';
 import { voidEvents } from '../lib/void-events';
 import { Chevron, TeamSections, UnreadBadge } from './team-sections';
 
@@ -48,6 +52,8 @@ interface SidebarProps {
   onNewSubChannel?: (parent: Channel) => void;
   onNewTeamChannel?: (team: ChannelTeam) => void;
   onToggleStar?: (channel: string, starred: boolean) => void;
+  /** The reader's own order of sub-channels, and how to change it; A–Z without it. */
+  order?: SidebarOrderStore;
   onOpenSettings?: () => void;
   soundEnabled?: boolean;
   onToggleSound?: () => void;
@@ -69,10 +75,14 @@ interface SidebarProps {
   /** Open cards that name the reader. */
   decisionsCount?: number;
   onOpenDecisions?: () => void;
+  /** Opens the message search. */
+  onOpenSearch?: () => void;
 }
 
 /** What a touch that was scrolling the list must not press. */
 const TAP_CONTROLS = 'void-list-item, .sf-team__head, void-button';
+/** The rows of sub-channels that can be sorted: those with a sibling. */
+const SORTABLE = '.sf-channel-item--child[data-sort-in]';
 
 export function ChannelSidebar(props: SidebarProps) {
   // Pre-compute permissions as memos for SolidJS reactivity.
@@ -133,6 +143,40 @@ export function ChannelSidebar(props: SidebarProps) {
     },
   );
   onSettled(() => guardTaps(navEl, TAP_CONTROLS));
+
+  // Sorting sub-channels: by dragging, or with the row's menu, which a right click or a long press opens too.
+  const channelOf = (row: HTMLElement) => props.channels.find((c) => c.name === row.dataset.channel);
+  function openRowMenu(row: HTMLElement) {
+    const menu = row.querySelector<HTMLElement & { open: boolean }>('.sf-channel__menu');
+    if (menu) menu.open = true;
+  }
+  onSettled(() => {
+    const stopDrag = watchRowDrag(navEl, {
+      row: SORTABLE,
+      controls: 'void-button, .sf-channel__menu',
+      siblings: (row) =>
+        [...(row.parentElement?.querySelectorAll<HTMLElement>(SORTABLE) ?? [])].filter((r) => r.dataset.sortIn === row.dataset.sortIn),
+      onDrop: (row, target, place) => {
+        const channel = channelOf(row)?.uuid;
+        const beside = channelOf(target)?.uuid;
+        if (channel && beside) void props.order?.move(row.dataset.sortIn!, channel, beside, place);
+      },
+    });
+    const stopLongPress = watchLongPress(navEl, SORTABLE, openRowMenu);
+    const onContextMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      const row = target?.closest<HTMLElement>(SORTABLE);
+      if (e.defaultPrevented || !row || target?.closest('.sf-channel__menu')) return;
+      e.preventDefault();
+      openRowMenu(row);
+    };
+    navEl.addEventListener('contextmenu', onContextMenu);
+    return () => {
+      stopDrag();
+      stopLongPress();
+      navEl.removeEventListener('contextmenu', onContextMenu);
+    };
+  });
 
   function pick(channel: string) {
     if (channel !== selectedChannel()) pickedHere = channel;
@@ -235,24 +279,33 @@ export function ChannelSidebar(props: SidebarProps) {
   /** One channel row, the same in every section. */
   const renderChannelRow = (
     ch: Channel,
-    opts: { label: string; class?: string; before?: JSX.Element; after?: JSX.Element },
+    opts: { label: string; class?: string; before?: JSX.Element; after?: JSX.Element; siblings?: () => Channel[] },
   ) => {
     const u = () => unreadFor(ch.name);
     const count = () => u()?.unreadCount ?? 0;
     const mentions = () => u()?.mentionCount ?? 0;
     const hasMentions = () => mentions() > 0;
+    // Set where the row can be sorted among its siblings.
+    const siblings = () => opts.siblings?.() ?? [];
+    const sortIn = () => (props.order && ch.uuid && siblings().length > 1 ? ch.parentUuid : undefined);
+    const moveTo = (step: -1 | 1) => {
+      const target = siblings()[siblings().indexOf(ch) + step]?.uuid;
+      const parent = sortIn();
+      if (parent && target) void props.order?.move(parent, ch.uuid!, target, step < 0 ? 'before' : 'after');
+    };
     return (
       <void-list-item
         class={opts.class ?? 'sf-channel-item'}
         interactive
         data-channel={ch.name}
+        data-sort-in={sortIn()}
         aria-label={channelLabelWithName(ch)}
         onPointerEnter={(e) => titleWhenCutOff(e, channelLabelWithName(ch))}
         selected={ch.name === selectedChannel() || undefined}
         aria-current={ch.name === selectedChannel() ? 'page' : undefined}
         ref={voidEvents('void-list-item', {
           'void-click': (e) => {
-            if ((e.target as HTMLElement | null)?.closest('.sf-channel__chevron, .sf-channel__add-sub, .sf-channel__star')) {
+            if ((e.target as HTMLElement | null)?.closest('.sf-channel__chevron, .sf-channel__add-sub, .sf-channel__menu, .sf-channel__star')) {
               return;
             }
             pick(ch.name);
@@ -288,6 +341,18 @@ export function ChannelSidebar(props: SidebarProps) {
             +
           </void-button>
         </Show>
+        <Show when={sortIn()}>
+          {(parent) => (
+            <ChannelOrderMenu
+              canMoveUp={siblings().indexOf(ch) > 0}
+              canMoveDown={siblings().indexOf(ch) < siblings().length - 1}
+              canReset={(props.order?.childOrder(parent()).length ?? 0) > 0}
+              onMoveUp={() => moveTo(-1)}
+              onMoveDown={() => moveTo(1)}
+              onReset={() => void props.order?.reset(parent())}
+            />
+          )}
+        </Show>
         {renderStar(`#${ch.name}`, ch.name, ch.starred)}
         <Show when={count() > mentions()}>
           <void-badge size="sm" color="info" role="status">{count()}</void-badge>
@@ -303,22 +368,24 @@ export function ChannelSidebar(props: SidebarProps) {
   };
 
   /** A top-level channel with its sub-channels, the same in the plain list and in a team's section. */
-  const renderNode = (node: ChannelTreeNode) => {
-    const ch = node.channel;
-    const hasChildren = node.children.length > 0;
+  const renderNode = (node: () => ChannelTreeNode) => {
+    // The rows are keyed by it. The sub-channels can change under the row, which stays in place then.
+    const ch = untrack(node).channel;
+    const children = () => node().children;
+    const hasChildren = createMemo(() => children().length > 0);
     const hasActiveChild = createMemo(() =>
-      node.children.some((c) => c.name === selectedChannel()),
+      children().some((c) => c.name === selectedChannel()),
     );
     const isExpanded = createMemo(
       () =>
-        hasChildren &&
-        (node.autoExpand || hasActiveChild() || !collapsedParents().has(ch.name)),
+        hasChildren() &&
+        (node().autoExpand || hasActiveChild() || !collapsedParents().has(ch.name)),
     );
-    const rankedChildren = createMemo(() => rankChildren(node.children));
-    const childUnread = createMemo(() => sumUnreads(node.children, unreadMap()));
+    const rankedChildren = createMemo(() => rankChildren(children(), props.order?.childOrder), { equals: sameItems });
+    const childUnread = createMemo(() => sumUnreads(children(), unreadMap()));
 
     const chevron = (
-      <Show when={hasChildren}>
+      <Show when={hasChildren()}>
         <Chevron
           expanded={isExpanded()}
           label={`sub-channels for #${ch.name}`}
@@ -327,7 +394,7 @@ export function ChannelSidebar(props: SidebarProps) {
       </Show>
     );
     const rollup = (
-      <Show when={hasChildren && !isExpanded()}>
+      <Show when={hasChildren() && !isExpanded()}>
         <UnreadBadge count={childUnread()} where="in sub-channels" />
       </Show>
     );
@@ -337,7 +404,9 @@ export function ChannelSidebar(props: SidebarProps) {
         {/* Top-level rows show the display name or the full name, so an orphaned sub-channel keeps its context. */}
         {renderChannelRow(ch, {
           label: channelLabel(ch),
-          class: hasChildren ? 'sf-channel-item sf-channel-item--parent' : 'sf-channel-item',
+          get class() {
+            return hasChildren() ? 'sf-channel-item sf-channel-item--parent' : 'sf-channel-item';
+          },
           before: chevron,
           after: rollup,
         })}
@@ -347,6 +416,7 @@ export function ChannelSidebar(props: SidebarProps) {
               renderChannelRow(child, {
                 label: channelShortName(child),
                 class: 'sf-channel-item sf-channel-item--child',
+                siblings: rankedChildren,
               })
             }
           </For>
@@ -488,7 +558,7 @@ export function ChannelSidebar(props: SidebarProps) {
           {renderSearchInput(false)}
         </Show>
 
-        <Show when={props.onOpenLatestFeed || props.onOpenDecisions}>
+        <Show when={props.onOpenLatestFeed || props.onOpenDecisions || props.onOpenSearch}>
           <void-list class="sf-sidebar__feed">
             <Show when={props.onOpenDecisions}>
               <void-list-item
@@ -509,6 +579,21 @@ export function ChannelSidebar(props: SidebarProps) {
                     {props.decisionsCount}
                   </void-badge>
                 </Show>
+              </void-list-item>
+            </Show>
+            <Show when={props.onOpenSearch}>
+              <void-list-item
+                class="sf-sidebar__feed-item sf-sidebar__search-item"
+                interactive
+                title="Search messages"
+                aria-haspopup="dialog"
+                ref={voidEvents('void-list-item', { 'void-click': () => props.onOpenSearch?.() })}
+              >
+                <svg class="sf-sidebar__feed-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M21 21l-4.35-4.35" />
+                </svg>
+                <span class="sf-sidebar__feed-label">Search messages</span>
               </void-list-item>
             </Show>
             <Show when={props.onOpenLatestFeed}>
@@ -567,6 +652,16 @@ export function ChannelSidebar(props: SidebarProps) {
 
           <void-tabs-content value="channels">
             <div class="sf-sidebar__panel">
+              <Show when={props.order?.failed()}>
+                <div class="sf-sidebar__order-error">
+                  <void-alert color="error">
+                    <void-alert-description>Could not save channel order.</void-alert-description>
+                    <void-alert-close>
+                      <button type="button" aria-label="Dismiss" onClick={() => props.order?.dismissFailure()}>×</button>
+                    </void-alert-close>
+                  </void-alert>
+                </div>
+              </Show>
               <Show when={canCreateChannel()}>
                 <div class="sf-sidebar__tab-action">
                   <void-button
@@ -597,7 +692,7 @@ export function ChannelSidebar(props: SidebarProps) {
                         <h3>Channels</h3>
                       </div>
                       <void-list aria-label="Channels">
-                        <For each={channelTree()}>{renderNode}</For>
+                        <For each={channelTree()} keyed={(n) => n.channel}>{renderNode}</For>
                       </void-list>
                     </div>
                   }

@@ -249,14 +249,29 @@ void-list-item.sf-channel-item--child {
    While hidden they lie over the end of the name, which then has the whole
    row; revealing them pads the name, so its ellipsis moves out of their way. */
 .sf-channel__add-sub,
+.sf-channel__menu,
 .sf-channel__star {
-  visibility: hidden;
   flex-shrink: 0;
   width: 1.25rem;
   min-width: 1.25rem;
   height: 1.25rem;
   min-height: 1.25rem;
   padding: 0;
+}
+.sf-channel__add-sub,
+.sf-channel__star {
+  visibility: hidden;
+}
+/* Unseen, but Tab still gets to it: sorting must not need a mouse. */
+.sf-channel__menu {
+  display: inline-flex;
+  opacity: 0;
+  pointer-events: none;
+}
+.sf-channel-item:is(:hover, :has(:focus-visible)) .sf-channel__menu,
+.sf-channel__menu[open] {
+  opacity: 1;
+  pointer-events: auto;
 }
 .sf-channel-item:hover .sf-channel__add-sub,
 .sf-channel-item:focus-visible .sf-channel__add-sub,
@@ -274,17 +289,49 @@ void-list-item.sf-channel-item--child {
   --sf-action-size: calc(1.25rem + var(--sf-row-gap));
   --sf-hidden-actions: 0px;
 }
-:is(.sf-channel-item, .sf-dm-item):has(> :is(.sf-channel__add-sub, .sf-channel__star:not(.sf-star--on))) {
+:is(.sf-channel-item, .sf-dm-item):has(> :is(.sf-channel__add-sub, .sf-channel__menu, .sf-channel__star:not(.sf-star--on))) {
   --sf-hidden-actions: var(--sf-action-size);
 }
-.sf-channel-item:has(> .sf-channel__add-sub + .sf-channel__star:not(.sf-star--on)) {
+.sf-channel-item:has(> :is(.sf-channel__add-sub, .sf-channel__menu) + .sf-channel__star:not(.sf-star--on)) {
   --sf-hidden-actions: calc(2 * var(--sf-action-size));
 }
-:is(.sf-channel__name, .sf-dm__name) + :is(.sf-channel__add-sub, .sf-channel__star:not(.sf-star--on)) {
+:is(.sf-channel__name, .sf-dm__name) + :is(.sf-channel__add-sub, .sf-channel__menu, .sf-channel__star:not(.sf-star--on)) {
   margin-inline-start: calc(-1 * var(--sf-hidden-actions));
 }
 :is(.sf-channel-item, .sf-dm-item):is(:hover, :focus-visible, :has(:focus-visible)) > :is(.sf-channel__name, .sf-dm__name) {
   padding-inline-end: var(--sf-hidden-actions);
+}
+.sf-channel__menu > void-dropdown-menu-trigger > void-button {
+  width: 1.25rem;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  min-height: 1.25rem;
+  padding: 0;
+}
+/* Sorting sub-channels by dragging: the line shows where the row lands. */
+.sf-channel-item[data-dragging] {
+  opacity: 0.5;
+}
+.sf-channel-item[data-drop='before'] {
+  box-shadow: inset 0 2px 0 var(--void-color-accent);
+}
+.sf-channel-item[data-drop='after'] {
+  box-shadow: inset 0 -2px 0 var(--void-color-accent);
+}
+/* In view wherever the list is scrolled to. The alert's tint lets through what is behind it, so this covers the rows. */
+.sf-sidebar__order-error {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  --_sf-behind: var(--_void-under, var(--void-color-bg));
+  background: var(--_sf-behind);
+  /* The list can start at a fraction of a pixel, where a sliver of a row would show. */
+  box-shadow: 0 -1px 0 var(--_sf-behind);
+}
+/* Right under the drawer's header: rows would show in the padding above it. */
+void-drawer .sf-sidebar__order-error {
+  --_sf-behind: var(--void-float-surface, var(--void-color-bg-elevated));
+  top: calc(-1 * var(--void-container-padding));
 }
 .sf-star--on {
   color: var(--void-color-warning);
@@ -890,6 +937,56 @@ void-list-item.sf-channel-item--child {
 /* A long name is cut off instead of squeezing the star. */
 .sf-quick-switcher__list .sf-star--on {
   flex-shrink: 0;
+}
+/* Message search */
+.sf-search__query {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-sm);
+}
+.sf-search__query > void-input {
+  flex: 1;
+  min-width: 0;
+}
+.sf-search__filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--void-space-sm);
+}
+.sf-search__results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-sm);
+}
+.sf-search__hit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-xs);
+  padding: var(--void-space-sm);
+  border: 1px solid var(--void-color-border);
+  border-radius: var(--void-radius-md, 8px);
+}
+.sf-search__context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--void-space-sm);
+  font-size: var(--void-text-sm);
+}
+.sf-search__place {
+  font-weight: 600;
+}
+.sf-search__place,
+.sf-search__from,
+.sf-search__snippet {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sf-search__view {
+  align-self: flex-end;
+}
+.sf-search__more {
+  align-self: center;
 }
 .sf-messages--center {
   align-items: center;

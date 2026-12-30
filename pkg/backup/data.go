@@ -34,6 +34,9 @@ type Backup struct {
 	// MessageReferences are the links to other messages, as they were resolved.
 	// Older backups lack it (nil): then only links beyond doubt are resolved.
 	MessageReferences []BackupMessageReference `json:"message_references"`
+	// SidebarOrders are the users' orders of sub-channels. Older backups lack
+	// them, and restore every sub-channel in alphabetical order.
+	SidebarOrders []BackupSidebarOrder `json:"sidebar_orders,omitempty"`
 }
 
 // BackupMessageReference is a domain.StoredReference.
@@ -43,6 +46,15 @@ type BackupMessageReference struct {
 	// ChannelUUID and Seq are those of the message it leads to.
 	ChannelUUID string `json:"channel_uuid"`
 	Seq         int64  `json:"seq"`
+}
+
+// BackupSidebarOrder is how a user has sorted the sub-channels of a channel. It
+// names the channels.
+type BackupSidebarOrder struct {
+	Username string   `json:"username"`
+	Parent   string   `json:"parent"`
+	Children []string `json:"children"`
+	Revision int64    `json:"revision"`
 }
 
 // BackupMediaShareLink is a public share link. Other attachments are not in the

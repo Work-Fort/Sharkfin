@@ -710,6 +710,9 @@ func TestServerStartWithActivatedPolicy(t *testing.T) {
 			Addr: "127.0.0.1:0", Store: e.store, PongTimeout: 20 * time.Second, Version: "test",
 			OIDC: &auth.OIDCConfig{Issuer: "https://issuer.example.com", ClientID: "test", CacheFile: filepath.Join(t.TempDir(), "oidc-cache.json")},
 		})
+		if err == nil {
+			t.Cleanup(func() { _ = srv.Shutdown(context.Background()) })
+		}
 		return srv, err
 	}
 	e := newPolicyEnv(t, sharedTestPolicy)

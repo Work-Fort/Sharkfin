@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Show, createEffect, createMemo, createSignal, onCleanup, onFlush, onSettled, untrack } from 'solid-js';
 import type { AnswerOutcome } from '../lib/question';
-import type { Channel, CustomMediaAsset, DM, Handle, NotifyLevel, ReactionSelector } from '@workfort/sharkfin-client';
+import type { Channel, CustomMediaAsset, DM, Handle, NotifyLevel, ReactionSelector, SearchHit } from '@workfort/sharkfin-client';
 import '../styles/chat.css';
 import { deepLinkKey, isDeepLinkConsumed, markDeepLinkConsumed } from '../lib/deeplink-guard';
 import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername, enterChatView, leaveChatView } from '../stores';
@@ -42,6 +42,7 @@ import { DecisionsPage } from './decisions-page';
 import { StoragePage } from './storage-page';
 import { ShareLinkDialog } from './share-link-dialog';
 import { QuickSwitcher } from './quick-switcher';
+import { SearchDialog } from './search-dialog';
 import { rankDms, unreadLookup } from '../lib/channel-rank';
 import { channelLabel, channelLabelOf } from '../lib/channel-tree';
 import { availableTeams, teamChannelOrder } from '../lib/team-sections';
@@ -424,6 +425,23 @@ function ChatContent(props: { route?: string; username?: string }) {
     goToDeepLink(target, 'push');
   }
 
+  /** Shows a found message. Archived channels are in no list here, so theirs is asked for. */
+  async function viewSearchHit(hit: SearchHit): Promise<void> {
+    const { channel, seq, id } = hit.message;
+    const target: DeepLinkTarget = { channel, ...(seq != null ? { seq } : { messageId: id }) };
+    if (!resolveChannelRef(channel)) {
+      const all = await getClient().channels({ includeArchived: true }).catch(() => []);
+      const archived = all.find((c) => c.uuid === hit.channelUuid && c.archived);
+      if (archived) {
+        setPendingChannelRef('');
+        setPendingMessageTarget(pendingFor(target, archived.name));
+        channels.openArchivedChannel?.(archived);
+        return;
+      }
+    }
+    navigateToDeepLink(target);
+  }
+
   function openPage(view: 'feed' | 'stats' | 'storage' | 'decisions') {
     if (view === 'stats') channels.openStats?.();
     else if (view === 'storage') channels.openStorage?.();
@@ -565,7 +583,7 @@ function ChatContent(props: { route?: string; username?: string }) {
         // Same order as the sidebar, without its Mentions section, which only repeats channels.
         const unreads = unreadLookup(unreadStore?.unreads?.() ?? []);
         const navOrder = [
-          ...teamChannelOrder(channels.channels(), channels.myTeams?.()).map((c) => c.name),
+          ...teamChannelOrder(channels.channels(), channels.myTeams?.(), stores.sidebarOrder?.childOrder).map((c) => c.name),
           ...rankDms(channels.dms(), unreads, activeUsername()).map((d) => d.channel),
         ];
         if (navOrder.length === 0) return;
@@ -1553,6 +1571,15 @@ function ChatContent(props: { route?: string; username?: string }) {
           currentUsername={activeUsername()}
           onSelect={(ch) => channels.setActiveChannel(ch)}
           onClose={() => setSwitcherOpen(false)}
+        />
+        <SearchDialog
+          open={channels.searchOpen?.() ?? false}
+          client={getClient}
+          channels={channels.channels()}
+          dms={channels.dms()}
+          currentUsername={activeUsername()}
+          onView={(hit) => void viewSearchHit(hit)}
+          onClose={() => channels.setSearchOpen?.(false)}
         />
     </>
   );

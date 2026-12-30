@@ -105,6 +105,7 @@ import type {
   UnreadOptions,
   FeedOptions,
   DecisionsPage,
+  SidebarOrder,
   WakeAgent,
   WakeAgentsPage,
   WakeChannel,
@@ -112,6 +113,8 @@ import type {
   ListMessageReferencesOptions,
   ListMyDecisionsOptions,
   MessageReferencesPage,
+  SearchMessagesOptions,
+  SearchPage,
   FeedMessage,
   FeedResult,
   MessageStats,
@@ -252,6 +255,15 @@ function pageQuery(opts: { limit?: number; cursor?: string }): string {
 
 function toWakeChannel(d: any): WakeChannel {
   return { channelUuid: d.channel_uuid ?? "", channel: d.channel ?? "", archived: d.archived ?? false, createdAt: d.created_at ?? "" };
+}
+
+function toSidebarOrder(d: any): SidebarOrder {
+  return {
+    parentUuid: d.parent_channel_uuid ?? "",
+    childUuids: d.child_channel_uuids ?? [],
+    sortedCount: d.sorted_count ?? 0,
+    revision: Number(d.revision ?? 0),
+  };
 }
 
 function toWakeAgent(d: any): WakeAgent {
@@ -988,6 +1000,54 @@ export class SharkfinClient extends Emitter {
       })),
       ...(data?.next_cursor ? { nextCursor: data.next_cursor } : {}),
     };
+  }
+
+  /**
+   * Messages that have all words of `q`, whole and in any order, in every channel and DM the caller can read, newest
+   * first (HTTP GET /api/v1/messages/search). There are no operators. Marks nothing as read.
+   */
+  async searchMessages(q: string, opts: SearchMessagesOptions = {}): Promise<SearchPage> {
+    const query = new URLSearchParams({ q });
+    if (opts.channel) query.set("channel", opts.channel);
+    if (opts.from) query.set("from", opts.from);
+    if (opts.after) query.set("after", utcInstant(opts.after));
+    if (opts.before) query.set("before", utcInstant(opts.before));
+    if (opts.limit != null) query.set("limit", String(opts.limit));
+    if (opts.cursor) query.set("cursor", opts.cursor);
+    const data = (await this.http(`/api/v1/messages/search?${query}`)) as any;
+    return {
+      results: (data?.results ?? []).map((hit: any) => ({
+        message: this.toMessage<FeedMessage>(withNumberIds(hit.message)),
+        channelUuid: hit.channel_uuid ?? "",
+        ...(hit.channel_display_name ? { channelDisplayName: hit.channel_display_name } : {}),
+        snippet: hit.snippet ?? "",
+      })),
+      ...(data?.next_cursor ? { nextCursor: data.next_cursor } : {}),
+    };
+  }
+
+  /**
+   * The caller's order of the sub-channels of each channel they can see (HTTP GET /api/v1/me/sidebar-order).
+   * It is the same on all their devices.
+   */
+  async sidebarOrder(): Promise<SidebarOrder[]> {
+    const data = (await this.http("/api/v1/me/sidebar-order")) as any;
+    return (data?.parents ?? []).map(toSidebarOrder);
+  }
+
+  /**
+   * Replace the caller's order of one channel's sub-channels, by UUID; an empty list makes it alphabetical again.
+   * Rejects with status 409 when `expectedRevision` isn't the order's revision any more: read it again first.
+   */
+  async setSidebarOrder(parentUuid: string, childUuids: readonly string[], expectedRevision: number): Promise<SidebarOrder> {
+    const body = { expected_revision: String(expectedRevision), ...(childUuids.length ? { child_channel_uuids: childUuids } : {}) };
+    return toSidebarOrder(
+      await this.http(`/api/v1/me/sidebar-order/${encodeURIComponent(parentUuid)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
   }
 
   /** The channels whose posts wake the caller, an agent, oldest opt-in first (HTTP GET /api/v1/me/wake-channels). */
@@ -1947,4 +2007,8 @@ function toAnswerResult(raw: unknown): AnswerResult {
   const r = toCamel<AnswerResult>(raw);
   if (r && r.response) r.response = toCamel<PromptResponse>(r.response);
   return r;
+}
+
+function utcInstant(at: Date | string): string {
+  return typeof at === "string" ? at : at.toISOString();
 }

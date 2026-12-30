@@ -34,6 +34,8 @@ type BackupStore interface {
 	// BackfillMessageReferences resolves the links of all messages whose channel is
 	// beyond doubt, for backups from before links were stored.
 	BackfillMessageReferences() error
+	// ImportSidebarOrder inserts an order as it was, keeping its revision.
+	ImportSidebarOrder(o SidebarOrder) error
 	IsEmpty() (bool, error)
 	WipeAll() error
 }
@@ -252,6 +254,12 @@ type MessageStore interface {
 	ListMessageReferences(q MessageReferenceQuery) (MessageReferencePage, error)
 	// ListStoredReferences returns every resolved link, for a backup.
 	ListStoredReferences() ([]StoredReference, error)
+	// SearchMessages returns a page of the messages that match q. It marks nothing
+	// as read.
+	SearchMessages(ctx context.Context, q MessageSearchQuery) (MessageSearchPage, error)
+	// IndexMessages does a part of the work that keeps SearchMessages fast, and
+	// reports whether there is more. Results are complete without it.
+	IndexMessages(ctx context.Context) (more bool, err error)
 	GetMessages(channelID int64, before *int64, after *int64, limit int, threadID *int64) ([]Message, error)
 	GetMessagesSince(identityID string, sinceID int64, limit int) ([]NotificationMessage, error)
 	// GetMessagesBetween is GetMessagesSince up to and including upToID.
@@ -534,6 +542,7 @@ type Store interface {
 	PushStore
 	ReactionWakeStore
 	ChannelWakeStore
+	SidebarOrderStore
 	CustomMediaStore
 	// Ping checks that the database answers a trivial query; used by the
 	// readiness check and metrics. Callers bound it with a context deadline.

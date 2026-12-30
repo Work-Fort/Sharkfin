@@ -81,7 +81,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
       setCurrentUsername(username);
     },
   );
-  const { channels, users, handles, unread, permissions, attachmentShares, customMedia, decisions } = getStores();
+  const { channels, sidebarOrder, users, handles, unread, permissions, attachmentShares, customMedia, decisions } = getStores();
   const canHistory = () => permissions.can('history');
   const [dmDialogOpen, setDmDialogOpen] = createSignal(false);
   /** Where the channel being created goes; null while the dialog is closed. */
@@ -326,6 +326,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
         >
           <ChannelSidebar
             channels={channels.channels()}
+            order={sidebarOrder}
             myTeams={channels.myTeams?.()}
             dms={channels.dms()}
             unreads={unread.unreads()}
@@ -339,6 +340,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
             decisionsActive={channels.activeView?.() === 'decisions'}
             decisionsCount={decisions?.openCount()}
             onOpenDecisions={canHistory() ? () => channels.openDecisions?.() : undefined}
+            onOpenSearch={canHistory() ? () => channels.setSearchOpen?.(true) : undefined}
             storageActive={channels.activeView?.() === 'storage'}
             onOpenStorage={canHistory() ? () => channels.openStorage?.() : undefined}
             currentUsername={props.identity.username}
@@ -374,6 +376,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           <void-drawer-body>
             <ChannelSidebar
               channels={channels.channels()}
+              order={sidebarOrder}
               myTeams={channels.myTeams?.()}
               dms={channels.dms()}
               unreads={unread.unreads()}
@@ -403,6 +406,14 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
               }
               decisionsActive={channels.activeView?.() === 'decisions'}
               decisionsCount={decisions?.openCount()}
+              onOpenSearch={
+                canHistory()
+                  ? () => {
+                      channels.setSearchOpen?.(true);
+                      setMobileNavOpen(false);
+                    }
+                  : undefined
+              }
               onOpenDecisions={
                 canHistory()
                   ? () => {

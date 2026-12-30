@@ -164,3 +164,31 @@ describe('channel ranking', () => {
     ]);
   });
 });
+
+describe('the order of sub-channels', () => {
+  const sub = (short: string, extra: Partial<Channel> = {}) =>
+    ch(`dev-${short}`, { uuid: short, parentName: 'dev', parentUuid: 'dev', displayName: short, ...extra });
+  const children = [sub('web'), sub('Api'), sub('new'), sub('docs')];
+  const names = (list: Channel[]) => list.map((c) => c.uuid);
+  const sorted = (...uuids: string[]) => (parent: string) => (parent === 'dev' ? uuids : []);
+
+  it('lists the sorted ones first, then the others A-Z', () => {
+    expect(names(rankChildren(children))).toEqual(['Api', 'docs', 'new', 'web']);
+    expect(names(rankChildren(children, sorted('web', 'docs')))).toEqual(['web', 'docs', 'Api', 'new']);
+    // One that is hidden now takes no place.
+    expect(names(rankChildren(children, sorted('hidden', 'web')))).toEqual(['web', 'Api', 'docs', 'new']);
+  });
+
+  it('sorts A-Z as the server does', () => {
+    const list = [sub('b_c'), sub('b-c'), sub('B'), sub('é'), sub('z')];
+    expect(names(rankChildren(list))).toEqual(['B', 'b-c', 'b_c', 'z', 'é']);
+  });
+
+  it('is the keyboard order too, and a star takes only its own channel out', () => {
+    const channels = [ch('dev', { uuid: 'dev' }), ...children, ch('zeta')];
+    const order = sorted('web', 'docs', 'Api', 'new');
+    expect(names(sidebarChannelOrder(channels, order))).toEqual(['dev', 'web', 'docs', 'Api', 'new', undefined]);
+    const starred = channels.map((c) => (c.uuid === 'docs' ? { ...c, starred: true } : c));
+    expect(names(sidebarChannelOrder(starred, order))).toEqual(['docs', 'dev', 'web', 'Api', 'new', undefined]);
+  });
+});

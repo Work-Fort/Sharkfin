@@ -115,7 +115,7 @@ export function unmountSidebar(el: HTMLElement) {
 }
 
 function SidebarLoaded() {
-  const { channels, users, handles, unread, permissions, attachmentShares, customMedia, decisions } = getStores();
+  const { channels, sidebarOrder, users, handles, unread, permissions, attachmentShares, customMedia, decisions } = getStores();
   const canHistory = () => permissions.can('history');
   const username = useMfUsername();
   useSyncStoreUsername(username);
@@ -156,6 +156,7 @@ function SidebarLoaded() {
         decisionsActive={channels.activeView?.() === 'decisions'}
         decisionsCount={decisions?.openCount()}
         onOpenDecisions={canHistory() ? () => channels.openDecisions?.() : undefined}
+        onOpenSearch={canHistory() ? () => channels.setSearchOpen?.(true) : undefined}
         storageActive={channels.activeView?.() === 'storage'}
         onOpenStorage={canHistory() ? () => channels.openStorage?.() : undefined}
         currentUsername={username()}
@@ -164,6 +165,7 @@ function SidebarLoaded() {
         onNewSubChannel={(parent) => setNewChannel({ parent })}
         onNewTeamChannel={(team) => setNewChannel({ team })}
         onToggleStar={(ch, starred) => void channels.setChannelStarred(ch, starred).catch(() => {})}
+        order={sidebarOrder}
         onOpenSettings={() => setSettingsOpen(true)}
         onMarkAllRead={() => void unread.markAllRead()}
         soundEnabled={soundEnabled()}

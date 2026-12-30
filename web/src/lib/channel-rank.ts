@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Channel, DM, UnreadCount } from '@workfort/sharkfin-client';
-import { buildChannelTree, channelLabel, channelMatches, channelShortName, type ChannelTreeNode } from './channel-tree';
+import { buildChannelTree, channelLabel, channelMatches, type ChannelTreeNode } from './channel-tree';
 import { dmPeerName } from './dm';
 
 export type UnreadLookup = ReadonlyMap<string, UnreadCount>;
@@ -25,9 +25,28 @@ export function isUnreadDm(dm: DM, unreads: UnreadLookup): boolean {
   return (u?.unreadCount ?? 0) > 0 || (u?.mentionCount ?? 0) > 0;
 }
 
-/** Sub-channels within their parent, A–Z by short name (#sharkfin#1787). Returns the same channel objects. */
-export function rankChildren(children: Channel[]): Channel[] {
-  return [...children].sort((a, b) => compareNames(channelShortName(a), channelShortName(b)));
+/** The sub-channels the reader has sorted, first to last, by UUID; empty when they are A–Z. Takes the parent's UUID. */
+export type ChildOrder = (parentUuid: string) => readonly string[];
+
+const unsorted: ChildOrder = () => [];
+
+/** A–Z as the server sorts sub-channels (sidebar_order_api.proto): only A-Z and a-z are the same letter. */
+function compareSubChannels(a: Channel, b: Channel): number {
+  const label = (ch: Channel) => (ch.displayName || ch.name).replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const keys = [[label(a), label(b)], [a.name, b.name], [a.uuid ?? '', b.uuid ?? '']];
+  for (const [x, y] of keys) if (x !== y) return x! < y! ? -1 : 1;
+  return 0;
+}
+
+/**
+ * The sub-channels of one parent: first those the reader has sorted, then the others A–Z (#sharkfin#1787). What is
+ * unread or mentioned changes nothing. Returns the same channel objects.
+ */
+export function rankChildren(children: Channel[], order: ChildOrder = unsorted): Channel[] {
+  const parent = children[0]?.parentUuid;
+  const places = new Map((parent ? order(parent) : []).map((uuid, i) => [uuid, i]));
+  const place = (ch: Channel) => places.get(ch.uuid ?? '') ?? places.size;
+  return [...children].sort((a, b) => place(a) - place(b) || compareSubChannels(a, b));
 }
 
 const byLabel = (a: Channel, b: Channel) => compareNames(channelLabel(a), channelLabel(b));
@@ -64,17 +83,17 @@ export function remainingChannels(channels: Channel[]): Channel[] {
   return channels.filter((ch) => !ch.starred);
 }
 
-/** A list of channels as rows: parents A–Z, each followed by its sub-channels. */
-export function flattenChannelTree(channels: Channel[]): Channel[] {
-  return rankChannelTree(buildChannelTree(channels)).flatMap((node) => [node.channel, ...rankChildren(node.children)]);
+/** A list of channels as rows: parents A–Z, each followed by its sub-channels in the reader's order. */
+export function flattenChannelTree(channels: Channel[], order?: ChildOrder): Channel[] {
+  return rankChannelTree(buildChannelTree(channels)).flatMap((node) => [node.channel, ...rankChildren(node.children, order)]);
 }
 
 /**
  * Every channel once, at its permanent place in the sidebar without team sections: starred, then the tree. The
  * Mentions section only repeats channels, so it is left out and a mention changes no order.
  */
-export function sidebarChannelOrder(channels: Channel[]): Channel[] {
-  return [...rankStarredChannels(channels), ...flattenChannelTree(remainingChannels(channels))];
+export function sidebarChannelOrder(channels: Channel[], order?: ChildOrder): Channel[] {
+  return [...rankStarredChannels(channels), ...flattenChannelTree(remainingChannels(channels), order)];
 }
 
 /** DMs in sidebar order: the unread ones, then the others, each A–Z by the other person's name. */

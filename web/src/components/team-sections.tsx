@@ -61,7 +61,7 @@ interface TeamSectionsProps {
   unreads: UnreadLookup;
   activeChannel: string;
   searchTerm: string;
-  renderNode: (node: ChannelTreeNode) => JSX.Element;
+  renderNode: (node: () => ChannelTreeNode) => JSX.Element;
   /** Creates a channel in a team. Absent when the person may not. */
   onNewChannel?: (team: ChannelTeam) => void;
 }
@@ -176,7 +176,7 @@ export function TeamSections(props: TeamSectionsProps) {
         </div>
         <Show when={isOpen()}>
           <void-list aria-label={section().team ? `${name()} channels` : 'Other channels'}>
-            <For each={ranked()}>{props.renderNode}</For>
+            <For each={ranked()} keyed={(n) => n.channel}>{props.renderNode}</For>
           </void-list>
           <Show when={hidden().length > 0}>
             <MoreButton

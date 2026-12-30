@@ -48,6 +48,7 @@ var serviceCalls = map[string]protoCall{
 	"POST /api/v1/channels/{channel}/messages/{seq}/a2ui-resolve":                         {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
 	"POST /api/v1/messages/{id}/a2ui-resolve":                                             {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
 	"GET /api/v1/channels/{channel}/messages/{seq}/references":                            {nil, &sharkfinv1.ListMessageReferencesResponse{}}, // path and query are a ListMessageReferencesRequest
+	"GET /api/v1/messages/search":                                                         {nil, &sharkfinv1.SearchMessagesResponse{}},        // the query is a SearchMessagesRequest
 	"GET /api/v1/me/decisions":                                                            {nil, &sharkfinv1.ListMyDecisionsResponse{}},       // the query is a ListMyDecisionsRequest
 	"GET /v1/storage/usage":                                                               {nil, &commonv1.StorageUsage{}},                    // the query is a GetStorageUsageRequest
 	"GET /api/v1/storage/attachments":                                                     {nil, &sharkfinv1.ListAttachmentStorageResponse{}}, // the query is a ListAttachmentStorageRequest
@@ -153,6 +154,8 @@ var serviceCalls = map[string]protoCall{
 	"DELETE /api/v1/api-keys/{id}":                             {},
 	"GET /api/v1/presence":                                     {nil, &sharkfinv1.ListUserPresenceResponse{}},
 	"GET /api/v1/presence/{target}":                            {nil, &sharkfinv1.UserPresence{}},
+	"GET /api/v1/me/sidebar-order":                             {nil, &sharkfinv1.GetSidebarOrderResponse{}},
+	"PUT /api/v1/me/sidebar-order/{parent_channel_id}":         {&sharkfinv1.SetSidebarOrderRequest{}, &sharkfinv1.SidebarOrder{}},
 	"PUT /api/v1/me/state":                                     {&sharkfinv1.SetPresenceStateRequest{}, &sharkfinv1.UserPresence{}},
 	"GET /api/v1/me/metadata":                                  {nil, &sharkfinv1.MyMetadataResponse{}},
 	"PUT /api/v1/me/metadata":                                  {&sharkfinv1.PublishedMetadata{}, &sharkfinv1.MyMetadataResponse{}},

@@ -198,29 +198,37 @@ type wakeCall struct {
 	identity *domain.Identity
 }
 
-// serveWakes answers a request about opt-ins: 200 with what do returns, or 204
-// when that is nil.
+// serveWakes answers a request about opt-ins; see servePrivate.
 func (h *RESTHandler) serveWakes(w http.ResponseWriter, r *http.Request, do func(c *wakeCall) (proto.Message, error)) {
+	h.servePrivate(w, r, "channel wakes", func(caller auth.Identity, identity *domain.Identity) (proto.Message, error) {
+		return do(&wakeCall{h: h, r: r, caller: caller, identity: identity})
+	})
+}
+
+// servePrivate answers a request about something of the caller, which nobody may
+// cache: 200 with what do returns, or 204 when that is nil. what names it in
+// errors.
+func (h *RESTHandler) servePrivate(w http.ResponseWriter, r *http.Request, what string, do func(caller auth.Identity, identity *domain.Identity) (proto.Message, error)) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	caller, identity := h.callerIdentity(w, r)
 	if identity == nil {
 		return
 	}
-	res, err := do(&wakeCall{h: h, r: r, caller: caller, identity: identity})
+	res, err := do(caller, identity)
 	var refused *channelRenameError
 	switch {
 	case errors.As(err, &refused):
 		http.Error(w, refused.message, refused.status)
 	case err != nil:
-		log.Error("rest: channel wakes", "user", identity.Username, "err", err)
-		http.Error(w, "channel wakes failed", http.StatusInternalServerError)
+		log.Error("rest: "+what, "user", identity.Username, "err", err)
+		http.Error(w, what+" failed", http.StatusInternalServerError)
 	case res == nil:
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		body, err := wire.Marshal(res)
 		if err != nil {
-			log.Error("rest: encode channel wakes", "err", err)
-			http.Error(w, "channel wakes failed", http.StatusInternalServerError)
+			log.Error("rest: encode "+what, "err", err)
+			http.Error(w, what+" failed", http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")

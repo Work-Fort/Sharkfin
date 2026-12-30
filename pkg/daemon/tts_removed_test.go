@@ -2,6 +2,7 @@
 package daemon
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -25,11 +26,7 @@ func TestTTSRoutesRemoved(t *testing.T) {
 		OIDC:        &auth.OIDCConfig{Issuer: "https://issuer.example.com", ClientID: "test", CacheFile: filepath.Join(t.TempDir(), "oidc-cache.json")},
 	})
 	require.NoError(t, err)
-	defer func() {
-		if srv.PolicyReloader() != nil {
-			srv.PolicyReloader().Close()
-		}
-	}()
+	t.Cleanup(func() { _ = srv.Shutdown(context.Background()) })
 
 	for _, path := range []string{
 		"/tts/manifest.json",
