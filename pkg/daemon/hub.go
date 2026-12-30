@@ -50,6 +50,8 @@ type Hub struct {
 
 	live liveConns
 
+	cardFunctions cardFunctions
+
 	decisions decisionsNotice
 	// channelWakes returns the offline agents a new post wakes because they opted
 	// in for its channel, with the sender's verified type.
@@ -66,6 +68,10 @@ type WSClient struct {
 	send         chan []byte
 	hub          *Hub
 	disconnect   func() // closes the connection; nil in tests
+	tokenHash    string // of the session or API key it was opened with, if any
+	session      string // names this connection
+
+	functionCalls atomic.Int32 // card function calls it waits for
 
 	// mates caches channelMates for clients with a limited directory.
 	matesMu sync.Mutex
@@ -178,6 +184,7 @@ func (h *Hub) Register(client *WSClient) {
 // Unregister removes a client connection from the hub and reports whether that
 // was the last remaining connection for the client's username.
 func (h *Hub) Unregister(client *WSClient) bool {
+	h.cardFunctions.register(client, false)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	conns := h.clients[client.username]
@@ -200,6 +207,7 @@ func (h *Hub) Unregister(client *WSClient) bool {
 // detach stops delivery to a client whose connection was cut. Its handler may
 // still be answering a request, so send stays open; Unregister does the rest.
 func (h *Hub) detach(client *WSClient) {
+	h.cardFunctions.register(client, false)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	conns := h.clients[client.username]

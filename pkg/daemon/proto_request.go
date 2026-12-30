@@ -181,21 +181,34 @@ func cardErrorRequestFromProto(m *sharkfinv1.ReportCardErrorRequest) cardErrorRe
 	}
 }
 
+func cardFunctionRequestFromProto(m *sharkfinv1.CallCardFunctionRequest, members map[string]json.RawMessage) cardFunctionRequest {
+	return cardFunctionRequest{
+		MessageID: m.GetMessageId(), Channel: m.GetChannel(), Seq: m.GetSeq(),
+		Revision: int(m.GetRevision()), RequestID: m.GetRequestId(), Call: members["call"],
+	}
+}
+
 // errUnknownField refuses a body with a field its type doesn't have.
 var errUnknownField = errors.New("unknown field")
 
 // decodeKnownRequest is decodeRequest that refuses unknown fields. Its error
 // wraps errUnknownField and names the first one in sorted order.
 func decodeKnownRequest(body io.Reader, m proto.Message) error {
+	_, err := decodeKnownMembers(body, m)
+	return err
+}
+
+// decodeKnownMembers is decodeKnownRequest that also returns the members as sent.
+func decodeKnownMembers(body io.Reader, m proto.Message) (map[string]json.RawMessage, error) {
 	members, err := decodeRequest(body, m)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	fields := m.ProtoReflect().Descriptor().Fields()
 	for _, name := range slices.Sorted(maps.Keys(members)) {
 		if fields.ByName(protoreflect.Name(name)) == nil && fields.ByJSONName(name) == nil {
-			return fmt.Errorf("%w %q", errUnknownField, name)
+			return nil, fmt.Errorf("%w %q", errUnknownField, name)
 		}
 	}
-	return nil
+	return members, nil
 }

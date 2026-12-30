@@ -112,7 +112,11 @@ func Validate(msgs []json.RawMessage, opts Options) (*Card, Errors) {
 			}
 		}
 		if kind == "callAgentFunction" || kind == "agentFunctionResponse" {
-			add(surfaceOf(obj[kind]), base+"/"+kind, fmt.Sprintf("%s is not supported: a card can't call the agent. Use a button with an event, then answer with card update.", kind), true)
+			why := "the viewer's app sends it, when a component of the card calls a function of your own catalog"
+			if kind == "agentFunctionResponse" {
+				why = "answer a call with card respond"
+			}
+			add(surfaceOf(obj[kind]), base+"/"+kind, fmt.Sprintf("%s is not part of a card: %s. To change the card use card update; a button with an event reaches you too.", kind, why), true)
 			continue
 		}
 		inst, perr := parseJSON(raw)
@@ -309,7 +313,7 @@ func validateCreate(sc *compiled, raw json.RawMessage, base, surfaceID string, o
 		comp := &component{id: id, typ: typ, index: i, props: props}
 		byID[id] = comp
 		order = append(order, comp)
-		errs = append(errs, policyChecks(comp, base+cp, surfaceID, opts)...)
+		errs = append(errs, policyChecks(sc, comp, base+cp, surfaceID, opts)...)
 	}
 	if len(errs) > 0 {
 		return nil, errs
@@ -443,7 +447,7 @@ func mediaKeys(typ string) []string {
 	return nil
 }
 
-func policyChecks(c *component, path, surfaceID string, opts Options) Errors {
+func policyChecks(sc *compiled, c *component, path, surfaceID string, opts Options) Errors {
 	var errs Errors
 	add := func(p, msg string) {
 		errs = append(errs, Error{Code: CodeValidationFailed, SurfaceID: surfaceID, Path: path + p, Message: msg, Policy: true})
@@ -493,8 +497,9 @@ func policyChecks(c *component, path, surfaceID string, opts Options) Errors {
 		if k == "action" {
 			act, _ := v.(map[string]any)
 			if fc, ok := act["functionCall"].(map[string]any); ok {
-				if name, _ := fc["@call"].(string); name != "openUrl" {
-					add("/action/functionCall", fmt.Sprintf("an action may only call openUrl (not %q)", name))
+				_, _, agent := agentFunction(sc, fc)
+				if name, _ := fc["@call"].(string); name != "openUrl" && !agent {
+					add("/action/functionCall", fmt.Sprintf("an action may only call openUrl or a function of your own catalog (not %q)", name))
 					continue
 				}
 			}
@@ -618,8 +623,8 @@ func envelopeChecks(sc *compiled, props map[string]any, typ, path, surfaceID str
 			}
 			if name, ok := t["@call"].(string); ok {
 				if fs, known := sc.functions[name]; !known {
-					if !strings.HasPrefix(name, "@") {
-						add(p+"/@call", fmt.Sprintf("unknown function %q", name))
+					if _, _, agent := agentFunction(sc, t); !agent && !strings.HasPrefix(name, "@") {
+						add(p+"/@call", fmt.Sprintf("unknown function %q: the basic catalog doesn't have it (for a function of your own, set catalogId to your own catalog)", name))
 					}
 				} else if inst, err := parseJSON(mustMarshal(t)); err == nil {
 					if verr := fs.Validate(inst); verr != nil {

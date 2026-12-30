@@ -3,6 +3,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -116,7 +117,9 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	pongTimeout := h.effectivePongTimeout()
 	pingInterval := pongTimeout / 2
 
-	client := &WSClient{username: username, identityID: identityID, authIdentity: caller, identityType: senderType, person: isPerson(r.Context(), caller, localIdentity), send: make(chan []byte, 256), hub: h.hub, disconnect: func() { _ = conn.Close() }}
+	client := &WSClient{username: username, identityID: identityID, authIdentity: caller, identityType: senderType, person: isPerson(r.Context(), caller, localIdentity), send: make(chan []byte, 256), hub: h.hub, disconnect: func() { _ = conn.Close() }, tokenHash: live.tokenHash, session: rand.Text()}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
 	h.hub.Register(client)
 	live.onCut(func() {
 		_ = conn.Close()
@@ -456,6 +459,24 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				sendError(sendCh, req.Ref, "notification-only connection")
 			} else {
 				h.handleWSCardUpdate(sendCh, req.Ref, req.D, caller, username)
+			}
+		case "card_function_handler":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else {
+				h.handleWSCardFunctionHandler(client, req.Ref, req.D)
+			}
+		case "card_function_call":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else {
+				h.handleWSCardFunctionCall(ctx, client, req.Ref, req.D)
+			}
+		case "card_function_respond":
+			if notificationsOnly {
+				sendError(sendCh, req.Ref, "notification-only connection")
+			} else {
+				h.handleWSCardFunctionRespond(client, req.Ref, req.D)
 			}
 		case "reaction_add":
 			if notificationsOnly {

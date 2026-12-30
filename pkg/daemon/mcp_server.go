@@ -74,6 +74,7 @@ var toolPermissions = map[string]string{
 	"a2ui_checklist_toggle":  "send_message",
 	"update_card":            "send_message",
 	"card_errors":            "history",
+	"respond_card_function":  "send_message",
 }
 
 // SharkfinMCP wraps an mcp-go MCPServer with Sharkfin's business logic.
@@ -170,6 +171,7 @@ func NewSharkfinMCP(store domain.Store, hub *Hub, presence *PresenceHandler, ver
 		server.ServerTool{Tool: newAskTool(), Handler: s.handleAsk},
 		server.ServerTool{Tool: newUpdateCardTool(), Handler: s.handleUpdateCard},
 		server.ServerTool{Tool: newCardErrorsTool(), Handler: s.handleCardErrors},
+		server.ServerTool{Tool: newRespondCardFunctionTool(), Handler: s.handleRespondCardFunction},
 		server.ServerTool{Tool: newA2UICapabilitiesTool(), Handler: s.handleA2UICapabilities},
 		server.ServerTool{Tool: newAnswerTool(), Handler: s.handleAnswer},
 		server.ServerTool{Tool: newChecklistToggleTool(), Handler: s.handleChecklistToggle},

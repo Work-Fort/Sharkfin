@@ -1341,6 +1341,46 @@ export interface CardActionResult {
   repeat?: boolean;
 }
 
+/** The `callAgentFunction` message of A2UI 1.0, as the renderer makes it. */
+export interface CallAgentFunctionMessage {
+  version: "1.0";
+  callAgentFunction: {
+    surfaceId: string;
+    /** The renderer's. Two viewers may use the same one. */
+    functionCallId: string;
+    callFunction: { "@call": string; catalogId: string; args?: Record<string, unknown> };
+  };
+}
+
+/** The `agentFunctionResponse` message of A2UI 1.0: exactly one of `value` (null is one) and `error`. */
+export interface AgentFunctionResponseMessage {
+  version: "1.0";
+  agentFunctionResponse: { functionCallId: string } & (
+    | { value: unknown; error?: never }
+    | { error: { code: string; message: string }; value?: never }
+  );
+}
+
+/**
+ * Payload of the `card.function_call` push: a card calls a function of the agent that sent it. Only one connection of
+ * the agent gets it, and only after setCardFunctionHandler or handleCardFunctions.
+ */
+export interface CardFunctionCall {
+  callId: string;
+  messageId: number;
+  channelUuid: string;
+  channel: string;
+  seq: number;
+  revision: number;
+  actorUsername: string;
+  /** A later response isn't delivered. */
+  deadlineAt: string;
+  call: CallAgentFunctionMessage;
+}
+
+/** Runs a function for a card and returns its value. */
+export type CardFunctionHandler = (call: CardFunctionCall) => unknown;
+
 /**
  * Payload of the `card.updated` push: an agent updated a card. Sent only to clients that may read the channel;
  * it posts no message, notifies nobody and leaves the message text alone. `card` is the whole latest card as it is

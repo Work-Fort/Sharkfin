@@ -127,6 +127,9 @@ var serviceCalls = map[string]protoCall{
 	"POST /api/v1/messages/{id}/card-actions":                                 {&sharkfinv1.ActOnCardRequest{}, &sharkfinv1.ActOnCardResponse{}},
 	"POST /api/v1/messages/{id}/card-updates":                                 {&sharkfinv1.UpdateCardRequest{}, &sharkfinv1.UpdateCardResponse{}},
 	"GET /api/v1/messages/{id}/card-revisions/{revision}":                     {nil, &sharkfinv1.CardRevision{}},
+	"POST /api/v1/channels/{channel}/messages/{seq}/card-function-calls":      {&sharkfinv1.CallCardFunctionRequest{}, &sharkfinv1.CallCardFunctionResponse{}},
+	"POST /api/v1/messages/{id}/card-function-calls":                          {&sharkfinv1.CallCardFunctionRequest{}, &sharkfinv1.CallCardFunctionResponse{}},
+	"POST /api/v1/card-function-calls/{call_id}/respond":                      {&sharkfinv1.RespondCardFunctionRequest{}, &sharkfinv1.RespondCardFunctionResponse{}},
 	"POST /api/v1/messages/{id}/card-errors":                                  {&sharkfinv1.ReportCardErrorRequest{}, &sharkfinv1.ReportCardErrorResponse{}},
 	"GET /api/v1/messages/{id}/card-errors":                                   {nil, &sharkfinv1.ListCardErrorsResponse{}},
 
@@ -321,7 +324,7 @@ func TestServiceEndpointsHaveProtoTypes(t *testing.T) {
 			return true
 		})
 		name := string(call.request.ProtoReflect().Descriptor().Name())
-		require.True(t, used[name] && (used["decodeRequest"] || used["decodeKnownRequest"] || used["decodeStorageRequest"]), "%s: %s must decode its body into %s with decodeRequest", r, routes[r], name)
+		require.True(t, used[name] && (used["decodeRequest"] || used["decodeKnownRequest"] || used["decodeKnownMembers"] || used["decodeStorageRequest"]), "%s: %s must decode its body into %s with decodeRequest", r, routes[r], name)
 	}
 }
 
