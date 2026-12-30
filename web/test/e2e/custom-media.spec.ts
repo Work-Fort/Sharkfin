@@ -251,8 +251,11 @@ test('manages the library, the limits and the history in the settings', async ({
   await expect(frames).toHaveValue(next);
 });
 
-test('has no Emojis tab for those who do not manage them', async ({ page }) => {
-  await open(page);
+test('has no Emojis tab for those who may not upload any', async ({ page }) => {
+  // In no team, so there is nobody to upload for.
+  const { outsider } = getConfig().teamMediaTokens[browser()]!;
+  await request('channel_join', { channel }, outsider);
+  await open(page, outsider);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.locator('void-tabs-trigger[value="preferences"]')).toBeVisible();
   await expect(page.locator('void-tabs-trigger[value="emojis"]')).toHaveCount(0);

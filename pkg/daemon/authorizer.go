@@ -105,6 +105,15 @@ func (a authorizer) has(username, permission string, ch *policy.ChannelInfo) (bo
 	if pol != nil {
 		return false, nil
 	}
+	if c != nil && c.Internal {
+		ident, err := a.store.GetIdentityByUsername(username)
+		if err != nil {
+			return false, fmt.Errorf("get identity: %w", err)
+		}
+		if ident.External {
+			return false, nil
+		}
+	}
 	if c != nil && c.Name == permission {
 		if permission = policy.LegacyPermission(c.Name); permission == "" {
 			ident, err := a.store.GetIdentityByUsername(username)
@@ -138,7 +147,7 @@ func (a authorizer) requireOn(username, permission string, ch *domain.Channel) e
 func (a authorizer) Permissions(username string) ([]string, error) {
 	pol := a.unified()
 	if pol == nil {
-		return a.store.GetUserPermissions(username)
+		return rolePermissions(a.store, username)
 	}
 	ident, err := a.store.GetIdentityByUsername(username)
 	if err != nil {
@@ -159,6 +168,40 @@ func (a authorizer) Permissions(username string) ([]string, error) {
 	}
 	slices.Sort(out)
 	return out, nil
+}
+
+// rolePermissions lists what the database role gives username.
+func rolePermissions(store domain.Store, username string) ([]string, error) {
+	perms, err := store.GetUserPermissions(username)
+	if err != nil || !slices.ContainsFunc(perms, isInternalPermission) {
+		return perms, err
+	}
+	ident, err := store.GetIdentityByUsername(username)
+	if err != nil {
+		return nil, fmt.Errorf("get identity: %w", err)
+	}
+	return effectivePermissions(perms, ident.External), nil
+}
+
+// effectivePermissions turns the stored permissions of a role into what an
+// identity with it may do. The database has no emoji:upload: whoever may use
+// custom emojis has it. External accounts have no internal permission.
+func effectivePermissions(stored []string, external bool) []string {
+	perms := slices.Clone(stored)
+	if external {
+		return slices.DeleteFunc(perms, isInternalPermission)
+	}
+	if upload := policy.FindCapability(policy.CapEmojiUpload).Aliases[0]; !slices.Contains(perms, upload) &&
+		slices.Contains(perms, policy.LegacyPermission(policy.CapEmojiUpload)) {
+		perms = append(perms, upload)
+		slices.Sort(perms)
+	}
+	return perms
+}
+
+func isInternalPermission(name string) bool {
+	c := policy.FindCapability(name)
+	return c != nil && c.Internal
 }
 
 // policyRole returns the role the policy itself gives an identity: from its

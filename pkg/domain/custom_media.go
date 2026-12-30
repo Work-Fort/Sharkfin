@@ -134,9 +134,18 @@ type CustomMediaFilter struct {
 	Kind           string // "" for both
 	Query          string // part of the name or alt text
 	IncludeRetired bool
-	FortOnly       bool
-	BeforeNum      int64 // 0 for the newest
-	Limit          int
+	CreatedByID    string // "" for anyone's
+	// Audience limits the scopes; nil is for administration, which sees all.
+	Audience  *CustomMediaAudience
+	BeforeNum int64 // 0 for the newest
+	Limit     int
+}
+
+// CustomMediaAudience is the scopes to list: that of the fort, and teams by ID.
+// The zero value has none.
+type CustomMediaAudience struct {
+	Fort    bool
+	TeamIDs []string
 }
 
 // CustomEmojiSpan is a custom emoji in a message body, in code points.
@@ -158,6 +167,20 @@ type CustomContent struct {
 // HasCustomMedia reports whether the message uses custom media.
 func (c CustomContent) HasCustomMedia() bool {
 	return len(c.EmojiSpans) > 0 || c.Sticker != nil || c.StickerRedacted
+}
+
+// Assets returns the known assets of the message. They may repeat.
+func (c CustomContent) Assets() []*CustomMedia {
+	var out []*CustomMedia
+	for _, s := range c.EmojiSpans {
+		if s.Media != nil {
+			out = append(out, s.Media)
+		}
+	}
+	if c.Sticker != nil {
+		out = append(out, c.Sticker)
+	}
+	return out
 }
 
 // Redact returns the body and content for a reader who sees only some assets.

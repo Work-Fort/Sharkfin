@@ -1057,7 +1057,9 @@ export function InputBar(props: InputBarProps) {
                     Send
                   </void-button>
                 </void-compose-input-actions>
+                {/* A long list scrolls, so it must be reachable by keyboard. */}
                 <void-compose-input-suggestions
+                  tabindex="0"
                   aria-label={
                     commandMode()
                       ? cmdTrigger()?.mode === 'command'

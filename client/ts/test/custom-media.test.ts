@@ -21,6 +21,7 @@ const wireAsset = {
 const asset = {
   id: "cm_1",
   kind: "emoji",
+  scope: "fort",
   name: "party",
   altText: "Party parrot",
   animated: true,
@@ -33,7 +34,7 @@ const asset = {
   createdAt: "2026-12-27T10:00:00Z",
 };
 const { scope: _s, bytes: _b, created_at: _c, ...wireRef } = wireAsset;
-const { bytes: _b2, createdAt: _c2, ...ref } = { ...asset, redacted: false };
+const { scope: _s2, bytes: _b2, createdAt: _c2, ...ref } = { ...asset, redacted: false };
 
 function http(...replies: { status: number; body: unknown }[]) {
   const calls: { method: string; url: string; body?: unknown }[] = [];
@@ -101,6 +102,16 @@ describe("custom media catalog", () => {
     ]);
     expect(form.at(-1)![0]).toBe("file");
     expect((form.at(-1)![1] as File).type).toBe("image/webp");
+  });
+
+  it("lists and uploads for a team", async () => {
+    const team = { ...wireAsset, scope: "CUSTOM_MEDIA_SCOPE_TEAM", team_id: "tm_1" };
+    const { client, calls } = http({ body: { assets: [team] } }, { status: 201, body: team });
+    const want = { ...asset, scope: "team", teamId: "tm_1" };
+    expect(await client.listCustomMedia({ scope: "team", teamId: "tm_1", mine: true })).toEqual({ assets: [want] });
+    expect(new URL(calls[0]!.url).search).toBe("?scope=CUSTOM_MEDIA_SCOPE_TEAM&team_id=tm_1&mine=true");
+    expect(await client.uploadCustomMedia(new Blob(["webp"]), { kind: "emoji", name: "party", altText: "Party", teamId: "tm_1" })).toEqual(want);
+    expect([...(calls[1]!.body as FormData).entries()].slice(0, 2)).toEqual([["scope", "CUSTOM_MEDIA_SCOPE_TEAM"], ["team_id", "tm_1"]]);
   });
 
   it("updates and retires", async () => {

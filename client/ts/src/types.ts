@@ -223,10 +223,16 @@ export interface ReactionGroup {
 /** Whether an asset is an emoji or a sticker. */
 export type CustomMediaKind = "emoji" | "sticker";
 
+/** Who can see and use an asset: the whole fort, or the members of one team. */
+export type CustomMediaScope = "fort" | "team";
+
 /** A custom emoji or sticker in the catalog. */
 export interface CustomMediaAsset {
   id: string;
   kind: CustomMediaKind;
+  scope: CustomMediaScope;
+  /** Set for the scope "team". */
+  teamId?: string;
   name: string;
   altText: string;
   animated: boolean;
@@ -281,6 +287,12 @@ export interface ListCustomMediaOptions {
   /** Page size (server default 50, at most 200). */
   limit?: number;
   includeRetired?: boolean;
+  /** Only this scope. The server never lists a team the caller isn't in. */
+  scope?: CustomMediaScope;
+  /** Only this team's. */
+  teamId?: string;
+  /** Only what the caller uploaded. */
+  mine?: boolean;
 }
 
 /** A page of the catalog, newest first. */
@@ -292,9 +304,11 @@ export interface CustomMediaPage {
 
 export interface UploadCustomMediaOptions {
   kind: CustomMediaKind;
-  /** 2 to 32 of a-z, 0-9, `_` and `-`; unique among the active emojis and stickers. */
+  /** 2 to 32 of a-z, 0-9, `_` and `-`; unique among the active emojis and stickers of the fort or team. */
   name: string;
   altText: string;
+  /** Upload for this team only, by its ID. Without it the asset is for the whole fort. */
+  teamId?: string;
   signal?: AbortSignal;
 }
 

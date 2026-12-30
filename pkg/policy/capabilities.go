@@ -44,6 +44,7 @@ const (
 	CapAgentRelease      = "sharkfin:agent_control:release"
 	CapProvisionDelegate = "sharkfin:provisioning:delegate"
 	CapEmojiUse          = "sharkfin:emoji:use"
+	CapEmojiUpload       = "sharkfin:emoji:upload"
 	CapEmojiManage       = "sharkfin:emoji:manage"
 	// Not "read": stored rules may give everyone "sharkfin:*:read", which
 	// ruleIssues would refuse if a privileged capability had that action.
@@ -78,7 +79,10 @@ type Capability struct {
 	// ExplicitOnly: no wildcard and no super-admin group grants it.
 	ExplicitOnly bool
 	// Default: everyone has it until a rule grants it by name.
-	Default  bool
+	Default bool
+	// Internal: accounts of additional OIDC issuers never have it, whatever the
+	// rules and roles say.
+	Internal bool
 	ScopeKey string
 	// section is the document section that grants it; "" is "sharkfin".
 	section string
@@ -99,7 +103,8 @@ var Capabilities = []Capability{
 	{Name: CapDirectoryRead, Label: "See people", Description: "List users and agents. The directory setting decides who sees everyone.", Category: "Chat", Aliases: []string{"user_list"}},
 	{Name: CapPresenceRead, Label: "See presence", Description: "See who is online.", Category: "Chat"},
 	{Name: CapMediaUpload, Label: "Upload files", Description: "Attach files to messages.", Category: "Chat", Aliases: []string{"upload_media"}},
-	{Name: CapEmojiUse, Label: "Use custom emojis", Description: "See and send custom emojis and stickers. Everyone may until a rule names who.", Category: "Chat", Aliases: []string{"emoji:use"}, Default: true},
+	{Name: CapEmojiUse, Label: "Use custom emojis", Description: "See and send custom emojis and stickers. Everyone may until a rule names who, except outside accounts.", Category: "Chat", Aliases: []string{"emoji:use"}, Default: true, Internal: true},
+	{Name: CapEmojiUpload, Label: "Upload team emojis", Description: "Upload custom emojis and stickers for one's own teams, and rename and retire those. Everyone may until a rule names who, except outside accounts.", Category: "Chat", Aliases: []string{"emoji:upload"}, Default: true, Internal: true},
 	{Name: CapHandleClaim, Label: "Claim a handle", Description: "Become the holder of a role handle such as @sharkfin.", Category: "Chat", ScopeKey: ScopeHandle, section: sectionHandles},
 
 	{Name: CapChannelManage, Label: "Manage a channel", Description: "Needed on the channel for every channel management permission. Also allows public links to its files.", Category: "Channels", ScopeKey: ScopeChannel, section: sectionChannels},
@@ -116,7 +121,7 @@ var Capabilities = []Capability{
 	{Name: CapRoleManage, Label: "Manage roles", Description: "Create, change and delete database roles, while those still decide.", Category: "Administration", Privileged: true},
 	{Name: CapKeyAdmin, Label: "Administer API keys", Description: "Issue and revoke API keys for anyone, with any scope.", Category: "Administration", Privileged: true},
 	{Name: CapSettingsAdmin, Label: "Change server settings", Description: "Change the server's settings.", Category: "Administration", Privileged: true},
-	{Name: CapEmojiManage, Label: "Manage custom emojis", Description: "Upload, rename and retire custom emojis and stickers, and see who did. Changing their limits needs the server settings too.", Category: "Administration", Aliases: []string{"emoji:manage"}, Privileged: true},
+	{Name: CapEmojiManage, Label: "Manage custom emojis", Description: "Upload, rename and retire custom emojis and stickers, and see who did. Changing their limits needs the server settings too.", Category: "Administration", Aliases: []string{"emoji:manage"}, Privileged: true, Internal: true},
 	{Name: CapStorageView, Label: "See storage totals", Description: "Read how much the whole server stores, including files in channels and direct messages one can't read, without their names. For billing and storage dashboards.", Category: "Administration", Privileged: true},
 	{Name: CapStoragePrune, Label: "Clean up stored files", Description: "Remove attachments from messages in channels one may read. The messages stay. Limited to some channels it doesn't allow a cleanup of the whole Fort.", Category: "Administration", Privileged: true, ScopeKey: ScopeChannel},
 	{Name: CapSeqRewrite, Label: "Rewrite message references", Description: "Rewrite message references in stored messages.", Category: "Administration", Privileged: true},

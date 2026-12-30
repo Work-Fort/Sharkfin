@@ -73,6 +73,9 @@ func (p *Policy) Decide(s Subject, c *Capability, resource map[string]string, an
 		return d
 	}
 
+	if c.Internal && s.External {
+		return allow(nil, deniedNoGrant)
+	}
 	var ch *ChannelInfo
 	if ref := strings.TrimPrefix(resource[ScopeChannel], "#"); ref != "" && c.ScopeKey == ScopeChannel {
 		found, ok := res.Channel(ref)

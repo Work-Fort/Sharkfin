@@ -108,8 +108,8 @@ func withMedia(t *testing.T, _ domain.Store, cfg *pkgdaemon.ServerConfig) {
 	cfg.Media = &pkgdaemon.MediaConfig{Store: fs}
 }
 
-func newCMFixture(t *testing.T, dsn string) *cmFixture {
-	f := &cmFixture{signInServer: startSignInServer(t, dsn, withMedia), t: t, ids: map[string]string{}, tokens: map[string]string{}, syms: map[string]string{}, ws: map[string]*wsPeer{}}
+func newCMFixture(t *testing.T, dsn string, configure ...configureServer) *cmFixture {
+	f := &cmFixture{signInServer: startSignInServer(t, dsn, append(configure, withMedia)...), t: t, ids: map[string]string{}, tokens: map[string]string{}, syms: map[string]string{}, ws: map[string]*wsPeer{}}
 	for role, perms := range map[string][]string{
 		"curator":  {"send_message", "history", "emoji:use", "emoji:manage"},
 		"no-emoji": {"send_message", "history", "unread_messages"},
@@ -189,7 +189,7 @@ func (f *cmFixture) request(who, method, path, contentType string, body []byte, 
 	f.t.Helper()
 	req, err := http.NewRequest(method, "http://"+f.httpAddr+path, bytes.NewReader(body))
 	require.NoError(f.t, err)
-	if strings.HasSuffix(path, "/content") { // what an <img> sends
+	if strings.HasSuffix(path, "/content") || strings.HasSuffix(path, "/still") { // what an <img> sends
 		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: f.tokens[who]})
 	} else {
 		req.Header.Set("Authorization", "Bearer "+f.tokens[who])

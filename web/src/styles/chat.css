@@ -2379,6 +2379,15 @@ body,
 .sf-custom-media__search {
   flex: 1 1 12rem;
 }
+.sf-custom-upload__team,
+.sf-custom-media__scope {
+  max-inline-size: 16rem;
+}
+/* A team's name can be long. */
+.sf-custom-media__owner {
+  max-inline-size: 12rem;
+  overflow-wrap: anywhere;
+}
 .sf-custom-media__list {
   display: flex;
   flex-direction: column;

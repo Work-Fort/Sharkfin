@@ -485,7 +485,8 @@ export class SharkfinClient extends Emitter {
 
   private toCustomAsset(raw: any): CustomMediaAsset {
     const { redacted: _, ...asset } = this.toCustomRef(raw);
-    return { ...asset, bytes: Number(raw.bytes ?? 0), createdAt: raw.created_at ?? "" };
+    const scope = raw.scope === "CUSTOM_MEDIA_SCOPE_TEAM" ? "team" : "fort";
+    return { ...asset, scope, ...(raw.team_id ? { teamId: raw.team_id } : {}), bytes: Number(raw.bytes ?? 0), createdAt: raw.created_at ?? "" };
   }
 
   /** Convert the custom media of a message whose own keys are camelCase already. */
@@ -1440,6 +1441,9 @@ export class SharkfinClient extends Emitter {
     if (opts.cursor) q.set("cursor", opts.cursor);
     if (opts.limit != null) q.set("limit", String(opts.limit));
     if (opts.includeRetired) q.set("include_retired", "true");
+    if (opts.scope) q.set("scope", `CUSTOM_MEDIA_SCOPE_${opts.scope.toUpperCase()}`);
+    if (opts.teamId) q.set("team_id", opts.teamId);
+    if (opts.mine) q.set("mine", "true");
     const data = await this.customMediaHttp("/api/v1/custom-media" + (q.size ? `?${q}` : ""));
     return {
       assets: (data.assets ?? []).map((a: unknown) => this.toCustomAsset(a)),
@@ -1447,10 +1451,14 @@ export class SharkfinClient extends Emitter {
     };
   }
 
-  /** Upload a WebP image as a custom emoji or sticker for everyone. Needs emoji:manage. */
+  /**
+   * Upload a WebP image as a custom emoji or sticker. For the whole fort it needs emoji:manage; for a team, emoji:upload
+   * and being in it.
+   */
   async uploadCustomMedia(file: Blob, opts: UploadCustomMediaOptions): Promise<CustomMediaAsset> {
     const form = new FormData();
-    form.append("scope", "CUSTOM_MEDIA_SCOPE_FORT");
+    form.append("scope", opts.teamId ? "CUSTOM_MEDIA_SCOPE_TEAM" : "CUSTOM_MEDIA_SCOPE_FORT");
+    if (opts.teamId) form.append("team_id", opts.teamId);
     form.append("kind", toWireKind(opts.kind));
     form.append("name", opts.name);
     form.append("alt_text", opts.altText);
@@ -1459,7 +1467,7 @@ export class SharkfinClient extends Emitter {
     return this.toCustomAsset(await this.http("/api/v1/custom-media", { method: "POST", body: form, signal: opts.signal }));
   }
 
-  /** Rename an asset or change its alt text. Needs emoji:manage. */
+  /** Rename an asset or change its alt text. Needs emoji:manage, or to have uploaded it for a team one is still in. */
   async updateCustomMedia(id: string, changes: { name?: string; altText?: string }): Promise<CustomMediaAsset> {
     const body = {
       ...(changes.name != null ? { name: changes.name } : {}),
@@ -1468,7 +1476,7 @@ export class SharkfinClient extends Emitter {
     return this.toCustomAsset(await this.customMediaHttp(`/api/v1/custom-media/${encodeURIComponent(id)}`, "PATCH", body));
   }
 
-  /** Retire an asset for good. Its name becomes free. Needs emoji:manage. */
+  /** Retire an asset for good. Its name becomes free. Needs the same as updateCustomMedia. */
   async retireCustomMedia(id: string): Promise<void> {
     await this.customMediaHttp(`/api/v1/custom-media/${encodeURIComponent(id)}`, "DELETE");
   }

@@ -130,8 +130,19 @@ func (s *Store) ListCustomMedia(f domain.CustomMediaFilter) ([]domain.CustomMedi
 	if !f.IncludeRetired {
 		where = append(where, "m.retired_at IS NULL")
 	}
-	if f.FortOnly {
-		where = append(where, "m.scope = 'fort'")
+	if f.CreatedByID != "" {
+		arg("m.created_by = %", f.CreatedByID)
+	}
+	if a := f.Audience; a != nil {
+		scopes := []string{"FALSE"}
+		if a.Fort {
+			scopes = append(scopes, "m.scope = 'fort'")
+		}
+		for _, id := range a.TeamIDs {
+			args = append(args, id)
+			scopes = append(scopes, fmt.Sprintf("(m.scope = 'team' AND m.team_id = %s%d)", "$", len(args)))
+		}
+		where = append(where, "("+strings.Join(scopes, " OR ")+")")
 	}
 	if f.BeforeNum > 0 {
 		arg("m.num < %", f.BeforeNum)

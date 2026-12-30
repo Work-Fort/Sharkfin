@@ -158,7 +158,7 @@ export function pickedFromSpans(body: string, spans: CustomSend['customEmojiSpan
 // --- Live changes ---
 
 function changedRef(ref: CustomMediaRef, asset: CustomMediaAsset): CustomMediaRef {
-  const { bytes: _bytes, createdAt: _createdAt, mediaUrl, stillUrl, ...rest } = asset;
+  const { bytes: _bytes, createdAt: _createdAt, scope: _scope, teamId: _teamId, mediaUrl, stillUrl, ...rest } = asset;
   return { ...rest, ...(mediaUrl ? { mediaUrl } : {}), ...(stillUrl ? { stillUrl } : {}), redacted: ref.redacted };
 }
 
