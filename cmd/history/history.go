@@ -60,6 +60,7 @@ type message struct {
 	From        string
 	FromType    string
 	Body        string
+	SentAt      string // RFC 3339 UTC; empty from older servers
 	Attach      []media.TagInfo
 	raw         json.RawMessage
 }
@@ -72,12 +73,13 @@ func (m *message) UnmarshalJSON(b []byte) error {
 		From        string          `json:"from"`
 		FromType    string          `json:"from_type"`
 		Body        string          `json:"body"`
+		SentAt      string          `json:"sent_at"`
 		Attach      []media.TagInfo `json:"attachments"`
 	}
 	if err := json.Unmarshal(b, &v); err != nil {
 		return err
 	}
-	*m = message{ID: v.ID, Seq: v.Seq, ChannelType: v.ChannelType, From: v.From, FromType: v.FromType, Body: v.Body, Attach: v.Attach, raw: append(json.RawMessage(nil), b...)}
+	*m = message{ID: v.ID, Seq: v.Seq, ChannelType: v.ChannelType, From: v.From, FromType: v.FromType, Body: v.Body, SentAt: v.SentAt, Attach: v.Attach, raw: append(json.RawMessage(nil), b...)}
 	return nil
 }
 
@@ -91,6 +93,11 @@ func NewHistoryCmd() *cobra.Command {
 		Long: `Reads messages from a channel or DM, oldest first. It shows every message,
 whatever your watch level, and does not move your read or watch cursors.
 Public channels can be read without joining.
+
+Each line shows the message number, the time it was sent (UTC), the sender and
+the text:
+
+  [#general#42] 2026-12-30T10:57:09Z alice (user): hello
 
 --before, --after and --around take the per-channel message number, the N in
 #channel#N. Use --by-id to page by global message ID instead (the id= shown by
@@ -301,6 +308,9 @@ func write(opts *options, channel string, msgs []message) error {
 		ref := fmt.Sprintf("[id=%d] %s", m.ID, target)
 		if m.Seq > 0 {
 			ref = fmt.Sprintf("[%s#%d]", target, m.Seq)
+		}
+		if m.SentAt != "" {
+			ref += " " + m.SentAt
 		}
 		if _, err := fmt.Fprintf(opts.out, "%s %s (%s): %s\n",
 			ref, m.From, firstNonEmpty(m.FromType, "user"), media.WithTags(lineCollapse.Replace(m.Body), m.Attach)); err != nil {

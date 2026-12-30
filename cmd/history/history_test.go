@@ -162,6 +162,45 @@ func TestHistoryOutput(t *testing.T) {
 	require.Equal(t, "[]\n", out)
 }
 
+func TestHistoryOutputSentAt(t *testing.T) {
+	const sentAt = "2026-12-30T10:57:09Z"
+	for _, tc := range []struct {
+		name string
+		msg  map[string]any
+		want string
+	}{
+		{"channel", map[string]any{"id": 102, "seq": 2, "channel_type": "channel", "from": "alice", "from_type": "agent", "body": "line\n2", "sent_at": sentAt},
+			"[#ops#2] 2026-12-30T10:57:09Z alice (agent): line 2\n"},
+		{"dm", map[string]any{"id": 102, "seq": 2, "channel_type": "dm", "from": "alice", "body": "hi", "sent_at": sentAt},
+			"[dm:ops#2] 2026-12-30T10:57:09Z alice (user): hi\n"},
+		{"no seq", map[string]any{"id": 102, "from": "alice", "body": "hi", "sent_at": sentAt},
+			"[id=102] #ops 2026-12-30T10:57:09Z alice (user): hi\n"},
+		{"omitted", map[string]any{"id": 102, "seq": 2, "channel_type": "channel", "from": "alice", "from_type": "agent", "body": "line\n2"},
+			"[#ops#2] alice (agent): line 2\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_ = json.NewEncoder(w).Encode([]map[string]any{tc.msg})
+			}))
+			t.Cleanup(srv.Close)
+			out, err := run(t, srv.URL, "ops")
+			require.NoError(t, err)
+			require.Equal(t, tc.want, out)
+
+			out, err = run(t, srv.URL, "ops", "--format", "json")
+			require.NoError(t, err)
+			var got []map[string]any
+			require.NoError(t, json.Unmarshal([]byte(out), &got))
+			require.Len(t, got, 1)
+			if want, ok := tc.msg["sent_at"]; ok {
+				require.Equal(t, want, got[0]["sent_at"])
+			} else {
+				require.NotContains(t, got[0], "sent_at")
+			}
+		})
+	}
+}
+
 func TestHistoryFlagValidation(t *testing.T) {
 	srv := fakeServer(t, nil)
 	for _, args := range [][]string{
