@@ -177,9 +177,9 @@ for (const host of ['standalone', 'scope'] as const) {
     test(`pictures of a team set, dark and light: ${host}, ${size}`, async ({ page }) => {
       test.skip(!SHOTS, 'only when CUSTOM_MEDIA_SHOTS_DIR is set');
       test.setTimeout(90_000);
-      const team = await upload(tokens().mate, `gold-star-${host[0]}${size[0]}`, { altText: 'A gold star' });
-      await upload(manager(), `gold-star-${host[0]}${size[0]}`, { team: false, altText: 'A gold star' });
-      const rocket = await upload(tokens().mate, `liftoff-${host[0]}${size[0]}`, { kind: 'STICKER', file: 'sticker-rocket.webp', altText: 'A rocket' });
+      const team = await upload(tokens().mate, `gold-star-${host[1]}${size[0]}`, { altText: 'A gold star' });
+      await upload(manager(), `gold-star-${host[1]}${size[0]}`, { team: false, altText: 'A gold star' });
+      const rocket = await upload(tokens().mate, `liftoff-${host[1]}${size[0]}`, { kind: 'STICKER', file: 'sticker-rocket.webp', altText: 'A rocket' });
       await sendEmoji('The new logo is ready', team, tokens().mate);
       await request('send_message', { channel, body: `:${rocket.name}:`, sticker_id: rocket.id }, tokens().mate);
       for (const theme of ['dark', 'light'] as const) {
