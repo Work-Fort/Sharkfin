@@ -45,11 +45,13 @@ func TestE2E_PolicyCLI(t *testing.T) {
 	run(true, "Saved revision 2", "policy", "group", "add-member", "devs", "bob")
 	run(true, "Saved revision 3", "policy", "rule", "add", "--principal", "group:devs", "--capability", "sharkfin:channel:read", "--scope", "channel=general")
 	run(true, "channels/general/read", "policy", "rule", "list")
+	run(true, "Saved revision 4", "policy", "rule", "add", "--principal", "group:agent-operations", "--capability", "sharkfin:channel:write", "--scope", "channel=trellis-*")
+	run(true, "channels/trellis-*/write", "policy", "rule", "list")
 	run(false, "protected capability manage_roles", "policy", "rule", "add", "--id", "x", "--principal", "bob", "--capability", "manage_roles")
 	run(false, "only super_admin can modify groups.admin", "policy", "group", "add-member", "admin", "bob")
 	run(false, "only super_admin", "policy", "rollback", "1")
-	run(true, "Compared 2 identities under revision 3", "policy", "activation", "preview")
-	run(false, "only super_admin", "policy", "activation", "activate", "--base-revision", "3", "--report-sha256", "x")
+	run(true, "Compared 2 identities under revision 4", "policy", "activation", "preview")
+	run(false, "only super_admin", "policy", "activation", "activate", "--base-revision", "4", "--report-sha256", "x")
 
 	code, raw := d.request(t, flowKey, http.MethodGet, "/ui/health", "")
 	if code != http.StatusOK || !strings.Contains(string(raw), `"workfort.policy.v1":"/api/v1/policy/shared"`) {

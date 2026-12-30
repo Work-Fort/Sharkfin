@@ -270,8 +270,6 @@ func TestSharedPolicyDelegatedRefusals(t *testing.T) {
 		"new admin":             draft(`"admin": ["infra"]`, `"admin": ["infra", "bob"]`),
 		"admin into a group":    draft(`"human": ["bob"`, `"human": ["infra", "bob"`),
 		"database-only admin":   draft(`"dbadmin", `, ``),
-		"private channel":       draft(`"read": ["bob"]`, `"read": ["bob", "carol"]`),
-		"wildcard channel":      draft(`{"channel": "general"`, `{"channel": "gen*", "read": ["carol"]}, {"channel": "general"`),
 		"share":                 draft(`{"channel": "general"`, `{"channel": "random", "share": ["carol"]}, {"channel": "general"`),
 		"held handle":           draft(`"sharkfin_tests"`, `"handles": [{"handle": "held", "claim": ["carol"]}], "sharkfin_tests"`),
 		"handle that is a name": draft(`"sharkfin_tests"`, `"handles": [{"handle": "bob", "claim": ["carol"]}], "sharkfin_tests"`),
@@ -301,6 +299,91 @@ func TestSharedPolicyDelegatedRefusals(t *testing.T) {
 	raw = strings.Replace(raw, `"dms": null, `, ``, 1)
 	e.put("infra", raw, proto.Int64(1), 200)
 	require.EqualValues(t, 2, e.latest())
+}
+
+// A delegated admin manages the rules of every channel, for any group, on every
+// route that saves. Who is an administrator and the protected capabilities stay
+// with super admins, and others may save nothing.
+func TestDelegatedAdminManagesChannelRules(t *testing.T) {
+	const anchor = `{"channel": "general"`
+	base := strings.Replace(sharedTestPolicy, `"devs": ["bob"]`, `"devs": ["bob"], "agent-operations": ["infra", "bob"]`, 1)
+	hujson := func(who string, e *policyEnv, raw string) *httptest.ResponseRecorder {
+		body, err := json.Marshal(map[string]string{"policy": raw})
+		require.NoError(t, err)
+		return e.do(who, "PUT", "/api/v1/admin/policy", string(body))
+	}
+	shared := func(who string, e *policyEnv, raw string) *httptest.ResponseRecorder {
+		body, err := wire.Marshal(&policyv1.ReplacePolicyRequest{Draft: hujsonDraft(raw)})
+		require.NoError(t, err)
+		return e.do(who, "PUT", "/api/v1/policy/shared", string(body))
+	}
+	// What the CLI and the admin UI send.
+	structured := func(who string, e *policyEnv, raw string) *httptest.ResponseRecorder {
+		pol, err := policy.Parse([]byte(raw))
+		require.NoError(t, err)
+		draft, err := pol.Shared()
+		require.NoError(t, err)
+		body, err := wire.Marshal(&policyv1.ReplacePolicyRequest{Draft: &policyv1.PolicyDraft{Source: &policyv1.PolicyDraft_Policy{Policy: draft}}})
+		require.NoError(t, err)
+		return e.do(who, "PUT", "/api/v1/policy/shared", string(body))
+	}
+	for route, save := range map[string]func(string, *policyEnv, string) *httptest.ResponseRecorder{"admin": hujson, "shared": shared, "structured": structured} {
+		for _, activated := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s activated=%t", route, activated), func(t *testing.T) {
+				start := base
+				if activated {
+					start = strings.Replace(base, `"sharkfin_tests"`, `"sharkfin": [{"id": "admins", "principals": ["group:admin"], "capabilities": ["sharkfin:policy:delegate"]}, {"id": "users", "principals": ["type:user", "type:agent"], "capabilities": ["sharkfin:channel:read"]}], "sharkfin_tests"`, 1)
+				}
+				e := newPolicyEnv(t, start)
+				if activated {
+					e.mustActivate()
+				}
+				ops := policy.Person{Subject: e.ids["bob"].AuthID, Username: "bob"}
+				for _, channel := range []string{"trellis", "trellis-*", "random", "vault"} {
+					name := strings.Replace(channel, "*", "x", 1)
+					with := strings.Replace(start, anchor, `{"channel": "`+channel+`", "read": ["group:agent-operations"], "write": ["group:agent-operations"]}, `+anchor, 1)
+					changed := strings.Replace(with, `"write": ["group:agent-operations"]`, `"manage": ["group:agent-operations"]`, 1)
+
+					before := e.latest()
+					for _, who := range []string{"bob", "nobody"} {
+						require.Equal(t, 403, save(who, e, with).Code, "%s %s", who, channel)
+					}
+					require.Equal(t, before, e.latest())
+
+					rec := save("infra", e, with)
+					require.Equal(t, 200, rec.Code, rec.Body.String())
+					require.True(t, e.rel.Current().CanChannel(ops, name, "write"), channel)
+					rec = save("infra", e, changed)
+					require.Equal(t, 200, rec.Code, rec.Body.String())
+					require.False(t, e.rel.Current().CanChannel(ops, name, "write"), channel)
+					require.True(t, e.rel.Current().CanChannel(ops, name, "manage"), channel)
+					rec = save("infra", e, start)
+					require.Equal(t, 200, rec.Code, rec.Body.String())
+					require.False(t, e.rel.Current().CanChannel(ops, name, "manage"), channel)
+					require.Equal(t, before+3, e.latest())
+				}
+
+				// A channel rule in the same draft doesn't carry anything else through.
+				with := strings.Replace(start, anchor, `{"channel": "trellis-*", "read": ["group:agent-operations"]}, `+anchor, 1)
+				before := e.latest()
+				for name, change := range map[string][2]string{
+					"new admin":            {`"admin": ["infra"]`, `"admin": ["infra", "bob"]`},
+					"removed admin":        {`"admin": ["infra"]`, `"admin": []`},
+					"new super admin":      {`"super_admin": ["owner"]`, `"super_admin": ["owner", "infra"]`},
+					"removed super admin":  {`"super_admin": ["owner"]`, `"super_admin": ["dbsuper"]`},
+					"share":                {`"trellis-*", `, `"trellis-*", "share": ["group:agent-operations"], `},
+					"protected capability": {`"sharkfin_tests"`, `"wake": {"callers": ["group:agent-operations"]}, "sharkfin_tests"`},
+				} {
+					raw := strings.Replace(with, change[0], change[1], 1)
+					require.NotEqual(t, with, raw, name)
+					rec := save("infra", e, raw)
+					require.Equal(t, 403, rec.Code, "%s: %s", name, rec.Body.String())
+					require.Contains(t, rec.Body.String(), "only super_admin", name)
+				}
+				require.Equal(t, before, e.latest())
+			})
+		}
+	}
 }
 
 // Managing a public channel is a routine grant, so it must not bring the

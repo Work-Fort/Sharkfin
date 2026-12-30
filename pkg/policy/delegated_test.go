@@ -28,11 +28,9 @@ const delegatedBase = `{
 }`
 
 func delegatedCtx() DelegatedContext {
-	channels := map[string]ChannelInfo{"general": {Name: "general", Public: true}, "random": {Name: "random", Public: true}, "secret": {Name: "secret"}, "vault": {Name: "vault"}}
 	return DelegatedContext{
 		Admins:      []Person{{Subject: "owner", Username: "owner"}, {Subject: "infra", Username: "infra", TokenGroups: []string{"sso-ops"}}},
 		IsAdmin:     func(e string) bool { return e == "owner" || e == "infra" },
-		Channel:     func(ref string) (ChannelInfo, bool) { ch, ok := channels[ref]; return ch, ok },
 		HandleTaken: func(h string) bool { return h == "held" },
 	}
 }
@@ -53,12 +51,25 @@ func TestCheckDelegated(t *testing.T) {
 		{"hide from autocomplete", `"other"`, `"autocomplete": {"hide": ["bot-x"]}, "other"`, ""},
 		{"add a test", `"sharkfin_tests": [`, `"sharkfin_tests": [{"name": "new", "principal": "bob", "deny": ["policy_x"]}, `, ""},
 
+		// Every channel rule, whatever the channel and whoever it names.
+		{"pattern", `{"channel": "secret"`, `{"channel": "trellis-*", "read": ["bob"], "write": ["bob"], "manage": ["bob"]}, {"channel": "secret"`, ""},
+		{"admin group in a rule", `{"channel": "secret"`, `{"channel": "trellis", "read": ["group:mixed"], "write": ["group:mixed"], "manage": ["group:mixed"]}, {"channel": "secret"`, ""},
+		{"admin group in a pattern", `{"channel": "secret"`, `{"channel": "trellis-*", "read": ["group:mixed"], "write": ["group:mixed"]}, {"channel": "secret"`, ""},
+		{"sign-in group of an admin", `{"channel": "secret"`, `{"channel": "trellis-*", "read": ["group:sso-ops"]}, {"channel": "secret"`, ""},
+		{"an admin by name", `{"channel": "secret"`, `{"channel": "random", "read": ["infra", "owner"]}, {"channel": "secret"`, ""},
+		{"locked groups in a rule", `{"channel": "secret"`, `{"channel": "trellis-*", "read": ["group:admin", "group:super_admin"]}, {"channel": "secret"`, ""},
+		{"everyone in a rule", `{"channel": "secret"`, `{"channel": "random", "read": ["*"]}, {"channel": "secret"`, ""},
+		{"private channel rule", `{"channel": "secret", "read": ["ann"]}`, `{"channel": "secret", "read": ["ann", "bob"]}`, ""},
+		{"rule for all channels", `"manage": ["group:admin"]}`, `"manage": ["group:admin", "group:mixed"]}`, ""},
+		{"remove a rule", `{"channel": "general", "read": ["group:devs"], "write": ["group:devs"]},`, ``, ""},
+
 		// Rule 1: protected capabilities.
 		{"grant by legacy name", `["sharkfin:message:send"]`, `["sharkfin:message:send", "manage_roles"]`, "super_admin"},
 		{"grant *", `"sharkfin": [`, `"sharkfin": [{"id": "x", "principals": ["bob"], "capabilities": ["*"]},`, "protected capability *"},
 		{"grant sharkfin:*", `"sharkfin": [`, `"sharkfin": [{"id": "x", "principals": ["bob"], "capabilities": ["sharkfin:*:admin"]},`, "protected capability"},
 		{"grant by alias", `"sharkfin": [`, `"sharkfin": [{"id": "x", "principals": ["bob"], "capabilities": ["manage_roles"]},`, "protected capability manage_roles"},
 		{"share", `{"channel": "secret"`, `{"channel": "random", "share": ["bob"]}, {"channel": "secret"`, "protected capability"},
+		{"share on a pattern", `{"channel": "secret"`, `{"channel": "trellis-*", "read": ["bob"], "share": ["group:mixed"]}, {"channel": "secret"`, "protected capability"},
 		{"wake", `"subscribers": ["ann"]`, `"subscribers": ["ann", "bob"]`, "super_admin"},
 		{"take wake away", `"subscribers": ["ann"]`, `"subscribers": []`, "super_admin"},
 		{"join a protected group", `"wake": {"subscribers": ["ann"]}`, `"wake": {"subscribers": ["ann", "group:devs"]}`, "super_admin"},
@@ -68,10 +79,6 @@ func TestCheckDelegated(t *testing.T) {
 		{"add the super admin to a group", `"devs": ["ann"]`, `"devs": ["ann", "owner"]`, "devs"},
 		{"remove an admin from a group", `"mixed": ["infra", "ann"]`, `"mixed": ["ann"]`, "mixed"},
 		{"change a group that has an admin", `"mixed": ["infra", "ann"]`, `"mixed": ["infra", "ann", "bob"]`, "mixed"},
-		{"name an admin in a rule", `{"channel": "secret"`, `{"channel": "random", "read": ["infra"]}, {"channel": "secret"`, "administrator"},
-		{"name an admin's group in a rule", `{"channel": "secret"`, `{"channel": "random", "read": ["group:mixed"]}, {"channel": "secret"`, "administrator"},
-		{"name an admin's sign-in group", `{"channel": "secret"`, `{"channel": "random", "read": ["group:sso-ops"]}, {"channel": "secret"`, "administrator"},
-		{"everyone in a rule", `{"channel": "secret"`, `{"channel": "random", "read": ["*"]}, {"channel": "secret"`, "everyone"},
 		{"dm to an admin", `"to": ["bob"]`, `"to": ["bob", "infra"]`, "administrator"},
 
 		// Rule 3: who is an administrator.
@@ -80,10 +87,6 @@ func TestCheckDelegated(t *testing.T) {
 		{"remove the admins' rule", `{"id": "admins", "principals": ["group:admin"], "capabilities": ["sharkfin:policy:delegate"]},`, ``, "super_admin"},
 
 		// Outside the routine boundary.
-		{"wildcard channel", `"manage": ["group:admin"]}`, `"manage": ["group:admin"]}, {"channel": "gen*", "read": ["bob"]}`, "pattern"},
-		{"private channel", `{"channel": "secret", "read": ["ann"]}`, `{"channel": "secret", "read": ["ann", "bob"]}`, "private"},
-		{"new private channel rule", `{"channel": "secret"`, `{"channel": "vault", "read": ["bob"]}, {"channel": "secret"`, "private"},
-		{"unknown channel", `{"channel": "secret"`, `{"channel": "nope", "read": ["bob"]}, {"channel": "secret"`, "no such public channel"},
 		{"held handle", `"claim": ["ann"]}`, `"claim": ["ann"]}, {"handle": "held", "claim": ["bob"]}`, "held or reserved"},
 		{"reserved handle", `"claim": ["ann"]}`, `"claim": ["ann", "bob"]}`, "reserved"},
 		{"wildcard handle", `"claim": ["ann"]}`, `"claim": ["ann"]}, {"handle": "new-*", "claim": ["bob"]}`, "pattern"},
@@ -315,5 +318,41 @@ func TestCheckDelegated_StrictDMs(t *testing.T) {
 			require.ErrorContains(t, err, tc.refused)
 			require.ErrorContains(t, err, "strict sender")
 		})
+	}
+}
+
+// Adding, changing and removing channel rules is the same routine change, and
+// so is editing the members of a group that those rules name.
+func TestCheckDelegated_ChannelRules(t *testing.T) {
+	const anchor = `{"channel": "secret"`
+	doc := func(rules string) string { return strings.Replace(delegatedBase, anchor, rules+anchor, 1) }
+	check := func(before, after string) error {
+		return CheckDelegated(parsePeople(t, before), []byte(before), parsePeople(t, after), []byte(after), delegatedCtx())
+	}
+	for _, channel := range []string{"trellis", "trellis-*", "secret", "*"} {
+		t.Run(channel, func(t *testing.T) {
+			without := doc("")
+			with := doc(`{"channel": "` + channel + `", "read": ["group:mixed", "group:devs"], "write": ["group:mixed"], "manage": ["group:devs"]}, `)
+			changed := strings.Replace(with, `"write": ["group:mixed"]`, `"write": ["group:mixed", "bob"]`, 1)
+			require.NotEqual(t, with, changed)
+			require.NoError(t, check(without, with), "add")
+			require.NoError(t, check(with, changed), "change")
+			require.NoError(t, check(with, without), "remove")
+			require.NoError(t, check(with, strings.Replace(with, `"devs": ["ann"]`, `"devs": ["ann", "bob"]`, 1)), "member of a group it names")
+		})
+	}
+
+	// Who may share stays, but the rest of such a rule may change.
+	shared := doc(`{"channel": "trellis-*", "read": ["ann"], "share": ["group:devs"]}, `)
+	require.NoError(t, check(shared, strings.Replace(shared, `"read": ["ann"], "share"`, `"read": ["ann", "group:mixed"], "share"`, 1)))
+	for name, after := range map[string]string{
+		"remove the rule":       doc(""),
+		"take share away":       strings.Replace(shared, `"share": ["group:devs"]`, `"share": []`, 1),
+		"give share to more":    strings.Replace(shared, `"share": ["group:devs"]`, `"share": ["group:devs", "bob"]`, 1),
+		"widen the pattern":     strings.Replace(shared, `"trellis-*"`, `"t*"`, 1),
+		"join the shared group": strings.Replace(shared, `"devs": ["ann"]`, `"devs": ["ann", "bob"]`, 1),
+	} {
+		require.NotEqual(t, shared, after, name)
+		require.ErrorContains(t, check(shared, after), "protected capability "+CapChannelShare, name)
 	}
 }
