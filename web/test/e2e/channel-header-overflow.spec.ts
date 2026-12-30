@@ -4,7 +4,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { join } from 'path';
 import { actionItems, actionsButton, channelHeader, chooseAction } from './channel-actions';
-import { archiveChannel, channelWith } from './image-viewer';
+import { archiveChannel, request } from './image-viewer';
 import { getConfig, openScopeHost } from './scope-host';
 
 test.use({ viewport: { width: 1600, height: 900 } });
@@ -18,8 +18,10 @@ test.afterAll(async () => {
 });
 
 async function open(page: Page, where: 'standalone' | 'scope', theme: 'dark' | 'light') {
-  const { daemonAddr, adminToken, aliceToken } = getConfig();
-  const channel = await channelWith(getConfig(), 'overflow', [aliceToken]);
+  const { daemonAddr, adminToken } = getConfig();
+  const channel = `overflow-${where}-${theme}-${Date.now().toString(36)}`;
+  // In a team: "Set team" is offered only where there is a team to choose.
+  await request(getConfig(), adminToken, 'channel_create', { name: channel, public: true, team: 'workfort' });
   channels.push(channel);
   await page.emulateMedia({ colorScheme: theme });
   await page.addInitScript((t) => {

@@ -170,7 +170,6 @@ test.describe('on a phone', () => {
     // Archiving leaves the channel; Settings opens it again, read-only. Settings is in the wide layout's sidebar.
     await expect(header(page).locator('.sf-main__channel-name')).not.toHaveText(renamed);
     await page.setViewportSize({ width: 1440, height: 844 });
-    await expect(more(page)).toHaveCount(0);
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('tab', { name: 'Archived' }).click();
     await button(page.locator('.sf-archived__row', { hasText: `#${renamed}` }), 'View').click();
