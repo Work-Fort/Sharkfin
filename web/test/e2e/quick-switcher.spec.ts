@@ -80,7 +80,7 @@ test('a starred row shows the sidebar star and says "Starred"', async ({ page })
     await expect(row).toHaveCount(1);
     await expect(row.locator('.sf-star--on')).toBeVisible();
     expect(await look(row.locator('.sf-star--on'))).toEqual(sidebarLook);
-    await expect(row).toMatchAriaSnapshot(`- button: "# ${channel} Starred"`);
+    await expect(row).toMatchAriaSnapshot(`- button "# ${channel} Starred"`);
     expect(await row.ariaSnapshot()).not.toContain('★');
     // The hidden text stays inside its row, so it can't add scrolling to the dialog.
     expect(

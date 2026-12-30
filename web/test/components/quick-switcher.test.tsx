@@ -227,7 +227,7 @@ describe('QuickSwitcher', () => {
       const row = el.querySelectorAll<HTMLElement & { updateComplete: Promise<unknown> }>('void-list-item')[1];
       await row.updateComplete;
       expect(row.getAttribute('role')).toBe('button');
-      row.focus();
+      row.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
       await row.updateComplete;
       expect(row.getAttribute('aria-current')).toBe('true');
       row.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
