@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/infra"
 )
 
 // --- --for names a user that exists ---
@@ -104,61 +106,130 @@ func TestRecordCardAction_SameClickTwiceDirectlyStoresOneActionAndOneReply(t *te
 
 // --- an update and a click at the same moment, many times ---
 
+// cardRaceStore lets a test act at two points of a click: when the handler's
+// own checks have passed, and while the click's transaction is open.
+type cardRaceStore struct {
+	domain.Store
+	beforeRecord func()
+	inRecord     func()
+}
+
+func (s *cardRaceStore) RecordCardAction(in domain.CardActionInput) (domain.CardActionResult, error) {
+	if s.beforeRecord != nil {
+		s.beforeRecord()
+	}
+	build := in.Build
+	in.Build = func(actionID int64) (domain.NewMessage, error) {
+		if s.inRecord != nil {
+			s.inRecord()
+		}
+		return build(actionID)
+	}
+	return s.Store.RecordCardAction(in)
+}
+
 func TestCardAction_UpdateAndClickRace_ManyRounds(t *testing.T) {
+	t.Run("sqlite", func(t *testing.T) { testUpdateAndClickRace(t, openStatsSQLite(t)) })
+	t.Run("postgres", func(t *testing.T) {
+		dsn := os.Getenv("SHARKFIN_DB")
+		if !strings.HasPrefix(dsn, "postgres") {
+			t.Skip("SHARKFIN_DB is not a Postgres DSN")
+		}
+		store, err := infra.Open(postgresSchema(t, dsn))
+		require.NoError(t, err)
+		testUpdateAndClickRace(t, store)
+	})
+}
+
+func testUpdateAndClickRace(t *testing.T, inner domain.Store) {
+	t.Cleanup(func() { inner.Close() })
 	old := cardActionLimiter
 	cardActionLimiter = newActionLimiter(1000, time.Minute)
 	t.Cleanup(func() { cardActionLimiter = old })
-	c := newCardFx(t, nil)
-	var clickWon, updateWon int
-	rounds := 0
-	// At least 50 rounds, and on until the click has won once and the update
-	// has won once (at most 400): both outcomes must be seen, not hoped for.
-	for round := 0; round < 400 && (round < 50 || clickWon == 0 || updateWon == 0); round++ {
-		rounds++
-		if round > 0 {
-			c.send(t, "design", nil)
-		}
-		rev, err := c.store.GetCardRevision(c.id, 1)
+	store := &cardRaceStore{Store: inner}
+	c := newCardFxOn(t, newPromptFixtureOn(t, store, NewHub(domain.NewEventBus())), nil)
+
+	// play sends a card, clicks it and updates it once. arrange sets the
+	// store's hooks, which must run update exactly once; updated is closed
+	// when the update is done. It returns the status of the click.
+	play := func(t *testing.T, click string, arrange func(update func(), updated <-chan struct{})) int {
+		t.Helper()
+		store.beforeRecord, store.inRecord = nil, nil
+		c.send(t, "design", nil)
+		rev, err := store.GetCardRevision(c.id, 1)
 		require.NoError(t, err)
-		click := fmt.Sprintf("race-%d", round)
-		var wg sync.WaitGroup
-		var code int
+		updated := make(chan struct{})
 		var updErr error
-		wg.Add(2)
-		go func() {
-			defer wg.Done()
-			code, _ = c.act(c.bob, actionBody(click, "ok", "approve", nil))
-		}()
-		go func() {
-			defer wg.Done()
-			// 0 to 38 ms: the click takes a few milliseconds (more under -race), so
-			// the click wins the early rounds and the update the late ones.
-			time.Sleep(time.Duration(round%20) * 2 * time.Millisecond)
-			_, updErr = c.store.AppendCardRevision(c.id, 1, strings.Replace(rev.Card, "Approve", "Approve v2", 1), false)
-		}()
-		wg.Wait()
-		require.NoError(t, updErr)
-		latest, err := c.store.GetCardRevision(c.id, 0)
+		arrange(func() {
+			defer close(updated)
+			_, updErr = store.AppendCardRevision(c.id, 1, strings.Replace(rev.Card, "Approve", "Approve v2", 1), false)
+		}, updated)
+		code, out := c.act(c.bob, actionBody(click, "ok", "approve", nil))
+		select {
+		case <-updated:
+		case <-time.After(30 * time.Second):
+			t.Fatalf("%s: the update did not finish (click: %d %v)", click, code, out)
+		}
+		require.NoError(t, updErr, click)
+
+		latest, err := store.GetCardRevision(c.id, 0)
 		require.NoError(t, err)
-		require.Equal(t, 2, latest.Revision)
-		a, err := c.store.GetCardActionByClick(c.id, c.bob.ID, click)
+		require.Equal(t, 2, latest.Revision, click)
+		a, err := store.GetCardActionByClick(c.id, c.bob.ID, click)
 		switch code {
 		case http.StatusOK:
-			clickWon++
-			require.NoError(t, err, "round %d", round)
-			require.Equal(t, 1, a.Revision, "round %d: stored on the revision the person saw", round)
-			require.NotZero(t, a.ReplyMessageID)
+			require.NoError(t, err, click)
+			require.Equal(t, 1, a.Revision, "%s: stored on the revision the person saw", click)
+			require.NotZero(t, a.ReplyMessageID, click)
 		case http.StatusConflict:
-			updateWon++
-			require.ErrorIs(t, err, domain.ErrCardActionNotFound, "round %d: a refused click stores nothing", round)
+			require.ErrorIs(t, err, domain.ErrCardActionNotFound, "%s: a refused click stores nothing", click)
 		default:
-			t.Fatalf("round %d: unexpected status %d", round, code)
+			t.Fatalf("%s: unexpected status %d: %v", click, code, out)
 		}
+		return code
 	}
-	t.Logf("rounds: %d, click first: %d, update first: %d", rounds, clickWon, updateWon)
-	require.Equal(t, rounds, clickWon+updateWon)
-	require.Greater(t, clickWon, 0, "the click never won a round: that outcome was not checked")
-	require.Greater(t, updateWon, 0, "the update never won a round: that outcome was not checked")
+
+	const rounds = 10
+	t.Run("click first", func(t *testing.T) {
+		for round := range rounds {
+			overtook := false
+			code := play(t, fmt.Sprintf("click-first-%d", round), func(update func(), updated <-chan struct{}) {
+				// The update arrives while the click's transaction is open: it has to wait.
+				store.inRecord = func() {
+					go update()
+					select {
+					case <-updated:
+						overtook = true
+					case <-time.After(10 * time.Millisecond):
+					}
+				}
+			})
+			require.False(t, overtook, "round %d: the update finished inside the click's transaction", round)
+			require.Equal(t, http.StatusOK, code, "round %d", round)
+		}
+	})
+	t.Run("update first", func(t *testing.T) {
+		for round := range rounds {
+			// The update lands after the handler saw revision 1 as the latest:
+			// only the check in the click's transaction can refuse it.
+			code := play(t, fmt.Sprintf("update-first-%d", round), func(update func(), _ <-chan struct{}) {
+				store.beforeRecord = update
+			})
+			require.Equal(t, http.StatusConflict, code, "round %d", round)
+		}
+	})
+	t.Run("same moment", func(t *testing.T) {
+		// Either may win; play checks that the result is consistent.
+		clickWon := 0
+		for round := range rounds {
+			if play(t, fmt.Sprintf("race-%d", round), func(update func(), _ <-chan struct{}) {
+				store.beforeRecord = func() { go update() }
+			}) == http.StatusOK {
+				clickWon++
+			}
+		}
+		t.Logf("rounds: %d, click first: %d", rounds, clickWon)
+	})
 }
 
 // --- the leak test: every output, for a form with a context and data model ---

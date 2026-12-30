@@ -30,6 +30,8 @@ jobs:
 
   unit:
     runs-on: ubuntu-latest
+    # Above the 25m Go test timeout in .mise/tasks/test, so Go reports a hang.
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:17

@@ -41,6 +41,11 @@ type promptFixture struct {
 func newPromptFixture(t *testing.T) *promptFixture {
 	t.Helper()
 	store, hub, _ := notifTestSetup(t)
+	return newPromptFixtureOn(t, store, hub)
+}
+
+func newPromptFixtureOn(t *testing.T, store domain.Store, hub *Hub) *promptFixture {
+	t.Helper()
 	f := &promptFixture{store: store, hub: hub}
 	mk := func(name, typ string) *domain.Identity {
 		id, err := store.UpsertIdentity("uuid-"+name, name, name, typ, "user")
