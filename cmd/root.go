@@ -32,6 +32,7 @@ import (
 	"github.com/Work-Fort/sharkfin/cmd/setstate"
 	"github.com/Work-Fort/sharkfin/cmd/skills"
 	"github.com/Work-Fort/sharkfin/cmd/storage"
+	"github.com/Work-Fort/sharkfin/cmd/wakechannel"
 	"github.com/Work-Fort/sharkfin/cmd/watch"
 	"github.com/Work-Fort/sharkfin/cmd/who"
 	"github.com/Work-Fort/sharkfin/pkg/config"
@@ -166,6 +167,7 @@ func init() {
 	rootCmd.AddCommand(card.NewCardCmd())
 	rootCmd.AddCommand(channel.NewChannelCmd())
 	rootCmd.AddCommand(decisions.NewDecisionsCmd())
+	rootCmd.AddCommand(wakechannel.NewWakeChannelCmd())
 	rootCmd.AddCommand(handle.NewHandleCmd())
 	rootCmd.AddCommand(history.NewHistoryCmd())
 	rootCmd.AddCommand(attachment.NewAttachmentCmd())

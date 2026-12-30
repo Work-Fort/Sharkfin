@@ -77,20 +77,31 @@ async function shoot(page: Page, name: string): Promise<void> {
   }
 }
 
+/** Scrolls the message to the top or the center of the list, and returns how far off it is. */
+const scrollInList = (msg: Locator, to: 'top' | 'center'): Promise<number> =>
+  msg.evaluate((el, part) => {
+    const scroller = el.closest('.sf-messages')!;
+    const offset = () => {
+      const box = el.getBoundingClientRect();
+      const view = scroller.getBoundingClientRect();
+      return part === 'top' ? box.top - view.top : box.top + box.height / 2 - (view.top + view.height / 2);
+    };
+    scroller.scrollTop += offset();
+    return offset();
+  }, to);
+
 /** Checks the newest message, one in the middle of the list and the first visible one. */
 async function expectBarsAtTopRight(page: Page, shots: string): Promise<void> {
   const message = (n: number) => page.locator('.sf-msg', { hasText: `Message number ${n}` });
   await expectBarAtTopRight(page, message(24), 'newest message');
 
-  // Message 12 starts exactly at the list's top edge; 16 is then in the middle.
-  const top = await message(12).evaluate((el) => {
-    const scroller = el.closest('.sf-messages')!;
-    scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-    return el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
-  });
-  expect(Math.abs(top)).toBeLessThan(1);
+  // Centered by its own box: how far it is below another message depends on how the text wraps in the installed fonts.
+  expect(Math.abs(await scrollInList(message(16), 'center'))).toBeLessThan(1);
   await expectBarAtTopRight(page, message(16), 'middle message');
   await shoot(page, `middle-${shots}`);
+
+  // Message 12 starts exactly at the list's top edge.
+  expect(Math.abs(await scrollInList(message(12), 'top'))).toBeLessThan(1);
   await expectBarAtTopRight(page, message(12), 'first visible message');
   await shoot(page, `first-${shots}`);
 }

@@ -11,7 +11,9 @@ import { getConfig, openScopeHost } from './scope-host';
 
 const SHOTS = process.env.GHOST_SHOTS;
 
-test.use({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2 });
+// Wide enough for the channel header to show its actions as buttons, not in one menu (NARROW_WIDTH in
+// channel-header.tsx).
+test.use({ viewport: { width: 1440, height: 720 }, deviceScaleFactor: 2 });
 
 interface Mount {
   open: (page: Page) => Promise<unknown>;

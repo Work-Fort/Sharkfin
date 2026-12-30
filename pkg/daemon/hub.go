@@ -51,6 +51,9 @@ type Hub struct {
 	live liveConns
 
 	decisions decisionsNotice
+	// channelWakes returns the offline agents a new post wakes because they opted
+	// in for its channel, with the sender's verified type.
+	channelWakes func(channelID int64, fromType string, msg domain.MessageEvent) []domain.ChannelWake
 }
 
 // WSClient represents a connected WebSocket client.
@@ -373,6 +376,13 @@ func (h *Hub) SetMedia(m *MediaService) {
 	h.mu.Unlock()
 }
 
+// SetChannelWakes sets what decides which offline agents a new post wakes.
+func (h *Hub) SetChannelWakes(f func(channelID int64, fromType string, msg domain.MessageEvent) []domain.ChannelWake) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.channelWakes = f
+}
+
 // BroadcastMessage sends a message.new event to all connected members of a channel
 // and to non-member users explicitly @mentioned in a public channel. Each
 // recipient's notify value says whether their desktop should alert them.
@@ -497,6 +507,15 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 			d.Body, d.CustomEmojiSpans, d.CustomEmojis, d.Sticker = custom.body, custom.spans, custom.emojis, custom.sticker
 			frames[v] = marshalEvent("message.new", d)
 		}
+	}
+
+	// Decided and recorded before anyone can see the event, so that no
+	// subscriber's cursor passes a post that woke it.
+	h.mu.RLock()
+	wakes := h.channelWakes
+	h.mu.RUnlock()
+	if wakes != nil && h.bus != nil {
+		msgEvent.ChannelWakes = wakes(channelID, msg.FromType, msgEvent)
 	}
 
 	// Publish event for subscribers (webhooks, presence notifications, etc.).

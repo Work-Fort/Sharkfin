@@ -79,6 +79,23 @@ describe('ChannelHeader', () => {
     expect(variants({ archived: true })).toEqual(outlined('Unarchive'));
   });
 
+  it('offers Wake agents to operators, except in archived channels and DMs', () => {
+    const onWakeAgents = vi.fn();
+    const labels = (over: object) => {
+      const el = renderInto(() => (
+        <ChannelHeader name="ops" isPublic={false} onWakeAgents={onWakeAgents} can={(p) => p === 'manage_roles'} {...over} />
+      ));
+      const buttons = Array.from(el.querySelectorAll('void-button'));
+      buttons[0]?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      return buttons.map((b) => b.textContent?.trim());
+    };
+    expect(labels({})).toEqual(['Wake agents']);
+    expect(onWakeAgents).toHaveBeenCalledOnce();
+    expect(labels({ archived: true })).toEqual([]);
+    expect(labels({ isDM: true })).toEqual([]);
+    expect(labels({ can: () => false })).toEqual([]);
+  });
+
   it('offers Set team and Move only where they apply and to people allowed to', () => {
     const labels = (over: object, allowed = ['set_channel_team', 'move_channel']) => {
       const el = renderInto(() => (
