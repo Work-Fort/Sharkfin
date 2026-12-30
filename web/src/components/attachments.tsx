@@ -8,6 +8,7 @@ import { viewableKind, type DocumentKind } from '../lib/documents';
 import { formatDateLabel, formatFullTimestamp, formatTime, initialsFor } from '../lib/date';
 import { flattenBlocks, parseMarkdown } from '../lib/markdown';
 import { trackPlayer } from '../lib/media-remote';
+import { modelPicture } from '../lib/model-pictures';
 import { formatBytes, MAX_MODEL_BYTES, modelFormat, posterUrl, type ModelFormat } from '../lib/models';
 import { poolVideo, type VideoSlot } from '../lib/video-pool';
 import { prefersNativeVideoFullscreen, redirectVideoFullscreen, videoControlsList } from '../lib/video-fullscreen';
@@ -582,9 +583,16 @@ interface ModelFileProps extends FileProps {
   caption?: string;
 }
 
+/** The still picture of a model: `stored` beside the file on the server, or `drawn` here from the file. */
+type ModelPicture =
+  | { state: 'waiting' | 'drawing' | 'none' }
+  | { state: 'stored'; url: string; link: Link }
+  | { state: 'drawn'; url: string };
+
 /**
- * A 3D model: the still picture made when it was uploaded, or a card with its format, that opens it in 3D in the
- * message's gallery. Nothing is drawn in 3D in the message itself, however many models a channel has.
+ * A 3D model: a still picture, or a card with its format, that opens it in 3D in the message's gallery. The picture is
+ * the one made when it was uploaded; without one (sent by the CLI or an agent) it is drawn here once, as the card comes
+ * near. No 3D view stays in the message itself, however many models a channel has.
  */
 function ModelFile(props: ModelFileProps) {
   let box!: HTMLDivElement;
@@ -592,25 +600,74 @@ function ModelFile(props: ModelFileProps) {
   /** Whether its slide is on show, and with it the 3D view. */
   const [shown, setShown] = createSignal(false);
   const [content, setContent] = createSignal<ModelContentModule | null>(null);
-  const [poster, setPoster] = createSignal<Link | null>(null);
+  const [picture, setPicture] = createSignal<ModelPicture>({ state: 'waiting' });
   const [error, setError] = createSignal('');
   let disposed = false;
+  const gone = new AbortController();
+  let drawnUrl: string | undefined;
+  let unwatch: (() => void) | undefined;
   onCleanup(() => {
     disposed = true;
+    gone.abort();
+    unwatch?.();
+    if (drawnUrl) URL.revokeObjectURL(drawnUrl);
   });
 
   // The link in the message may lead to the object store, which knows nothing of the picture: one through the daemon.
-  async function getPoster(): Promise<void> {
+  async function getStored(): Promise<void> {
     const link = (await props.refreshLink?.(props.attachment.id, 'attachment', { proxy: true })) ?? null;
-    if (!disposed) setPoster(link?.url ? { ...link, url: posterUrl(link.url) } : null);
+    if (disposed) return;
+    if (link?.url) setPicture({ state: 'stored', url: posterUrl(link.url), link });
+    else drawWhenNear();
   }
-  onSettled(() => void getPoster());
-  /** It loads as it comes into view, which can be after its link has expired. Otherwise the model has no picture. */
-  function posterFailed(): void {
-    const link = poster();
-    if (link && isLinkExpired(link)) void getPoster();
-    else setPoster(null);
+  onSettled(() => void getStored());
+
+  let refreshed = false;
+  function pictureFailed(): void {
+    const p = picture();
+    // It loads as it comes into view, which can be after its link has expired. Otherwise the server has none.
+    if (p.state === 'stored' && isLinkExpired(p.link) && !refreshed) {
+      refreshed = true;
+      void getStored();
+    } else if (p.state === 'stored') drawWhenNear();
+    else setPicture({ state: 'none' });
   }
+
+  function drawWhenNear(): void {
+    setPicture({ state: 'waiting' });
+    if (typeof IntersectionObserver === 'undefined') {
+      void drawPicture();
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        observer.disconnect();
+        void drawPicture();
+      },
+      { root: box.closest('.sf-messages'), rootMargin: '200px' },
+    );
+    observer.observe(box);
+    unwatch = () => observer.disconnect();
+  }
+
+  async function drawPicture(): Promise<void> {
+    setPicture({ state: 'drawing' });
+    const { attachment, refreshLink } = props;
+    const drawn = await modelPicture(
+      attachment.id,
+      attachment.filename,
+      async (signal) => (await loadDocumentViewer()).fetchBytes(attachment, refreshLink, signal),
+      gone.signal,
+    );
+    if (disposed) return;
+    if (drawn) drawnUrl = URL.createObjectURL(drawn);
+    setPicture(drawnUrl ? { state: 'drawn', url: drawnUrl } : { state: 'none' });
+  }
+  const pictureSrc = () => {
+    const p = picture();
+    return 'url' in p ? p.url : undefined;
+  };
 
   const close = () => closeLightbox(lightbox.querySelector('void-lightbox-content') ?? lightbox);
 
@@ -658,16 +715,19 @@ function ModelFile(props: ModelFileProps) {
       >
         <void-lightbox-trigger>
           <button type="button" class="sf-model__preview" aria-haspopup="dialog" aria-label={`View ${props.attachment.filename} in 3D`}>
-            <Show
-              when={poster()}
-              fallback={
+            <Switch>
+              <Match when={pictureSrc()}>
+                <img class="sf-model__poster" alt="" width="640" height="480" loading="lazy" onError={pictureFailed} src={pictureSrc()} />
+              </Match>
+              <Match when={picture().state === 'drawing'}>
+                <void-spinner label={`Loading ${props.attachment.filename}`} />
+              </Match>
+              <Match when={picture().state === 'none'}>
                 <svg class="sf-model__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
                   <path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7zM3.5 7 12 11.5 20.5 7M12 11.5v10" />
                 </svg>
-              }
-            >
-              <img class="sf-model__poster" alt="" width="640" height="480" loading="lazy" onError={posterFailed} src={poster()?.url} />
-            </Show>
+              </Match>
+            </Switch>
             <span class="sf-model__format" aria-hidden="true">
               {props.format.toUpperCase()}
             </span>

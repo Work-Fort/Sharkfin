@@ -2,7 +2,7 @@
 // in, standalone and in the Scope module-federation mount.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
-import { channelWith, archiveChannel, postFiles, type ViewerFile } from './image-viewer';
+import { channelWith, archiveChannel, postFiles, request, type ViewerFile } from './image-viewer';
 import { modelObj, modelStep, modelStepConstruction, modelStepIncomplete, modelStl, model3mf } from './model-files';
 import { BFF, getConfig, openScopeHost } from './scope-host';
 
@@ -105,6 +105,20 @@ const drawnShare = (img: Locator) =>
     return drawn / (data.length / 4);
   });
 
+/** How many different greys a picture has, in 16 steps, where something is drawn. */
+const shades = (img: Locator) =>
+  img.evaluate((el: HTMLImageElement) => {
+    const c = document.createElement('canvas');
+    c.width = 160;
+    c.height = 120;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(el, 0, 0, c.width, c.height);
+    const { data } = ctx.getImageData(0, 0, c.width, c.height);
+    const seen = new Set<number>();
+    for (let i = 0; i < data.length; i += 4) if (data[i + 3]! > 250) seen.add((data[i]! + data[i + 1]! + data[i + 2]!) >> 4);
+    return seen.size;
+  });
+
 test('a model attached in the app gets a picture, which others see without any 3D', async ({ page, browser }) => {
   const channel = await newChannel();
   await openStandalone(page, channel, tokens().poster);
@@ -124,15 +138,77 @@ test('a model attached in the app gets a picture, which others see without any 3
   await context.close();
 });
 
+/** Waits for the picture the page draws of a model that has none on the server, and checks that there is a part in it. */
+async function drawnHere(page: Page, name: string): Promise<Locator> {
+  const poster = card(page, name).locator('.sf-model__poster[src^="blob:"]');
+  await expect(poster).toBeVisible({ timeout: 40_000 });
+  await expect.poll(() => poster.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBe(640);
+  const share = await drawnShare(poster);
+  expect(share).toBeGreaterThan(0.03);
+  expect(share).toBeLessThan(0.97);
+  // Shaded, not a flat shape.
+  expect(await shades(poster)).toBeGreaterThan(3);
+  await expect(card(page, name).locator('.sf-model__icon')).toHaveCount(0);
+  return poster;
+}
+
+test('a model sent without a picture gets one from the page, and opens in 3D', async ({ page }) => {
+  const channel = await newChannel();
+  await postFiles(getConfig(), tokens().poster, channel, 'From the CLI', [STL, THREE_MF, OBJ]);
+  await page.addInitScript(() => {
+    // The most viewers at once, and whether any of them ever took up room or could be seen.
+    const seen = { most: 0, visible: false };
+    (window as unknown as { viewers: typeof seen }).viewers = seen;
+    const look = () => {
+      const all = [...document.querySelectorAll('body > void-model-viewer')];
+      seen.most = Math.max(seen.most, all.length);
+      if (all.some((v) => v.getClientRects().length > 0)) seen.visible = true;
+    };
+    new MutationObserver(look).observe(document, { childList: true, subtree: true });
+    const frame = () => {
+      look();
+      requestAnimationFrame(frame);
+    };
+    frame();
+  });
+  const contexts = await countContexts(page);
+  await openStandalone(page, channel);
+  for (const { name } of [STL, THREE_MF, OBJ]) await drawnHere(page, name);
+  await expect(page.locator('void-model-viewer')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { viewers: object }).viewers)).toEqual({ most: 1, visible: false });
+  // The viewers took turns with one context.
+  expect(await contexts()).toBe(1);
+
+  await view(page, STL.name);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('void-model-viewer')).toHaveCount(0);
+  await expect(card(page, STL.name).locator('.sf-model__poster')).toBeVisible();
+});
+
+test('a model far up the channel is fetched only when the reader comes near it', async ({ page }) => {
+  const channel = await newChannel();
+  await postFiles(getConfig(), tokens().poster, channel, 'From the CLI', [STL]);
+  for (let i = 0; i < 40; i++) await request(getConfig(), tokens().poster, 'send_message', { channel, body: `Later message ${i}` });
+  const fetched: string[] = [];
+  page.on('request', (r) => {
+    if (/\/media\/[^/?]+\?/.test(r.url())) fetched.push(r.url());
+  });
+  await openStandalone(page, channel);
+  await expect(page.getByText('Later message 39')).toBeVisible();
+  await expect(card(page, STL.name)).toHaveCount(1);
+  await page.waitForTimeout(1000);
+  expect(fetched).toEqual([]);
+  await card(page, STL.name).scrollIntoViewIfNeeded();
+  await drawnHere(page, STL.name);
+  expect(fetched).toHaveLength(1);
+});
+
 test('models open in 3D one at a time, in the gallery of their message', async ({ page }) => {
   const channel = await newChannel();
   await postFiles(getConfig(), tokens().poster, channel, 'Parts to check', [STL, THREE_MF, OBJ]);
-  const contexts = await countContexts(page);
   await openStandalone(page, channel);
-  // Without a picture (posted through the API): the format in its place.
-  await expect(card(page, STL.name).locator('.sf-model__icon')).toBeVisible();
   await expect(card(page, STL.name).locator('.sf-model__format')).toHaveText('STL');
-  expect(await contexts()).toBe(0);
+  for (const { name } of [STL, THREE_MF, OBJ]) await drawnHere(page, name);
 
   const dialog = await view(page, STL.name);
   // The view fits the stage with its line of dimensions, without scrolling.
@@ -167,9 +243,13 @@ test('models open in 3D one at a time, in the gallery of their message', async (
 
 test('a STEP part opens in 3D, and only then is its reader loaded', async ({ page }) => {
   const channel = await newChannel();
-  await postFiles(getConfig(), tokens().poster, channel, 'From CAD', [STL, STEP]);
+  // With their pictures on the server: a STEP file without one needs the reader for that.
+  await openStandalone(page, channel, tokens().poster);
+  for (const file of [STL, STEP]) await send(page, file, 'From CAD');
+  await page.goto('about:blank');
   const reader = stepReader(page);
   await openStandalone(page, channel);
+  await expect(card(page, STEP.name).locator('.sf-model__poster')).toBeVisible();
   await view(page, STL.name);
   await page.keyboard.press('Escape');
   await expect(page.locator('void-model-viewer')).toHaveCount(0);
@@ -225,6 +305,8 @@ test('a model that cannot be shown says so and offers the file', async ({ page }
   await openStandalone(page, channel);
   await expect(card(page, BROKEN_STEP.name).locator('.sf-model__format')).toHaveText('STEP');
   for (const { name } of [BROKEN, BROKEN_STEP]) {
+    await expect(card(page, name).locator('.sf-model__icon')).toBeVisible({ timeout: 40_000 });
+    await expect(card(page, name).locator('void-spinner, .sf-model__poster')).toHaveCount(0);
     await card(page, name).getByRole('button', { name: `View ${name} in 3D` }).click();
     const dialog = page.getByRole('dialog', { name });
     await expect(dialog.getByRole('alert')).toBeVisible({ timeout: 20_000 });
@@ -244,6 +326,7 @@ for (const oldVoidable of [false, true]) {
     if (oldVoidable && (await page.locator(`void-file-chip[name="${STL.name}"], .sf-model`).first().getAttribute('class')) !== 'sf-model') {
       await expect(page.locator(`void-file-chip[name="${STL.name}"]`)).toBeVisible();
     } else {
+      await drawnHere(page, STL.name);
       await view(page, STL.name);
       await page.keyboard.press('Escape');
       await expect(page.locator('void-model-viewer')).toHaveCount(0);
@@ -257,13 +340,15 @@ test('a STEP part opens in Scope, with its reader from under the remote', async 
   await postFiles(getConfig(), tokens().poster, channel, 'In Scope', [STEP]);
   const reader = stepReader(page);
   const errors = await openScopeHost(page, { token: tokens().reader, channel });
+  await drawnHere(page, STEP.name);
   const dialog = await view(page, STEP.name);
   await expect(dialog.locator('void-model-viewer')).toHaveAttribute('data-size', '60x40x30');
-  expect(reader.wasm).toHaveLength(1);
-  expect(reader.wasm[0]!.startsWith(`200 ${BFF}/ui/assets/`)).toBe(true);
+  // For the picture, and for the 3D view.
+  expect(reader.wasm.length).toBeGreaterThan(0);
+  for (const from of reader.wasm) expect(from.startsWith(`200 ${BFF}/ui/assets/`)).toBe(true);
   // In a worker: a large part would hold up the whole page otherwise.
-  expect(reader.workers).toHaveLength(1);
-  expect(reader.workers[0]!.startsWith(`${BFF}/ui/assets/`)).toBe(true);
+  expect(reader.workers).toHaveLength(2);
+  for (const from of reader.workers) expect(from.startsWith(`${BFF}/ui/assets/`)).toBe(true);
   expect(errors).toEqual([]);
 });
 
@@ -279,12 +364,9 @@ for (const scheme of ['dark', 'light'] as const) {
     await send(page, STL, 'The bracket, ready to print');
     await send(page, STEP, 'And the flange, from CAD');
     await expect(page.locator('.sf-model__poster')).toHaveCount(2);
-    // The daemon has no picture of it: the icon stays once the request for one has failed.
-    const none = page.waitForResponse((r) => r.url().includes('/poster') && r.status() === 404);
     await postFiles(getConfig(), tokens().poster, channel, 'From the CLI', [STP]);
     await expect(page.locator('.sf-model')).toHaveCount(3);
-    await none;
-    await expect(card(page, STP.name).locator('.sf-model__icon')).toBeVisible();
+    await drawnHere(page, STP.name);
     const name = `${dir}/${test.info().project.name}-${scheme}`;
     await page.screenshot({ path: `${name}-inline.png` });
     await card(page, STL.name).getByRole('button', { name: /^More options/ }).click();
@@ -300,4 +382,43 @@ for (const scheme of ['dark', 'light'] as const) {
       await page.screenshot({ path: `${name}-${shot}.png` });
     }
   });
+}
+
+// The same card in both layouts and themes, for a model that came without a picture. One message for all: the daemon
+// limits how fast someone uploads.
+let cliChannel: Promise<string> | undefined;
+async function fromCli(): Promise<string> {
+  const channel = await newChannel();
+  await postFiles(getConfig(), tokens().poster, channel, 'From the CLI', [STL]);
+  return channel;
+}
+for (const where of ['standalone', 'scope'] as const) {
+  for (const size of ['desktop', 'phone'] as const) {
+    for (const scheme of ['dark', 'light'] as const) {
+      test(`screenshots of a model from the CLI, ${where}, ${size}, ${scheme}`, async ({ page }) => {
+        const dir = process.env.MODEL_SHOTS;
+        test.skip(!dir, 'MODEL_SHOTS is not set');
+        mkdirSync(dir!, { recursive: true });
+        const channel = await (cliChannel ??= fromCli());
+        await page.setViewportSize(size === 'phone' ? { width: 390, height: 844 } : { width: 1280, height: 800 });
+        await page.emulateMedia({ colorScheme: scheme });
+        if (where === 'scope') {
+          // The host page is dark. Before the model is drawn: its plate takes the colours of the theme.
+          await page.addInitScript((theme) => {
+            new MutationObserver((_, observer) => {
+              if (!document.documentElement) return;
+              document.documentElement.dataset.theme = theme;
+              observer.disconnect();
+            }).observe(document, { childList: true });
+          }, scheme);
+          await openScopeHost(page, { token: tokens().reader, channel });
+        } else await openStandalone(page, channel);
+        const name = `${dir}/${test.info().project.name}-cli-${where}-${size}-${scheme}`;
+        await drawnHere(page, STL.name);
+        await page.screenshot({ path: `${name}-inline.png` });
+        await view(page, STL.name);
+        await page.screenshot({ path: `${name}-viewer.png` });
+      });
+    }
+  }
 }

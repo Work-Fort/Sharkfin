@@ -370,14 +370,20 @@ export interface DocumentContentProps extends TextRendering {
 type Load = { state: 'loading' } | { state: 'failed' } | { state: 'ready'; data: ArrayBuffer };
 
 /** Fetches a file's bytes through a link the daemon serves, with one fresh link if the first fails. */
-export async function fetchBytes(attachment: Attachment, refreshLink: RefreshLink | undefined): Promise<ArrayBuffer> {
+export async function fetchBytes(
+  attachment: Attachment,
+  refreshLink: RefreshLink | undefined,
+  signal?: AbortSignal,
+): Promise<ArrayBuffer> {
   for (let attempt = 0; attempt < 2; attempt++) {
     const link = (await refreshLink?.(attachment.id, 'attachment', { proxy: true })) ?? (attempt === 0 ? { url: attachment.url } : null);
+    signal?.throwIfAborted();
     if (!link?.url) break;
     try {
-      const res = await fetch(link.url, { credentials: 'omit' });
+      const res = await fetch(link.url, { credentials: 'omit', signal });
       if (res.ok) return await res.arrayBuffer();
     } catch {
+      signal?.throwIfAborted();
       // Try once more with a new link.
     }
   }
