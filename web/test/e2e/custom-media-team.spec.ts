@@ -54,14 +54,18 @@ async function openSettings(page: Page): Promise<Locator> {
   const settings = page.getByRole('button', { name: 'Settings', exact: true }).filter({ visible: true });
   const menu = page.getByRole('button', { name: 'Toggle conversations' });
   if (await menu.isVisible()) await menu.click(); // On a phone the sidebar is in a drawer.
+  // The drawer of the Scope test host has no button: slide it in, and out again.
+  const drawer = page.locator('#sidebar');
+  const slide = (transform: string) => drawer.evaluateAll((els, t) => els.forEach((el) => (el as HTMLElement).style.setProperty('transform', t)), transform);
+  await slide('none');
   await settings.click();
+  await slide('');
   await page.locator('void-tabs-trigger[value="emojis"]').click();
   const panel = page.locator('void-tabs-content[value="emojis"]');
   await expect(panel.locator('.sf-custom-upload')).toBeVisible();
   return panel;
 }
-// void-select has no box of its own: the native select in it does.
-const choose = (select: Locator, option: string) => select.locator('select').selectOption({ label: option });
+const select = (panel: Locator, label: string) => panel.getByRole('combobox', { name: label, exact: true });
 const search = (picker: Locator) => picker.locator('input[type="search"]');
 const expectLoaded = (img: Locator) =>
   expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
@@ -84,7 +88,7 @@ test('a member uploads for the team, and changes only their own', async ({ page 
   await panel.locator('void-input[name="custom_media_alt"] input').fill('Our star');
   await panel.getByRole('button', { name: 'Upload emoji' }).click();
   await expect(panel.getByText('Choose a team first.')).toBeVisible();
-  await choose(panel.locator('void-select[aria-label="Team"]'), TEAM.name);
+  await select(panel, 'Team').selectOption({ label: TEAM.name });
   await panel.getByRole('button', { name: 'Upload emoji' }).click();
   await expect(panel.getByText(`Uploaded :${name}:.`)).toBeVisible();
 
@@ -108,18 +112,18 @@ test('who manages the emojis uploads for either, and filters by scope', async ({
   const team = await upload(tokens().mate, 'twin');
   await open(page, manager());
   const panel = await openSettings(page);
-  await expect(panel.locator('void-select[aria-label="Team"]')).toHaveCount(0);
+  await expect(select(panel, 'Team')).toHaveCount(0);
   await panel.locator('void-segmented-control[aria-label="Scope"]').getByText('Team', { exact: true }).click();
-  await expect(panel.locator('void-select[aria-label="Team"] select')).toBeVisible();
+  await expect(select(panel, 'Team')).toBeVisible();
 
   await panel.locator('void-input[name="custom_media_search"] input').fill(fort.name);
   const rows = panel.locator('.sf-custom-media__row');
   await expect(rows).toHaveCount(2);
-  const filter = panel.locator('void-select[aria-label="Scope"]');
-  await choose(filter, TEAM.name);
+  const filter = select(panel, 'Scope');
+  await filter.selectOption({ label: TEAM.name });
   await expect(rows).toHaveCount(1);
   await expect(rows).toHaveAttribute('data-asset', team.id);
-  await choose(filter, 'Fort');
+  await filter.selectOption({ label: 'Fort' });
   await expect(rows).toHaveAttribute('data-asset', fort.id);
   await expect(rows.locator('.sf-custom-media__owner')).toHaveText('Fort');
 });
@@ -173,9 +177,9 @@ for (const host of ['standalone', 'scope'] as const) {
     test(`pictures of a team set, dark and light: ${host}, ${size}`, async ({ page }) => {
       test.skip(!SHOTS, 'only when CUSTOM_MEDIA_SHOTS_DIR is set');
       test.setTimeout(90_000);
-      const team = await upload(tokens().mate, 'gold-star', { altText: 'A gold star' });
-      await upload(manager(), 'gold-star', { team: false, altText: 'A gold star' });
-      const rocket = await upload(tokens().mate, 'liftoff', { kind: 'STICKER', file: 'sticker-rocket.webp', altText: 'A rocket' });
+      const team = await upload(tokens().mate, `gold-star-${host[0]}${size[0]}`, { altText: 'A gold star' });
+      await upload(manager(), `gold-star-${host[0]}${size[0]}`, { team: false, altText: 'A gold star' });
+      const rocket = await upload(tokens().mate, `liftoff-${host[0]}${size[0]}`, { kind: 'STICKER', file: 'sticker-rocket.webp', altText: 'A rocket' });
       await sendEmoji('The new logo is ready', team, tokens().mate);
       await request('send_message', { channel, body: `:${rocket.name}:`, sticker_id: rocket.id }, tokens().mate);
       for (const theme of ['dark', 'light'] as const) {
@@ -200,7 +204,11 @@ for (const host of ['standalone', 'scope'] as const) {
         await expectLoaded(page.locator('.sf-custom-sticker img').last());
         await shot('message-member');
         const picker = (await openPicker(page)).locator('void-emoji-picker');
+        // It grows and moves once its emojis have loaded, which selects All.
+        await expect(picker.getByRole('tab', { name: 'All', exact: true })).toHaveAttribute('aria-selected', 'true');
+        await page.waitForTimeout(350);
         await picker.getByRole('tab', { name: TEAM.name }).click();
+        await expect(picker.getByRole('tab', { name: TEAM.name })).toHaveAttribute('aria-selected', 'true');
         await shot('picker-team');
         await page.keyboard.press('Escape');
         const panel = await openSettings(page);
