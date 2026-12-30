@@ -234,7 +234,7 @@ test('keyboard focus opens the card and Escape closes it', async ({ page }) => {
 
 test('works in the Latest feed on a narrow screen', async ({ page }) => {
   await open(page);
-  await page.locator('.sf-sidebar__feed-item').first().click();
+  await page.locator('.sf-sidebar__feed-item', { hasText: 'Latest feed' }).filter({ visible: true }).click();
   // The feed also holds messages from other runs of this file against the same daemon.
   const row = page.locator('.sf-msg', { hasText: 'sent with metadata' }).last();
   await expect(row.locator('.sf-msg__channel-tag')).toBeVisible();
@@ -517,7 +517,7 @@ test.describe('mention cards', () => {
     await page.mouse.move(0, 0);
     await expect(card(page)).toHaveCount(0);
 
-    await page.locator('.sf-sidebar__feed-item').first().click();
+    await page.locator('.sf-sidebar__feed-item', { hasText: 'Latest feed' }).filter({ visible: true }).click();
     // The feed may also hold messages from another run of this file.
     const row = rowWith(page, 'please ask').last();
     await expect(row.locator('.sf-msg__channel-tag')).toBeVisible();
