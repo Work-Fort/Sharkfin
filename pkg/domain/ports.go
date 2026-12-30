@@ -28,6 +28,12 @@ type BackupStore interface {
 	ImportAttachment(a Attachment) error
 	// ImportMediaShareLink inserts a share link as it was, active or not.
 	ImportMediaShareLink(l MediaShareLink) error
+	// ImportMessageReferences stores links as they were resolved. ImportMessage
+	// resolves none.
+	ImportMessageReferences(refs []StoredReference) error
+	// BackfillMessageReferences resolves the links of all messages whose channel is
+	// beyond doubt, for backups from before links were stored.
+	BackfillMessageReferences() error
 	// ImportSidebarOrder inserts an order as it was, keeping its revision.
 	ImportSidebarOrder(o SidebarOrder) error
 	IsEmpty() (bool, error)
@@ -179,7 +185,8 @@ type MessageStore interface {
 	ExportSeqMap(maxID *int64) ([]SeqMapEntry, error)
 	// ListMessagesUpToID returns (id, body) for every message with id <= maxID.
 	ListMessagesUpToID(maxID int64) ([]MessageBody, error)
-	// UpdateMessageBodies rewrites message bodies by id in one transaction.
+	// UpdateMessageBodies rewrites message bodies by id in one transaction. Links
+	// to messages that stay in a body keep what they were resolved to.
 	UpdateMessageBodies(bodies map[int64]string) error
 	AddReaction(messageID int64, identityID string, emoji string) (bool, error)
 	RemoveReaction(messageID int64, identityID string, emoji string) (bool, error)
@@ -241,6 +248,12 @@ type MessageStore interface {
 	// ListDecisions returns a page of the open cards in q.Scope. The page and its
 	// count are of the same moment. It marks nothing as read.
 	ListDecisions(q DecisionQuery) (DecisionPage, error)
+	// ListMessageReferences returns a page of the later messages that link to a
+	// message, or ErrMessageNotFound when that doesn't exist. Whether the identity
+	// may read the target is for the caller to check. It marks nothing as read.
+	ListMessageReferences(q MessageReferenceQuery) (MessageReferencePage, error)
+	// ListStoredReferences returns every resolved link, for a backup.
+	ListStoredReferences() ([]StoredReference, error)
 	// SearchMessages returns a page of the messages that match q. It marks nothing
 	// as read.
 	SearchMessages(ctx context.Context, q MessageSearchQuery) (MessageSearchPage, error)

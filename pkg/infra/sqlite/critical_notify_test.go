@@ -62,7 +62,7 @@ func TestCriticalNotifyMigration(t *testing.T) {
 
 	sub, err := fs.Sub(embedMigrations, "migrations")
 	require.NoError(t, err)
-	provider, err = goose.NewProvider(goose.DialectSQLite3, db, sub)
+	provider, err = goose.NewProvider(goose.DialectSQLite3, db, sub, goose.WithGoMigrations(backfillReferences))
 	require.NoError(t, err)
 	_, err = provider.DownTo(context.Background(), 49)
 	require.NoError(t, err)

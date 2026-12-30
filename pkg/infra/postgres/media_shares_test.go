@@ -82,7 +82,7 @@ func TestMediaSharesMigration(t *testing.T) {
 
 	sub, err := fs.Sub(embedMigrations, "migrations")
 	require.NoError(t, err)
-	provider, err = goose.NewProvider(goose.DialectPostgres, db, sub)
+	provider, err = goose.NewProvider(goose.DialectPostgres, db, sub, goose.WithGoMigrations(backfillReferences))
 	require.NoError(t, err)
 	_, err = provider.DownTo(context.Background(), 50)
 	require.NoError(t, err)

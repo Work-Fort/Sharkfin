@@ -103,7 +103,7 @@ func runMigrations(db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("migrations fs: %w", err)
 	}
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, fsys)
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, fsys, goose.WithGoMigrations(backfillReferences))
 	if err != nil {
 		return fmt.Errorf("goose provider: %w", err)
 	}

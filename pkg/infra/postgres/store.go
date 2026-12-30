@@ -75,7 +75,7 @@ func runMigrations(db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("migrations fs: %w", err)
 	}
-	provider, err := goose.NewProvider(goose.DialectPostgres, db, fsys)
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, fsys, goose.WithGoMigrations(backfillReferences))
 	if err != nil {
 		return fmt.Errorf("goose provider: %w", err)
 	}

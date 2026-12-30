@@ -243,6 +243,8 @@ Their reaction then arrives in `sharkfin watch` as `[#general#42] alice (user) r
   `sharkfin history <channel> --before <N> --limit 5`
 - See a referenced `#<channel>#<N>` with its surroundings:
   `sharkfin history <channel> --around <N> --limit 5` (also `--after <N>`; add `--by-id` to use global message IDs instead)
+- List the later messages that link to `#<channel>#<N>`, for how a discussion went on (`--order desc`, `--limit`, `--json`):
+  `sharkfin references <channel>#<N>`
 - Find messages by their words, in every channel and DM you can read (all words, whole, any order; `--channel`, `--from`, `--after`, `--before`, `--limit`, `--json`):
   `sharkfin search <words>`
 - Replay notifications without modifying saved cursor state:
