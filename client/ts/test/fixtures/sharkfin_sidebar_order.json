@@ -1,0 +1,2017 @@
+{
+  "version": 1,
+  "description": "Contract vectors for GET /api/v1/me/sidebar-order and PUT /api/v1/me/sidebar-order/{parent_channel_id}; the rules are in proto/workfort/sharkfin/v1/sidebar_order_api.proto. All names and IDs are synthetic. `responses`: bodies of the GET. `requests`: bodies of the PUT, with the revision and children they stand for. `invalid_requests`: bodies refused with 400 whatever the state. `state` is the state before every scenario and refusal: channels by UUID. Who may see a channel is reduced to `public`, `members` and `denied` (by the policy); `parent` is a UUID, or empty for the top level; `unread` and `mentions` must not matter. No order is saved. `refused_parents` and `refused_children`: PUTs of `caller` with expected_revision 0, the first without children, the second to `parent` with one child. All in a group get the same status and the same text; `why` is only for readers and must never be told. `scenarios`: steps on one state. `change` is applied first: it sets the given keys of the channel with each UUID, or adds it. Then the caller sends `put`, or a GET when there is none. `order` is the answer of a PUT with status 200, `parents` that of a GET. Every answer has `cache_control`.",
+  "cache_control": "private, no-store",
+  "responses": [
+    {
+      "id": "no-sub-channels",
+      "body": {}
+    },
+    {
+      "id": "never-sorted",
+      "body": {
+        "parents": [
+          {
+            "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+            "child_channel_uuids": [
+              "0000000f-0000-4000-8000-00000000000f",
+              "00000010-0000-4000-8000-000000000010"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "sorted-and-cleared",
+      "body": {
+        "parents": [
+          {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003"
+            ],
+            "sorted_count": 2,
+            "revision": "1"
+          },
+          {
+            "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+            "child_channel_uuids": [
+              "0000000f-0000-4000-8000-00000000000f",
+              "00000010-0000-4000-8000-000000000010"
+            ],
+            "revision": "2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "revision-above-2-53",
+      "body": {
+        "parents": [
+          {
+            "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+            "child_channel_uuids": [
+              "0000000f-0000-4000-8000-00000000000f"
+            ],
+            "sorted_count": 1,
+            "revision": "9007199254740993"
+          }
+        ]
+      }
+    }
+  ],
+  "requests": [
+    {
+      "id": "first-order",
+      "body": {
+        "expected_revision": "0",
+        "child_channel_uuids": [
+          "00000008-0000-4000-8000-000000000008",
+          "00000009-0000-4000-8000-000000000009"
+        ]
+      },
+      "expected_revision": "0",
+      "children": [
+        "00000008-0000-4000-8000-000000000008",
+        "00000009-0000-4000-8000-000000000009"
+      ]
+    },
+    {
+      "id": "later-order",
+      "body": {
+        "expected_revision": "12",
+        "child_channel_uuids": [
+          "00000009-0000-4000-8000-000000000009"
+        ]
+      },
+      "expected_revision": "12",
+      "children": [
+        "00000009-0000-4000-8000-000000000009"
+      ]
+    },
+    {
+      "id": "clear",
+      "body": {
+        "expected_revision": "3"
+      },
+      "expected_revision": "3",
+      "children": []
+    }
+  ],
+  "invalid_requests": [
+    {
+      "id": "empty",
+      "body": {}
+    },
+    {
+      "id": "no-expected-revision",
+      "body": {
+        "child_channel_uuids": [
+          "00000008-0000-4000-8000-000000000008"
+        ]
+      }
+    },
+    {
+      "id": "null-expected-revision",
+      "body": {
+        "expected_revision": null,
+        "child_channel_uuids": [
+          "00000008-0000-4000-8000-000000000008"
+        ]
+      }
+    },
+    {
+      "id": "negative-expected-revision",
+      "body": {
+        "expected_revision": "-1"
+      }
+    },
+    {
+      "id": "fractional-expected-revision",
+      "body": {
+        "expected_revision": 1.5
+      }
+    },
+    {
+      "id": "child-twice",
+      "body": {
+        "expected_revision": "0",
+        "child_channel_uuids": [
+          "00000008-0000-4000-8000-000000000008",
+          "00000009-0000-4000-8000-000000000009",
+          "00000008-0000-4000-8000-000000000008"
+        ]
+      }
+    },
+    {
+      "id": "children-not-a-list",
+      "body": {
+        "expected_revision": "0",
+        "child_channel_uuids": "00000008-0000-4000-8000-000000000008"
+      }
+    },
+    {
+      "id": "names-a-user",
+      "body": {
+        "expected_revision": "0",
+        "username": "bo"
+      }
+    },
+    {
+      "id": "names-the-parent",
+      "body": {
+        "expected_revision": "0",
+        "parent_channel_uuid": "00000004-0000-4000-8000-000000000004"
+      }
+    },
+    {
+      "id": "not-an-object",
+      "body": [
+        "00000008-0000-4000-8000-000000000008"
+      ]
+    }
+  ],
+  "state": {
+    "00000001-0000-4000-8000-000000000001": {
+      "type": "channel",
+      "name": "general",
+      "display_name": "",
+      "parent": "",
+      "public": true,
+      "members": [],
+      "denied": [],
+      "archived": false
+    },
+    "00000002-0000-4000-8000-000000000002": {
+      "type": "channel",
+      "name": "product",
+      "display_name": "Product",
+      "parent": "",
+      "public": true,
+      "members": [],
+      "denied": [],
+      "archived": false
+    },
+    "00000004-0000-4000-8000-000000000004": {
+      "type": "channel",
+      "name": "ops",
+      "display_name": "",
+      "parent": "",
+      "public": true,
+      "members": [],
+      "denied": [],
+      "archived": false
+    },
+    "00000005-0000-4000-8000-000000000005": {
+      "type": "channel",
+      "name": "empty",
+      "display_name": "",
+      "parent": "",
+      "public": true,
+      "members": [],
+      "denied": [],
+      "archived": false
+    },
+    "00000006-0000-4000-8000-000000000006": {
+      "type": "channel",
+      "name": "hidden-parent",
+      "display_name": "",
+      "parent": "",
+      "public": false,
+      "members": [
+        "bo"
+      ],
+      "denied": [],
+      "archived": false
+    },
+    "00000007-0000-4000-8000-000000000007": {
+      "type": "channel",
+      "name": "old-parent",
+      "display_name": "",
+      "parent": "",
+      "public": true,
+      "members": [],
+      "denied": [],
+      "archived": true
+    },
+    "00000008-0000-4000-8000-000000000008": {
+      "type": "channel",
+      "name": "product-web",
+      "display_name": "web",
+      "parent": "00000002-0000-4000-8000-000000000002",
+      "public": true,
+      "members": [],
+      "denied": [],
+      "archived": false
+    },
+    "00000009-0000-4000-8000-000000000009": {
+      "type": "channel",
+      "name": "product-Api",
+      "display_name": "Api",
+      "parent": "00000002-0000-4000-8000-000000000002",
+      "public": true,
+      "members": [],
+      "denied": [],
+      "archived": false
+    },
+    "0000000a-0000-4000-8000-00000000000a": {
+      "type": "channel",
+      "name": "product-billing",
+      "display_name": "billing",
+      "parent": "00000002-0000-4000-8000-000000000002",
+      "public": true,
+      "members": [],
+      "denied": [],
+      "archived": false
+    },
+    "00000003-0000-4000-8000-000000000003": {
+      "type": "channel",
+      "name": "design-lab",
+      "display_name": "design-lab",
+      "parent": "00000002-0000-4000-8000-000000000002",
+      "public": true,
+      "members": [],
+      "denied": [],
+      "archived": false
+    },
+    "0000000b-0000-4000-8000-00000000000b": {
+      "type": "channel",
+      "name": "product-secret",
+      "display_name": "secret",
+      "parent": "00000002-0000-4000-8000-000000000002",
+      "public": false,
+      "members": [
+        "bo"
+      ],
+      "denied": [],
+      "archived": false
+    },
+    "0000000c-0000-4000-8000-00000000000c": {
+      "type": "channel",
+      "name": "product-old",
+      "display_name": "old",
+      "parent": "00000002-0000-4000-8000-000000000002",
+      "public": true,
+      "members": [],
+      "denied": [],
+      "archived": true
+    },
+    "0000000d-0000-4000-8000-00000000000d": {
+      "type": "channel",
+      "name": "product-denied",
+      "display_name": "denied",
+      "parent": "00000002-0000-4000-8000-000000000002",
+      "public": true,
+      "members": [],
+      "denied": [
+        "ana"
+      ],
+      "archived": false
+    },
+    "0000000e-0000-4000-8000-00000000000e": {
+      "type": "channel",
+      "name": "product-web-forms",
+      "display_name": "forms",
+      "parent": "00000008-0000-4000-8000-000000000008",
+      "public": true,
+      "members": [],
+      "denied": [],
+      "archived": false
+    },
+    "0000000f-0000-4000-8000-00000000000f": {
+      "type": "channel",
+      "name": "ops-alerts",
+      "display_name": "alerts",
+      "parent": "00000004-0000-4000-8000-000000000004",
+      "public": true,
+      "members": [],
+      "denied": [],
+      "archived": false
+    },
+    "00000010-0000-4000-8000-000000000010": {
+      "type": "channel",
+      "name": "ops-rollouts",
+      "display_name": "rollouts",
+      "parent": "00000004-0000-4000-8000-000000000004",
+      "public": true,
+      "members": [],
+      "denied": [],
+      "archived": false
+    },
+    "00000011-0000-4000-8000-000000000011": {
+      "type": "channel",
+      "name": "hidden-parent-notes",
+      "display_name": "notes",
+      "parent": "00000006-0000-4000-8000-000000000006",
+      "public": true,
+      "members": [],
+      "denied": [],
+      "archived": false
+    },
+    "00000012-0000-4000-8000-000000000012": {
+      "type": "channel",
+      "name": "old-parent-notes",
+      "display_name": "notes",
+      "parent": "00000007-0000-4000-8000-000000000007",
+      "public": true,
+      "members": [],
+      "denied": [],
+      "archived": false
+    },
+    "00000013-0000-4000-8000-000000000013": {
+      "type": "dm",
+      "name": "dm-ana-bo",
+      "display_name": "",
+      "parent": "",
+      "public": false,
+      "members": [
+        "ana",
+        "bo"
+      ],
+      "denied": [],
+      "archived": false
+    }
+  },
+  "refused_parents": {
+    "status": 404,
+    "caller": "ana",
+    "parents": [
+      {
+        "why": "private, not a member",
+        "parent": "00000006-0000-4000-8000-000000000006"
+      },
+      {
+        "why": "archived",
+        "parent": "00000007-0000-4000-8000-000000000007"
+      },
+      {
+        "why": "denied by the policy",
+        "parent": "0000000d-0000-4000-8000-00000000000d"
+      },
+      {
+        "why": "DM",
+        "parent": "00000013-0000-4000-8000-000000000013"
+      },
+      {
+        "why": "doesn't exist",
+        "parent": "ffffffff-0000-4000-8000-ffffffffffff"
+      },
+      {
+        "why": "a name",
+        "parent": "product"
+      }
+    ]
+  },
+  "refused_children": {
+    "status": 400,
+    "caller": "ana",
+    "parent": "00000002-0000-4000-8000-000000000002",
+    "children": [
+      {
+        "why": "private, not a member",
+        "child": "0000000b-0000-4000-8000-00000000000b"
+      },
+      {
+        "why": "denied by the policy",
+        "child": "0000000d-0000-4000-8000-00000000000d"
+      },
+      {
+        "why": "archived",
+        "child": "0000000c-0000-4000-8000-00000000000c"
+      },
+      {
+        "why": "child of another visible channel",
+        "child": "0000000f-0000-4000-8000-00000000000f"
+      },
+      {
+        "why": "child of a hidden channel",
+        "child": "00000011-0000-4000-8000-000000000011"
+      },
+      {
+        "why": "child of a child",
+        "child": "0000000e-0000-4000-8000-00000000000e"
+      },
+      {
+        "why": "top-level channel",
+        "child": "00000001-0000-4000-8000-000000000001"
+      },
+      {
+        "why": "the parent itself",
+        "child": "00000002-0000-4000-8000-000000000002"
+      },
+      {
+        "why": "DM",
+        "child": "00000013-0000-4000-8000-000000000013"
+      },
+      {
+        "why": "doesn't exist",
+        "child": "ffffffff-0000-4000-8000-ffffffffffff"
+      },
+      {
+        "why": "a name",
+        "child": "product-web"
+      },
+      {
+        "why": "empty",
+        "child": ""
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "id": "alphabetical-until-sorted",
+      "steps": [
+        {
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000009-0000-4000-8000-000000000009",
+                "0000000a-0000-4000-8000-00000000000a",
+                "00000003-0000-4000-8000-000000000003",
+                "00000008-0000-4000-8000-000000000008"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "other-callers-see-their-own-channels",
+      "steps": [
+        {
+          "caller": "bo",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000009-0000-4000-8000-000000000009",
+                "0000000a-0000-4000-8000-00000000000a",
+                "0000000d-0000-4000-8000-00000000000d",
+                "00000003-0000-4000-8000-000000000003",
+                "0000000b-0000-4000-8000-00000000000b",
+                "00000008-0000-4000-8000-000000000008"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000006-0000-4000-8000-000000000006",
+              "child_channel_uuids": [
+                "00000011-0000-4000-8000-000000000011"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sorted-first-then-the-rest",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003"
+            ],
+            "sorted_count": 2,
+            "revision": "1"
+          }
+        },
+        {
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009",
+                "0000000a-0000-4000-8000-00000000000a",
+                "00000003-0000-4000-8000-000000000003"
+              ],
+              "sorted_count": 2,
+              "revision": "1"
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "replaces-only-one-parent",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003"
+            ],
+            "sorted_count": 2,
+            "revision": "1"
+          }
+        },
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000004-0000-4000-8000-000000000004",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000010-0000-4000-8000-000000000010",
+                "0000000f-0000-4000-8000-00000000000f"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+            "child_channel_uuids": [
+              "00000010-0000-4000-8000-000000000010",
+              "0000000f-0000-4000-8000-00000000000f"
+            ],
+            "sorted_count": 2,
+            "revision": "1"
+          }
+        },
+        {
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009",
+                "0000000a-0000-4000-8000-00000000000a",
+                "00000003-0000-4000-8000-000000000003"
+              ],
+              "sorted_count": 2,
+              "revision": "1"
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "00000010-0000-4000-8000-000000000010",
+                "0000000f-0000-4000-8000-00000000000f"
+              ],
+              "sorted_count": 2,
+              "revision": "1"
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "replaces-the-whole-order",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003"
+            ],
+            "sorted_count": 2,
+            "revision": "1"
+          }
+        },
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "1",
+              "child_channel_uuids": [
+                "00000003-0000-4000-8000-000000000003"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000003-0000-4000-8000-000000000003",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000008-0000-4000-8000-000000000008"
+            ],
+            "sorted_count": 1,
+            "revision": "2"
+          }
+        }
+      ]
+    },
+    {
+      "id": "orders-belong-to-the-caller",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003"
+            ],
+            "sorted_count": 2,
+            "revision": "1"
+          }
+        },
+        {
+          "caller": "bo",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000009-0000-4000-8000-000000000009",
+                "0000000a-0000-4000-8000-00000000000a",
+                "0000000d-0000-4000-8000-00000000000d",
+                "00000003-0000-4000-8000-000000000003",
+                "0000000b-0000-4000-8000-00000000000b",
+                "00000008-0000-4000-8000-000000000008"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000006-0000-4000-8000-000000000006",
+              "child_channel_uuids": [
+                "00000011-0000-4000-8000-000000000011"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        },
+        {
+          "caller": "bo",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "0000000b-0000-4000-8000-00000000000b"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "0000000b-0000-4000-8000-00000000000b",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "0000000d-0000-4000-8000-00000000000d",
+              "00000003-0000-4000-8000-000000000003",
+              "00000008-0000-4000-8000-000000000008"
+            ],
+            "sorted_count": 1,
+            "revision": "1"
+          }
+        },
+        {
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009",
+                "0000000a-0000-4000-8000-00000000000a",
+                "00000003-0000-4000-8000-000000000003"
+              ],
+              "sorted_count": 2,
+              "revision": "1"
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stale-revision",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003"
+            ],
+            "sorted_count": 2,
+            "revision": "1"
+          }
+        },
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000003-0000-4000-8000-000000000003"
+              ]
+            }
+          },
+          "status": 409
+        },
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "2",
+              "child_channel_uuids": [
+                "00000003-0000-4000-8000-000000000003"
+              ]
+            }
+          },
+          "status": 409
+        },
+        {
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009",
+                "0000000a-0000-4000-8000-00000000000a",
+                "00000003-0000-4000-8000-000000000003"
+              ],
+              "sorted_count": 2,
+              "revision": "1"
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        },
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "1",
+              "child_channel_uuids": [
+                "00000003-0000-4000-8000-000000000003"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000003-0000-4000-8000-000000000003",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000008-0000-4000-8000-000000000008"
+            ],
+            "sorted_count": 1,
+            "revision": "2"
+          }
+        }
+      ]
+    },
+    {
+      "id": "stale-revision-comes-before-the-children",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003"
+            ],
+            "sorted_count": 2,
+            "revision": "1"
+          }
+        },
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "0000000b-0000-4000-8000-00000000000b"
+              ]
+            }
+          },
+          "status": 409
+        },
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "ffffffff-0000-4000-8000-ffffffffffff"
+              ]
+            }
+          },
+          "status": 409
+        }
+      ]
+    },
+    {
+      "id": "hidden-parent-comes-before-the-revision",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000006-0000-4000-8000-000000000006",
+            "body": {
+              "expected_revision": "7"
+            }
+          },
+          "status": 404
+        },
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "ffffffff-0000-4000-8000-ffffffffffff",
+            "body": {
+              "expected_revision": "7"
+            }
+          },
+          "status": 404
+        }
+      ]
+    },
+    {
+      "id": "refused-write-changes-nothing",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "0000000b-0000-4000-8000-00000000000b"
+              ]
+            }
+          },
+          "status": 400
+        },
+        {
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000009-0000-4000-8000-000000000009",
+                "0000000a-0000-4000-8000-00000000000a",
+                "00000003-0000-4000-8000-000000000003",
+                "00000008-0000-4000-8000-000000000008"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        },
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003"
+            ],
+            "sorted_count": 2,
+            "revision": "1"
+          }
+        }
+      ]
+    },
+    {
+      "id": "same-order-raises-the-revision",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003"
+            ],
+            "sorted_count": 2,
+            "revision": "1"
+          }
+        },
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "1",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003"
+            ],
+            "sorted_count": 2,
+            "revision": "2"
+          }
+        }
+      ]
+    },
+    {
+      "id": "clearing-keeps-the-revision-rising",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003"
+            ],
+            "sorted_count": 2,
+            "revision": "1"
+          }
+        },
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "1"
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003",
+              "00000008-0000-4000-8000-000000000008"
+            ],
+            "revision": "2"
+          }
+        },
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008"
+              ]
+            }
+          },
+          "status": 409
+        },
+        {
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000009-0000-4000-8000-000000000009",
+                "0000000a-0000-4000-8000-00000000000a",
+                "00000003-0000-4000-8000-000000000003",
+                "00000008-0000-4000-8000-000000000008"
+              ],
+              "revision": "2"
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "parent-without-children",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000005-0000-4000-8000-000000000005",
+            "body": {
+              "expected_revision": "0"
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000005-0000-4000-8000-000000000005",
+            "revision": "1"
+          }
+        },
+        {
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000009-0000-4000-8000-000000000009",
+                "0000000a-0000-4000-8000-00000000000a",
+                "00000003-0000-4000-8000-000000000003",
+                "00000008-0000-4000-8000-000000000008"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "new-child-goes-to-the-alphabetical-part",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003"
+            ],
+            "sorted_count": 2,
+            "revision": "1"
+          }
+        },
+        {
+          "change": {
+            "00000014-0000-4000-8000-000000000014": {
+              "type": "channel",
+              "name": "product-aardvark",
+              "display_name": "aardvark",
+              "parent": "00000002-0000-4000-8000-000000000002",
+              "public": true,
+              "members": [],
+              "denied": [],
+              "archived": false
+            }
+          },
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009",
+                "00000014-0000-4000-8000-000000000014",
+                "0000000a-0000-4000-8000-00000000000a",
+                "00000003-0000-4000-8000-000000000003"
+              ],
+              "sorted_count": 2,
+              "revision": "1"
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rename-moves-only-unsorted-children",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003"
+            ],
+            "sorted_count": 2,
+            "revision": "1"
+          }
+        },
+        {
+          "change": {
+            "00000008-0000-4000-8000-000000000008": {
+              "name": "product-zzz",
+              "display_name": "zzz"
+            },
+            "0000000a-0000-4000-8000-00000000000a": {
+              "name": "product-money",
+              "display_name": "money"
+            }
+          },
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009",
+                "00000003-0000-4000-8000-000000000003",
+                "0000000a-0000-4000-8000-00000000000a"
+              ],
+              "sorted_count": 2,
+              "revision": "1"
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "unread-messages-change-nothing",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003"
+            ],
+            "sorted_count": 2,
+            "revision": "1"
+          }
+        },
+        {
+          "change": {
+            "00000003-0000-4000-8000-000000000003": {
+              "unread": 12,
+              "mentions": 3
+            },
+            "0000000a-0000-4000-8000-00000000000a": {
+              "unread": 1
+            }
+          },
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009",
+                "0000000a-0000-4000-8000-00000000000a",
+                "00000003-0000-4000-8000-000000000003"
+              ],
+              "sorted_count": 2,
+              "revision": "1"
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hidden-child-comes-back-to-its-place",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009",
+                "00000003-0000-4000-8000-000000000003"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "00000003-0000-4000-8000-000000000003",
+              "0000000a-0000-4000-8000-00000000000a"
+            ],
+            "sorted_count": 3,
+            "revision": "1"
+          }
+        },
+        {
+          "change": {
+            "00000009-0000-4000-8000-000000000009": {
+              "denied": [
+                "ana"
+              ]
+            }
+          },
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000003-0000-4000-8000-000000000003",
+                "0000000a-0000-4000-8000-00000000000a"
+              ],
+              "sorted_count": 2,
+              "revision": "1"
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        },
+        {
+          "change": {
+            "00000009-0000-4000-8000-000000000009": {
+              "denied": []
+            }
+          },
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009",
+                "00000003-0000-4000-8000-000000000003",
+                "0000000a-0000-4000-8000-00000000000a"
+              ],
+              "sorted_count": 3,
+              "revision": "1"
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hidden-child-is-forgotten-by-a-new-order",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009",
+                "00000003-0000-4000-8000-000000000003"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "00000003-0000-4000-8000-000000000003",
+              "0000000a-0000-4000-8000-00000000000a"
+            ],
+            "sorted_count": 3,
+            "revision": "1"
+          }
+        },
+        {
+          "change": {
+            "00000009-0000-4000-8000-000000000009": {
+              "public": false
+            }
+          },
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "1",
+              "child_channel_uuids": [
+                "00000003-0000-4000-8000-000000000003",
+                "00000009-0000-4000-8000-000000000009",
+                "00000008-0000-4000-8000-000000000008"
+              ]
+            }
+          },
+          "status": 400
+        },
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "1",
+              "child_channel_uuids": [
+                "00000003-0000-4000-8000-000000000003",
+                "00000008-0000-4000-8000-000000000008"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000003-0000-4000-8000-000000000003",
+              "00000008-0000-4000-8000-000000000008",
+              "0000000a-0000-4000-8000-00000000000a"
+            ],
+            "sorted_count": 2,
+            "revision": "2"
+          }
+        },
+        {
+          "change": {
+            "00000009-0000-4000-8000-000000000009": {
+              "public": true
+            }
+          },
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000003-0000-4000-8000-000000000003",
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009",
+                "0000000a-0000-4000-8000-00000000000a"
+              ],
+              "sorted_count": 2,
+              "revision": "2"
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "archived-child-comes-back-to-its-place",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003"
+            ],
+            "sorted_count": 2,
+            "revision": "1"
+          }
+        },
+        {
+          "change": {
+            "00000008-0000-4000-8000-000000000008": {
+              "archived": true
+            }
+          },
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000009-0000-4000-8000-000000000009",
+                "0000000a-0000-4000-8000-00000000000a",
+                "00000003-0000-4000-8000-000000000003"
+              ],
+              "sorted_count": 1,
+              "revision": "1"
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            }
+          ]
+        },
+        {
+          "change": {
+            "00000008-0000-4000-8000-000000000008": {
+              "archived": false
+            }
+          },
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009",
+                "0000000a-0000-4000-8000-00000000000a",
+                "00000003-0000-4000-8000-000000000003"
+              ],
+              "sorted_count": 2,
+              "revision": "1"
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "moved-child-leaves-the-order",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003"
+            ],
+            "sorted_count": 2,
+            "revision": "1"
+          }
+        },
+        {
+          "change": {
+            "00000009-0000-4000-8000-000000000009": {
+              "parent": "00000004-0000-4000-8000-000000000004"
+            }
+          },
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "0000000a-0000-4000-8000-00000000000a",
+                "00000003-0000-4000-8000-000000000003"
+              ],
+              "sorted_count": 1,
+              "revision": "1"
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000009-0000-4000-8000-000000000009",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        },
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "1",
+              "child_channel_uuids": [
+                "00000009-0000-4000-8000-000000000009",
+                "00000008-0000-4000-8000-000000000008"
+              ]
+            }
+          },
+          "status": 400
+        }
+      ]
+    },
+    {
+      "id": "hidden-parent-keeps-its-order",
+      "steps": [
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "0",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009"
+              ]
+            }
+          },
+          "status": 200,
+          "order": {
+            "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+            "child_channel_uuids": [
+              "00000008-0000-4000-8000-000000000008",
+              "00000009-0000-4000-8000-000000000009",
+              "0000000a-0000-4000-8000-00000000000a",
+              "00000003-0000-4000-8000-000000000003"
+            ],
+            "sorted_count": 2,
+            "revision": "1"
+          }
+        },
+        {
+          "change": {
+            "00000002-0000-4000-8000-000000000002": {
+              "denied": [
+                "ana"
+              ]
+            }
+          },
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        },
+        {
+          "caller": "ana",
+          "put": {
+            "parent": "00000002-0000-4000-8000-000000000002",
+            "body": {
+              "expected_revision": "1",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008"
+              ]
+            }
+          },
+          "status": 404
+        },
+        {
+          "change": {
+            "00000002-0000-4000-8000-000000000002": {
+              "denied": []
+            }
+          },
+          "caller": "ana",
+          "status": 200,
+          "parents": [
+            {
+              "parent_channel_uuid": "00000002-0000-4000-8000-000000000002",
+              "child_channel_uuids": [
+                "00000008-0000-4000-8000-000000000008",
+                "00000009-0000-4000-8000-000000000009",
+                "0000000a-0000-4000-8000-00000000000a",
+                "00000003-0000-4000-8000-000000000003"
+              ],
+              "sorted_count": 2,
+              "revision": "1"
+            },
+            {
+              "parent_channel_uuid": "00000004-0000-4000-8000-000000000004",
+              "child_channel_uuids": [
+                "0000000f-0000-4000-8000-00000000000f",
+                "00000010-0000-4000-8000-000000000010"
+              ]
+            },
+            {
+              "parent_channel_uuid": "00000008-0000-4000-8000-000000000008",
+              "child_channel_uuids": [
+                "0000000e-0000-4000-8000-00000000000e"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

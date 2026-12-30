@@ -152,6 +152,8 @@ var serviceCalls = map[string]protoCall{
 	"DELETE /api/v1/api-keys/{id}":                             {},
 	"GET /api/v1/presence":                                     {nil, &sharkfinv1.ListUserPresenceResponse{}},
 	"GET /api/v1/presence/{target}":                            {nil, &sharkfinv1.UserPresence{}},
+	"GET /api/v1/me/sidebar-order":                             {nil, &sharkfinv1.GetSidebarOrderResponse{}},
+	"PUT /api/v1/me/sidebar-order/{parent_channel_id}":         {&sharkfinv1.SetSidebarOrderRequest{}, &sharkfinv1.SidebarOrder{}},
 	"PUT /api/v1/me/state":                                     {&sharkfinv1.SetPresenceStateRequest{}, &sharkfinv1.UserPresence{}},
 	"GET /api/v1/me/metadata":                                  {nil, &sharkfinv1.MyMetadataResponse{}},
 	"PUT /api/v1/me/metadata":                                  {&sharkfinv1.PublishedMetadata{}, &sharkfinv1.MyMetadataResponse{}},

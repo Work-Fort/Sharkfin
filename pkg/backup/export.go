@@ -216,6 +216,24 @@ func ExportData(s domain.Store) (*Backup, error) {
 		})
 	}
 
+	// --- Sidebar orders ---
+	orders, err := s.ListSidebarOrders("")
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range orders {
+		children := make([]string, 0, len(o.ChildIDs))
+		for _, id := range o.ChildIDs {
+			children = append(children, channelNameByID[id])
+		}
+		b.SidebarOrders = append(b.SidebarOrders, BackupSidebarOrder{
+			Username: usernameByID[o.IdentityID],
+			Parent:   channelNameByID[o.ParentID],
+			Children: children,
+			Revision: o.Revision,
+		})
+	}
+
 	// --- Roles ---
 	roles, err := s.ListRoles()
 	if err != nil {

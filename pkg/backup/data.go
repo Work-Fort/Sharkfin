@@ -31,6 +31,18 @@ type Backup struct {
 	// MediaShareLinks are the public links to attachments, active or not.
 	// Older backups lack them, and restore none.
 	MediaShareLinks []BackupMediaShareLink `json:"media_share_links,omitempty"`
+	// SidebarOrders are the users' orders of sub-channels. Older backups lack
+	// them, and restore every sub-channel in alphabetical order.
+	SidebarOrders []BackupSidebarOrder `json:"sidebar_orders,omitempty"`
+}
+
+// BackupSidebarOrder is how a user has sorted the sub-channels of a channel. It
+// names the channels.
+type BackupSidebarOrder struct {
+	Username string   `json:"username"`
+	Parent   string   `json:"parent"`
+	Children []string `json:"children"`
+	Revision int64    `json:"revision"`
 }
 
 // BackupMediaShareLink is a public share link. Other attachments are not in the
