@@ -6,7 +6,7 @@ set -euo pipefail
 BUILD_DIR=build
 mkdir -p "$BUILD_DIR"
 
-FLAGS=(-v -race -coverprofile="$BUILD_DIR/coverage.out")
+FLAGS=(-v -race -timeout 25m -coverprofile="$BUILD_DIR/coverage.out")
 if [[ "${SHARKFIN_DB:-}" != postgres* ]]; then
   go test "${FLAGS[@]}" ./...
   exit

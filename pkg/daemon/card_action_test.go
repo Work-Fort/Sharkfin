@@ -44,7 +44,11 @@ type cardFx struct {
 
 func newCardFx(t *testing.T, extra map[string]any) *cardFx {
 	t.Helper()
-	f := newPromptFixture(t)
+	return newCardFxOn(t, newPromptFixture(t), extra)
+}
+
+func newCardFxOn(t *testing.T, f *promptFixture, extra map[string]any) *cardFx {
+	t.Helper()
 	rest := NewRESTHandler(f.store, f.hub, nil)
 	f.mux.HandleFunc("POST /api/v1/channels/{channel}/messages/{seq}/card-actions", rest.handleCardAction)
 	f.mux.HandleFunc("POST /api/v1/messages/{id}/card-actions", rest.handleCardAction)
