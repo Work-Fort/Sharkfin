@@ -1149,6 +1149,38 @@ export interface DecisionsPage {
   nextCursor?: string;
 }
 
+export interface SearchMessagesOptions {
+  /** Current name or UUID of the only channel or DM to search. */
+  channel?: string;
+  /** Username of the author. */
+  from?: string;
+  /** Only messages later than this: a Date, or RFC 3339 in UTC with "Z". */
+  after?: Date | string;
+  /** Only messages earlier than this, written as `after`. */
+  before?: Date | string;
+  /** Page size (server default 25, at most 100). May differ between pages. */
+  limit?: number;
+  /** nextCursor of the page before, with the same words and filters. */
+  cursor?: string;
+}
+
+/** One message that matches a search. */
+export interface SearchHit {
+  message: FeedMessage;
+  channelUuid: string;
+  /** Absent: show message.channel. */
+  channelDisplayName?: string;
+  /** Part of the body to show in a list. Plain text, never HTML or Markdown to render. */
+  snippet: string;
+}
+
+/** One page of a search, newest first. */
+export interface SearchPage {
+  results: SearchHit[];
+  /** Absent on the last page. */
+  nextCursor?: string;
+}
+
 /** Client constructor options. */
 export interface ClientOptions {
   token?: string;

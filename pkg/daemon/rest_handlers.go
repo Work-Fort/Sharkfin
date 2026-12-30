@@ -972,7 +972,11 @@ func (h *RESTHandler) writeSentMessage(w http.ResponseWriter, r *http.Request, s
 // restMessage is m as REST sends it: with its channel's type, without the
 // mentions, which only the WebSocket has.
 func (h *RESTHandler) restMessage(ctx context.Context, ch *domain.Channel, m domain.Message, v mediaViewer) *sharkfinv1.ChannelMessage {
-	out := newChannelMessage(ctx, h.media, ch.Name, m, v)
+	return restChannelMessage(ctx, h.media, ch, m, v)
+}
+
+func restChannelMessage(ctx context.Context, media *MediaService, ch *domain.Channel, m domain.Message, v mediaViewer) *sharkfinv1.ChannelMessage {
+	out := newChannelMessage(ctx, media, ch.Name, m, v)
 	out.ChannelType = ch.Type
 	out.Mentions, out.MentionsExplicit = nil, false
 	return out

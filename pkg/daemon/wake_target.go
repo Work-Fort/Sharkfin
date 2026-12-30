@@ -4,13 +4,10 @@ package daemon
 import (
 	"bytes"
 	"crypto/hmac"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"unicode/utf8"
@@ -27,7 +24,6 @@ import (
 // workfort/sharkfin/v1/wake.proto. The proof and its key never go into a log.
 
 const (
-	wakeProofKeyBytes = 32
 	// wakeProofDomain is part of what is signed, so that a later format can't be
 	// taken for this one.
 	wakeProofDomain = "sharkfin wake target v1"
@@ -61,37 +57,12 @@ func (b wakeBinding) proof(key []byte) (string, error) {
 // wakeProofKey returns the stored key, or domain.ErrSettingNotFound when none
 // was made yet. A damaged one is an error and is never replaced.
 func wakeProofKey(store domain.SettingsStore) ([]byte, error) {
-	raw, err := store.GetSetting(domain.SettingWakeProofKey)
-	if err != nil {
-		return nil, err
-	}
-	return parseWakeProofKey(raw)
+	return secretKey(store, domain.SettingWakeProofKey)
 }
 
-func parseWakeProofKey(raw string) ([]byte, error) {
-	key, err := hex.DecodeString(raw)
-	if err != nil || len(key) != wakeProofKeyBytes {
-		return nil, errors.New("the stored wake proof key is damaged") // without its value
-	}
-	return key, nil
-}
-
-// ensureWakeProofKey is wakeProofKey that makes the key on first use. Of several
-// servers that do so at once, all get the same one.
+// ensureWakeProofKey is wakeProofKey that makes the key on first use.
 func ensureWakeProofKey(store domain.SettingsStore) ([]byte, error) {
-	key, err := wakeProofKey(store)
-	if !errors.Is(err, domain.ErrSettingNotFound) {
-		return key, err
-	}
-	key = make([]byte, wakeProofKeyBytes)
-	if _, err := rand.Read(key); err != nil {
-		return nil, fmt.Errorf("make wake proof key: %w", err)
-	}
-	raw, err := store.InitSetting(domain.SettingWakeProofKey, hex.EncodeToString(key))
-	if err != nil {
-		return nil, err
-	}
-	return parseWakeProofKey(raw)
+	return ensureSecretKey(store, domain.SettingWakeProofKey)
 }
 
 // wakeEventsForSubscriber is wakeEventsFor with the proofs for one subscriber.

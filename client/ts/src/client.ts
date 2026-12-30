@@ -111,6 +111,8 @@ import type {
   WakeChannel,
   WakeChannelsPage,
   ListMyDecisionsOptions,
+  SearchMessagesOptions,
+  SearchPage,
   FeedMessage,
   FeedResult,
   MessageStats,
@@ -968,6 +970,30 @@ export class SharkfinClient extends Emitter {
         ...(d.channel_display_name ? { channelDisplayName: d.channel_display_name } : {}),
       })),
       openCount: data?.open_count ?? 0,
+      ...(data?.next_cursor ? { nextCursor: data.next_cursor } : {}),
+    };
+  }
+
+  /**
+   * Messages that have all words of `q`, whole and in any order, in every channel and DM the caller can read, newest
+   * first (HTTP GET /api/v1/messages/search). There are no operators. Marks nothing as read.
+   */
+  async searchMessages(q: string, opts: SearchMessagesOptions = {}): Promise<SearchPage> {
+    const query = new URLSearchParams({ q });
+    if (opts.channel) query.set("channel", opts.channel);
+    if (opts.from) query.set("from", opts.from);
+    if (opts.after) query.set("after", utcInstant(opts.after));
+    if (opts.before) query.set("before", utcInstant(opts.before));
+    if (opts.limit != null) query.set("limit", String(opts.limit));
+    if (opts.cursor) query.set("cursor", opts.cursor);
+    const data = (await this.http(`/api/v1/messages/search?${query}`)) as any;
+    return {
+      results: (data?.results ?? []).map((hit: any) => ({
+        message: this.toMessage<FeedMessage>(withNumberIds(hit.message)),
+        channelUuid: hit.channel_uuid ?? "",
+        ...(hit.channel_display_name ? { channelDisplayName: hit.channel_display_name } : {}),
+        snippet: hit.snippet ?? "",
+      })),
       ...(data?.next_cursor ? { nextCursor: data.next_cursor } : {}),
     };
   }
@@ -1953,4 +1979,8 @@ function toAnswerResult(raw: unknown): AnswerResult {
   const r = toCamel<AnswerResult>(raw);
   if (r && r.response) r.response = toCamel<PromptResponse>(r.response);
   return r;
+}
+
+function utcInstant(at: Date | string): string {
+  return typeof at === "string" ? at : at.toISOString();
 }

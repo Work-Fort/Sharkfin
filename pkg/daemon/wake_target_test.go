@@ -287,7 +287,7 @@ func TestWakeProofKey(t *testing.T) {
 	e, body := checkEnv(t)
 	raw, err := e.store.GetSetting(domain.SettingWakeProofKey)
 	require.NoError(t, err)
-	require.Len(t, raw, 2*wakeProofKeyBytes)
+	require.Len(t, raw, 2*secretKeyBytes)
 
 	// A check before the first event makes no key.
 	e.exec("DELETE FROM settings WHERE key = ?", domain.SettingWakeProofKey)
@@ -304,7 +304,7 @@ func TestWakeProofKey(t *testing.T) {
 	e.requireCheck(body, `{"eligible":false}`)
 
 	// A damaged key is no key and isn't replaced. Mentions don't need one.
-	for _, damaged := range []string{"", "00", strings.Repeat("zz", wakeProofKeyBytes)} {
+	for _, damaged := range []string{"", "00", strings.Repeat("zz", secretKeyBytes)} {
 		require.NoError(t, e.store.SetSetting(domain.SettingWakeProofKey, damaged))
 		code, _ := e.check(body)
 		require.Equal(t, http.StatusServiceUnavailable, code)
@@ -325,7 +325,7 @@ func TestWakeProofKey(t *testing.T) {
 
 // Each part of the binding changes the proof.
 func TestWakeBindingProof(t *testing.T) {
-	key := bytes.Repeat([]byte{1}, wakeProofKeyBytes)
+	key := bytes.Repeat([]byte{1}, secretKeyBytes)
 	base := wakeBinding{"sub", "ch", "id", "name", 7, 3}
 	seen := map[string]bool{}
 	for _, b := range []wakeBinding{
@@ -338,7 +338,7 @@ func TestWakeBindingProof(t *testing.T) {
 		require.False(t, seen[p], "%+v", b)
 		seen[p] = true
 	}
-	p, err := base.proof(bytes.Repeat([]byte{2}, wakeProofKeyBytes))
+	p, err := base.proof(bytes.Repeat([]byte{2}, secretKeyBytes))
 	require.NoError(t, err)
 	require.False(t, seen[p])
 }
@@ -355,7 +355,7 @@ func TestWakeProofKeyIsSecret(t *testing.T) {
 	require.NotContains(t, w.Body.String(), key)
 	require.NotContains(t, w.Body.String(), domain.WakeProofKeySettingPrefix)
 
-	planted := strings.Repeat("ab", wakeProofKeyBytes)
+	planted := strings.Repeat("ab", secretKeyBytes)
 	for _, name := range []string{domain.SettingWakeProofKey, domain.WakeProofKeySettingPrefix + "_previous"} {
 		w = e.call("id-alice", http.MethodPut, "/api/v1/admin/settings", fmt.Sprintf(`{"key":%q,"value":%q}`, name, planted))
 		require.Equal(t, http.StatusBadRequest, w.Code, w.Body)

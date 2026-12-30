@@ -657,6 +657,18 @@ The web app tells the server when a card as the agent sent it fails to draw (RES
 
 `sharkfin decisions` prints the cards for you, `--untargeted` those that name nobody, `--all` both, and `--sent` those you sent. `--limit` is the most cards to print of each kind, and `--json` prints the response.
 
+## Message Search (`GET /api/v1/messages/search`, `sharkfin search`)
+
+Finds messages by their words in every channel and direct message the caller can read, joined or not, archived or not, newest first (`SearchMessagesResponse` of `workfort/sharkfin/v1/message_search_api.proto`, which has the full rules). The web app opens it from **Search messages** in the sidebar; the MCP tool is `search_messages`, and the clients have `searchMessages` (TypeScript) and `SearchMessages` (Go). It needs the `history` permission and marks nothing as read.
+
+- **Query:** `q` (required, at most 256 characters), `channel` (current name or UUID; former names don't count), `from` (username), `after` and `before` (exclusive, in UTC with `Z`), `limit` (default 25, at most 100) and `cursor` (`next_cursor` of the page before, for the same caller and filters).
+- **Matching:** a message has to have all words of `q`, whole and in any order. Case doesn't count, accents do. There are no operators and no stemming.
+- **What is searched** is the body as the caller gets to see it. A channel or user that doesn't exist and one the caller can't read give the same empty answer.
+- **The index** only preselects, so results are complete while it is being made. The server does that in the background after an upgrade: SQLite has an FTS5 table (`message_search`), and Postgres a GIN index (`idx_messages_search`), made with `CREATE INDEX CONCURRENTLY`. Backups leave it out.
+- **Cursors** are signed with a key that the server makes on first use and never exports. After a restore, start again at the first page.
+
+`sharkfin search <words>...` takes `--channel`, `--from`, `--after`, `--before`, `--limit`, `--cursor` and `--json`.
+
 ## Resolving Questions Elsewhere (`a2ui-resolve`, policy `prompts`)
 
 When a `sharkfin ask` card is acted upon outside Sharkfin (for example a gate approved in Flow), the asker or an authorized resolver locks it with `POST /api/v1/channels/{channel}/messages/{seq}/a2ui-resolve` (or `POST /api/v1/messages/{id}/a2ui-resolve`):

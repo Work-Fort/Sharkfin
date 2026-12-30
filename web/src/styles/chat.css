@@ -877,6 +877,56 @@ void-drawer .sf-sidebar__order-error {
 .sf-quick-switcher__list .sf-star--on {
   flex-shrink: 0;
 }
+/* Message search */
+.sf-search__query {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-sm);
+}
+.sf-search__query > void-input {
+  flex: 1;
+  min-width: 0;
+}
+.sf-search__filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: var(--void-space-sm);
+}
+.sf-search__results {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-sm);
+}
+.sf-search__hit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-xs);
+  padding: var(--void-space-sm);
+  border: 1px solid var(--void-color-border);
+  border-radius: var(--void-radius-md, 8px);
+}
+.sf-search__context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--void-space-sm);
+  font-size: var(--void-text-sm);
+}
+.sf-search__place {
+  font-weight: 600;
+}
+.sf-search__place,
+.sf-search__from,
+.sf-search__snippet {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sf-search__view {
+  align-self: flex-end;
+}
+.sf-search__more {
+  align-self: center;
+}
 .sf-messages--center {
   align-items: center;
   justify-content: center;

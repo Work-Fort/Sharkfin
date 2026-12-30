@@ -312,6 +312,8 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		sharkfinMCP.SetMedia(mediaSvc)
 	}
 
+	closers = append(closers, newMessageIndexer(cfg.Store, messageIndexInterval))
+
 	rest := NewRESTHandler(cfg.Store, hub, cfg.Bus)
 	rest.SetMedia(mediaSvc)
 	rest.SetPolicy(polReloader)
@@ -453,6 +455,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("GET /api/v1/me/metadata", mw(http.HandlerFunc(rest.handleGetMyMetadata)))
 		mux.Handle("PUT /api/v1/me/metadata", mw(http.HandlerFunc(rest.handlePutMyMetadata)))
 		mux.Handle("PATCH /api/v1/me/metadata", mw(http.HandlerFunc(rest.handlePatchMyMetadata)))
+		mux.Handle("GET /api/v1/messages/search", mw(http.HandlerFunc(rest.handleSearchMessages)))
 		mux.Handle("GET /api/v1/me/decisions", mw(http.HandlerFunc(rest.handleListMyDecisions)))
 		mux.Handle("GET /api/v1/me/notification-preferences", mw(http.HandlerFunc(rest.handleGetMyNotificationPreferences)))
 		mux.Handle("GET /api/v1/me/reaction-wakes", mw(http.HandlerFunc(rest.handleGetMyReactionWakes)))

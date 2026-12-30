@@ -241,6 +241,12 @@ type MessageStore interface {
 	// ListDecisions returns a page of the open cards in q.Scope. The page and its
 	// count are of the same moment. It marks nothing as read.
 	ListDecisions(q DecisionQuery) (DecisionPage, error)
+	// SearchMessages returns a page of the messages that match q. It marks nothing
+	// as read.
+	SearchMessages(ctx context.Context, q MessageSearchQuery) (MessageSearchPage, error)
+	// IndexMessages does a part of the work that keeps SearchMessages fast, and
+	// reports whether there is more. Results are complete without it.
+	IndexMessages(ctx context.Context) (more bool, err error)
 	GetMessages(channelID int64, before *int64, after *int64, limit int, threadID *int64) ([]Message, error)
 	GetMessagesSince(identityID string, sinceID int64, limit int) ([]NotificationMessage, error)
 	// GetMessagesBetween is GetMessagesSince up to and including upToID.
