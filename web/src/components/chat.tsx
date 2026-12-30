@@ -556,7 +556,7 @@ function ChatContent(props: { route?: string; username?: string }) {
         // Same order as the sidebar, without its Mentions section, which only repeats channels.
         const unreads = unreadLookup(unreadStore?.unreads?.() ?? []);
         const navOrder = [
-          ...teamChannelOrder(channels.channels(), channels.myTeams?.()).map((c) => c.name),
+          ...teamChannelOrder(channels.channels(), channels.myTeams?.(), stores.sidebarOrder?.childOrder).map((c) => c.name),
           ...rankDms(channels.dms(), unreads, activeUsername()).map((d) => d.channel),
         ];
         if (navOrder.length === 0) return;

@@ -249,6 +249,7 @@ void-list-item.sf-channel-item--child {
    While hidden they lie over the end of the name, which then has the whole
    row; revealing them pads the name, so its ellipsis moves out of their way. */
 .sf-channel__add-sub,
+.sf-channel__menu,
 .sf-channel__star {
   visibility: hidden;
   flex-shrink: 0;
@@ -258,15 +259,16 @@ void-list-item.sf-channel-item--child {
   min-height: 1.25rem;
   padding: 0;
 }
-.sf-channel-item:hover .sf-channel__add-sub,
-.sf-channel-item:focus-visible .sf-channel__add-sub,
-.sf-channel-item:has(:focus-visible) .sf-channel__add-sub,
+.sf-channel-item:hover :is(.sf-channel__add-sub, .sf-channel__menu),
+.sf-channel-item:focus-visible :is(.sf-channel__add-sub, .sf-channel__menu),
+.sf-channel-item:has(:focus-visible) :is(.sf-channel__add-sub, .sf-channel__menu),
 .sf-channel-item:hover .sf-channel__star,
 .sf-channel-item:focus-visible .sf-channel__star,
 .sf-channel-item:has(:focus-visible) .sf-channel__star,
 .sf-dm-item:hover .sf-channel__star,
 .sf-dm-item:focus-visible .sf-channel__star,
 .sf-dm-item:has(:focus-visible) .sf-channel__star,
+.sf-channel__menu[open],
 .sf-channel__star.sf-star--on {
   visibility: visible;
 }
@@ -274,17 +276,43 @@ void-list-item.sf-channel-item--child {
   --sf-action-size: calc(1.25rem + var(--sf-row-gap));
   --sf-hidden-actions: 0px;
 }
-:is(.sf-channel-item, .sf-dm-item):has(> :is(.sf-channel__add-sub, .sf-channel__star:not(.sf-star--on))) {
+:is(.sf-channel-item, .sf-dm-item):has(> :is(.sf-channel__add-sub, .sf-channel__menu, .sf-channel__star:not(.sf-star--on))) {
   --sf-hidden-actions: var(--sf-action-size);
 }
-.sf-channel-item:has(> .sf-channel__add-sub + .sf-channel__star:not(.sf-star--on)) {
+.sf-channel-item:has(> :is(.sf-channel__add-sub, .sf-channel__menu) + .sf-channel__star:not(.sf-star--on)) {
   --sf-hidden-actions: calc(2 * var(--sf-action-size));
 }
-:is(.sf-channel__name, .sf-dm__name) + :is(.sf-channel__add-sub, .sf-channel__star:not(.sf-star--on)) {
+:is(.sf-channel__name, .sf-dm__name) + :is(.sf-channel__add-sub, .sf-channel__menu, .sf-channel__star:not(.sf-star--on)) {
   margin-inline-start: calc(-1 * var(--sf-hidden-actions));
 }
 :is(.sf-channel-item, .sf-dm-item):is(:hover, :focus-visible, :has(:focus-visible)) > :is(.sf-channel__name, .sf-dm__name) {
   padding-inline-end: var(--sf-hidden-actions);
+}
+.sf-channel__menu {
+  display: inline-flex;
+}
+.sf-channel__menu > void-dropdown-menu-trigger > void-button {
+  width: 1.25rem;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  min-height: 1.25rem;
+  padding: 0;
+}
+/* Sorting sub-channels by dragging: the line shows where the row lands. */
+.sf-channel-item[data-dragging] {
+  opacity: 0.5;
+}
+.sf-channel-item[data-drop='before'] {
+  box-shadow: inset 0 2px 0 var(--void-color-accent);
+}
+.sf-channel-item[data-drop='after'] {
+  box-shadow: inset 0 -2px 0 var(--void-color-accent);
+}
+/* In view wherever the list is scrolled to. */
+.sf-sidebar__order-error {
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
 .sf-star--on {
   color: var(--void-color-warning);
