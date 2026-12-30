@@ -344,6 +344,8 @@ The Stats page (`/stats`, at the bottom of the sidebar) shows how many messages 
 - `channels` lists the ten busiest channels the caller may read, never direct messages.
 - Counts are kept for up to a minute. No message text is returned.
 
+`sharkfin stats` prints the same counts. It takes `--days`, `--tz` and `--json`. Go client: `RESTClient.MessageStats`.
+
 ## Usage Ranges (`GET /api/v1/usage/activity`)
 
 How many different people and agents sent a message in a window, for Pylon's opt-in usage report (`workfort/sharkfin/v1/usage_api.proto`):
@@ -363,6 +365,22 @@ How many different people and agents sent a message in a window, for Pylon's opt
 "groups": {"services": ["pylon"]}, // it must be in some group to sign in at all
 "sharkfin": [{"id": "usage", "principals": ["pylon"], "capabilities": ["sharkfin:usage:view"]}]
 ```
+
+`sharkfin stats usage` prints the ranges, by default of the last 7 days. It takes `--since`, `--until` and `--json`. Go client: `RESTClient.UsageActivity`.
+
+## Custom Emojis and Stickers (`sharkfin emoji`)
+
+The web app has these in its settings. The CLI uses the same endpoints and [permissions](#authentication--authorization) (`emoji:use`, `emoji:upload`, `emoji:manage`):
+
+```sh
+sharkfin emoji list [--kind emoji|sticker] [--scope all|fort|<team ID>] [--json]
+sharkfin emoji upload <name> <file> [--kind emoji|sticker] [--scope fort|<team ID>] [--alt "Waving hand"]
+sharkfin emoji delete <name> [--kind emoji|sticker] [--scope all|fort|<team ID>]
+```
+
+- **Upload** takes a WebP picture and makes an emoji for the whole Fort unless `--kind` or `--scope` says otherwise. `--alt` is the description for screen readers and search; without it, the name is used.
+- **Delete** retires the emoji or sticker for good, like **Retire** in the web app. When the Fort and a team have the same name, choose one with `--scope`.
+- Go client: `RESTClient.ListCustomMedia`, `UploadCustomMedia` and `RetireCustomMedia`.
 
 ## Attachments
 

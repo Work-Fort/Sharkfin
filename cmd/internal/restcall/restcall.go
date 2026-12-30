@@ -25,6 +25,11 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/config"
 )
 
+const (
+	requestTimeout = 15 * time.Second
+	uploadTimeout  = 3 * time.Minute
+)
+
 // Options holds connection and credential settings.
 type Options struct {
 	Addr            string
@@ -66,6 +71,23 @@ func (o *Options) Resolve(cmd *cobra.Command) {
 // Do sends method apiPath with an optional JSON body and returns the raw
 // response body for 2xx responses, or a *StatusError otherwise.
 func Do(ctx context.Context, o *Options, method, apiPath string, reqBody any) ([]byte, error) {
+	if reqBody == nil {
+		return send(ctx, o, method, apiPath, "", nil, requestTimeout)
+	}
+	raw, err := json.Marshal(reqBody)
+	if err != nil {
+		return nil, err
+	}
+	return send(ctx, o, method, apiPath, "application/json", raw, requestTimeout)
+}
+
+// Upload is Do with a body of another type than JSON, and more time to send it.
+func Upload(ctx context.Context, o *Options, method, apiPath, contentType string, body []byte) ([]byte, error) {
+	return send(ctx, o, method, apiPath, contentType, body, uploadTimeout)
+}
+
+// send performs a request; no contentType means no body.
+func send(ctx context.Context, o *Options, method, apiPath, contentType string, reqBody []byte, timeout time.Duration) ([]byte, error) {
 	if (o.ClientCert != "") != (o.ClientKey != "") {
 		return nil, errors.New("--client-cert and --client-key must be set together")
 	}
@@ -91,24 +113,21 @@ func Do(ctx context.Context, o *Options, method, apiPath string, reqBody any) ([
 	if err != nil {
 		return nil, err
 	}
+	httpClient.Timeout = timeout
 	endpoint, err := buildURL(o.Addr, useTLS, apiPath)
 	if err != nil {
 		return nil, err
 	}
 	var body io.Reader
-	if reqBody != nil {
-		raw, err := json.Marshal(reqBody)
-		if err != nil {
-			return nil, err
-		}
-		body = bytes.NewReader(raw)
+	if contentType != "" {
+		body = bytes.NewReader(reqBody)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil {
 		return nil, err
 	}
-	if reqBody != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -159,7 +178,7 @@ func buildHTTPClient(o *Options) (*http.Client, bool, error) {
 		}
 		transport.TLSClientConfig = tlsCfg
 	}
-	return &http.Client{Transport: transport, Timeout: 15 * time.Second}, useTLS, nil
+	return &http.Client{Transport: transport}, useTLS, nil
 }
 
 func buildURL(addr string, useTLS bool, apiPath string) (string, error) {
