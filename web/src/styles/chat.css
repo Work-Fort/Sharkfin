@@ -251,7 +251,6 @@ void-list-item.sf-channel-item--child {
 .sf-channel__add-sub,
 .sf-channel__menu,
 .sf-channel__star {
-  visibility: hidden;
   flex-shrink: 0;
   width: 1.25rem;
   min-width: 1.25rem;
@@ -259,16 +258,30 @@ void-list-item.sf-channel-item--child {
   min-height: 1.25rem;
   padding: 0;
 }
-.sf-channel-item:hover :is(.sf-channel__add-sub, .sf-channel__menu),
-.sf-channel-item:focus-visible :is(.sf-channel__add-sub, .sf-channel__menu),
-.sf-channel-item:has(:focus-visible) :is(.sf-channel__add-sub, .sf-channel__menu),
+.sf-channel__add-sub,
+.sf-channel__star {
+  visibility: hidden;
+}
+/* Unseen, but Tab still gets to it: sorting must not need a mouse. */
+.sf-channel__menu {
+  display: inline-flex;
+  opacity: 0;
+  pointer-events: none;
+}
+.sf-channel-item:is(:hover, :has(:focus-visible)) .sf-channel__menu,
+.sf-channel__menu[open] {
+  opacity: 1;
+  pointer-events: auto;
+}
+.sf-channel-item:hover .sf-channel__add-sub,
+.sf-channel-item:focus-visible .sf-channel__add-sub,
+.sf-channel-item:has(:focus-visible) .sf-channel__add-sub,
 .sf-channel-item:hover .sf-channel__star,
 .sf-channel-item:focus-visible .sf-channel__star,
 .sf-channel-item:has(:focus-visible) .sf-channel__star,
 .sf-dm-item:hover .sf-channel__star,
 .sf-dm-item:focus-visible .sf-channel__star,
 .sf-dm-item:has(:focus-visible) .sf-channel__star,
-.sf-channel__menu[open],
 .sf-channel__star.sf-star--on {
   visibility: visible;
 }
@@ -287,9 +300,6 @@ void-list-item.sf-channel-item--child {
 }
 :is(.sf-channel-item, .sf-dm-item):is(:hover, :focus-visible, :has(:focus-visible)) > :is(.sf-channel__name, .sf-dm__name) {
   padding-inline-end: var(--sf-hidden-actions);
-}
-.sf-channel__menu {
-  display: inline-flex;
 }
 .sf-channel__menu > void-dropdown-menu-trigger > void-button {
   width: 1.25rem;

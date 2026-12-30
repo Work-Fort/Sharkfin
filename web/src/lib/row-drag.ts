@@ -3,6 +3,18 @@
 
 /** A press that moved this far is dragging the row, not clicking it. */
 const DRAG_SLOP_PX = 5;
+/** Dragging this close to the top or bottom of the box that scrolls the list scrolls it, */
+const EDGE_PX = 32;
+/** by this much in each frame. */
+const EDGE_STEP_PX = 6;
+
+/** The nearest box around `el` that scrolls, also outside its shadow root. */
+function scrollBoxOf(el: HTMLElement): HTMLElement | null {
+  for (let n: Node | null = el; n; n = (n as Element).assignedSlot ?? n.parentNode ?? (n as ShadowRoot).host ?? null) {
+    if (n instanceof HTMLElement && n.scrollHeight > n.clientHeight && /auto|scroll/.test(getComputedStyle(n).overflowY)) return n;
+  }
+  return null;
+}
 
 interface RowDragOptions {
   /** The rows that can be dragged. */
@@ -23,6 +35,8 @@ export function watchRowDrag(root: HTMLElement, opts: RowDragOptions): () => voi
   let drop: { target: HTMLElement; place: 'before' | 'after' } | null = null;
   /** The press became a drag, so the click that ends it is not one. */
   let dragged = false;
+  let at = { x: 0, y: 0 };
+  let frame = 0;
 
   const mark = (next: typeof drop) => {
     if (drop && drop.target !== next?.target) drop.target.removeAttribute('data-drop');
@@ -33,6 +47,7 @@ export function watchRowDrag(root: HTMLElement, opts: RowDragOptions): () => voi
     press?.row.removeAttribute('data-dragging');
     mark(null);
     press = null;
+    cancelAnimationFrame(frame);
   };
 
   /** Where the row would land with the pointer at this point: nowhere when that is outside the list or changes nothing. */
@@ -50,6 +65,21 @@ export function watchRowDrag(root: HTMLElement, opts: RowDragOptions): () => voi
     const gap = below < 0 ? rows.length : below;
     if (from < 0 || gap === from || gap === from + 1) return null;
     return gap < rows.length ? { target: rows[gap]!, place: 'before' } : { target: rows[gap - 1]!, place: 'after' };
+  };
+
+  /** Runs in every frame of a drag, so that the list also scrolls under a pointer held still at its edge. */
+  const track = () => {
+    if (!press) return;
+    const box = scrollBoxOf(press.row);
+    if (box) {
+      const { top, bottom, left, right } = box.getBoundingClientRect();
+      if (at.x >= left && at.x <= right) {
+        if (at.y < top + EDGE_PX) box.scrollTop -= EDGE_STEP_PX;
+        else if (at.y > bottom - EDGE_PX) box.scrollTop += EDGE_STEP_PX;
+      }
+    }
+    mark(dropAt(press.row, at.x, at.y));
+    frame = requestAnimationFrame(track);
   };
 
   const onDown = (e: PointerEvent) => {
@@ -71,16 +101,17 @@ export function watchRowDrag(root: HTMLElement, opts: RowDragOptions): () => voi
       if (Math.hypot(e.clientX - press.x, e.clientY - press.y) <= DRAG_SLOP_PX) return;
       press.dragging = dragged = true;
       press.row.setAttribute('data-dragging', '');
+      frame = requestAnimationFrame(track);
     }
-    mark(dropAt(press.row, e.clientX, e.clientY));
+    at = { x: e.clientX, y: e.clientY };
   };
   const onUp = (e: PointerEvent) => {
     if (!press || press.id !== e.pointerId) return;
     const { row, dragging } = press;
     // The list may have changed or scrolled since the last move.
-    const at = dragging && row.isConnected ? dropAt(row, e.clientX, e.clientY) : null;
+    const landed = dragging && row.isConnected ? dropAt(row, e.clientX, e.clientY) : null;
     finish();
-    if (at) opts.onDrop(row, at.target, at.place);
+    if (landed) opts.onDrop(row, landed.target, landed.place);
   };
   const onClick = (e: MouseEvent) => {
     if (!dragged || e.detail === 0) return;
@@ -93,6 +124,10 @@ export function watchRowDrag(root: HTMLElement, opts: RowDragOptions): () => voi
     e.preventDefault();
     e.stopImmediatePropagation();
     finish();
+  };
+  /** The window's own blur; those of controls inside it come by too. */
+  const onBlur = (e: Event) => {
+    if (e.target === window) finish();
   };
   /** The browser would select the names, or drag a selection. */
   const onNative = (e: Event) => {
@@ -107,7 +142,7 @@ export function watchRowDrag(root: HTMLElement, opts: RowDragOptions): () => voi
     [window, 'pointermove', onMove as EventListener],
     [window, 'pointerup', onUp as EventListener],
     [window, 'pointercancel', finish],
-    [window, 'blur', finish],
+    [window, 'blur', onBlur],
     [window, 'click', onClick as EventListener],
     [window, 'keydown', onKeyDown as EventListener],
   ];
