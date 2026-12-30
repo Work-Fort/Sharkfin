@@ -1,0 +1,3159 @@
+{
+  "version": 1,
+  "description": "Contract vectors for GET /api/v1/channels/{channel}/messages/{seq}/references; the rules are in proto/workfort/sharkfin/v1/message_references_api.proto. All names are synthetic. `requests`: a request target (path and query) and the request it stands for, with the `limit` and `order` that apply. `invalid_requests`: targets refused with 400. `cursors`: whether a next_cursor issued for one caller, target channel, seq and order is taken from another; `tamper` changes it first: another position or caller under the old authentication code, a changed code, none, one made with another key, or a cut-off text; null `issued_to` is text that Sharkfin never issued. `responses`: bodies. `parses`: the references in a body, each once, written as channel#N. `backfills`: what the channel part of a reference in a message from before references were stored resolves to, given every channel that it ever led to; null is left out. `state` is the state before every scenario: channels by UUID (shortened here) and messages by global ID, posted in the order of their IDs. Who may read a channel is reduced to `public`, `members` and `denied` (by the policy). `created_at` is as stored; `removed` is empty, deleted or redacted. `scenarios`: steps in order. `change` is a patch: each entry sets the given keys of the channel or message with that ID, or adds it, which posts a message; a new `body` is an edit. `restore` exports the store to a backup and restores it. `read` asks for a page and has the `status` and, for 200, the global `ids` of the messages and whether there is `more`, which is a next_cursor; `next` sends the last next_cursor that the scenario got (a page without one doesn't clear it).",
+  "requests": [
+    {
+      "id": "defaults",
+      "target": "/api/v1/channels/general/messages/12/references",
+      "body": {
+        "channel": "general",
+        "seq": "12"
+      },
+      "limit": 50,
+      "order": "asc"
+    },
+    {
+      "id": "channel-uuid",
+      "target": "/api/v1/channels/00000000-0000-4000-8000-00000000000a/messages/12/references",
+      "body": {
+        "channel": "00000000-0000-4000-8000-00000000000a",
+        "seq": "12"
+      },
+      "limit": 50,
+      "order": "asc"
+    },
+    {
+      "id": "largest-seq",
+      "target": "/api/v1/channels/general/messages/9223372036854775807/references",
+      "body": {
+        "channel": "general",
+        "seq": "9223372036854775807"
+      },
+      "limit": 50,
+      "order": "asc"
+    },
+    {
+      "id": "zero-limit",
+      "target": "/api/v1/channels/general/messages/12/references?limit=0",
+      "body": {
+        "channel": "general",
+        "seq": "12"
+      },
+      "limit": 50,
+      "order": "asc"
+    },
+    {
+      "id": "smallest-limit",
+      "target": "/api/v1/channels/general/messages/12/references?limit=1",
+      "body": {
+        "channel": "general",
+        "seq": "12",
+        "limit": 1
+      },
+      "limit": 1,
+      "order": "asc"
+    },
+    {
+      "id": "largest-limit",
+      "target": "/api/v1/channels/general/messages/12/references?limit=200",
+      "body": {
+        "channel": "general",
+        "seq": "12",
+        "limit": 200
+      },
+      "limit": 200,
+      "order": "asc"
+    },
+    {
+      "id": "order-empty",
+      "target": "/api/v1/channels/general/messages/12/references?order=",
+      "body": {
+        "channel": "general",
+        "seq": "12"
+      },
+      "limit": 50,
+      "order": "asc"
+    },
+    {
+      "id": "order-asc",
+      "target": "/api/v1/channels/general/messages/12/references?order=asc",
+      "body": {
+        "channel": "general",
+        "seq": "12",
+        "order": "asc"
+      },
+      "limit": 50,
+      "order": "asc"
+    },
+    {
+      "id": "order-desc",
+      "target": "/api/v1/channels/general/messages/12/references?order=desc",
+      "body": {
+        "channel": "general",
+        "seq": "12",
+        "order": "desc"
+      },
+      "limit": 50,
+      "order": "desc"
+    },
+    {
+      "id": "cursor-empty",
+      "target": "/api/v1/channels/general/messages/12/references?cursor=",
+      "body": {
+        "channel": "general",
+        "seq": "12"
+      },
+      "limit": 50,
+      "order": "asc"
+    },
+    {
+      "id": "next-page",
+      "target": "/api/v1/channels/general/messages/12/references?limit=20&order=desc&cursor=b3BhcXVl",
+      "body": {
+        "channel": "general",
+        "seq": "12",
+        "limit": 20,
+        "order": "desc",
+        "cursor": "b3BhcXVl"
+      },
+      "limit": 20,
+      "order": "desc"
+    }
+  ],
+  "invalid_requests": [
+    {
+      "id": "seq-zero",
+      "target": "/api/v1/channels/general/messages/0/references"
+    },
+    {
+      "id": "seq-negative",
+      "target": "/api/v1/channels/general/messages/-1/references"
+    },
+    {
+      "id": "seq-plus",
+      "target": "/api/v1/channels/general/messages/%2B12/references"
+    },
+    {
+      "id": "seq-text",
+      "target": "/api/v1/channels/general/messages/last/references"
+    },
+    {
+      "id": "seq-fraction",
+      "target": "/api/v1/channels/general/messages/12.0/references"
+    },
+    {
+      "id": "seq-exponent",
+      "target": "/api/v1/channels/general/messages/1e3/references"
+    },
+    {
+      "id": "seq-overflow",
+      "target": "/api/v1/channels/general/messages/9223372036854775808/references"
+    },
+    {
+      "id": "seq-leading-zero",
+      "target": "/api/v1/channels/general/messages/012/references"
+    },
+    {
+      "id": "seq-space",
+      "target": "/api/v1/channels/general/messages/12%20/references"
+    },
+    {
+      "id": "limit-negative",
+      "target": "/api/v1/channels/general/messages/12/references?limit=-1"
+    },
+    {
+      "id": "limit-too-large",
+      "target": "/api/v1/channels/general/messages/12/references?limit=201"
+    },
+    {
+      "id": "limit-overflow",
+      "target": "/api/v1/channels/general/messages/12/references?limit=4294967297"
+    },
+    {
+      "id": "limit-text",
+      "target": "/api/v1/channels/general/messages/12/references?limit=many"
+    },
+    {
+      "id": "limit-empty",
+      "target": "/api/v1/channels/general/messages/12/references?limit="
+    },
+    {
+      "id": "limit-fraction",
+      "target": "/api/v1/channels/general/messages/12/references?limit=1.5"
+    },
+    {
+      "id": "limit-twice",
+      "target": "/api/v1/channels/general/messages/12/references?limit=1&limit=1"
+    },
+    {
+      "id": "order-unknown",
+      "target": "/api/v1/channels/general/messages/12/references?order=newest"
+    },
+    {
+      "id": "order-case",
+      "target": "/api/v1/channels/general/messages/12/references?order=Desc"
+    },
+    {
+      "id": "order-upper-case",
+      "target": "/api/v1/channels/general/messages/12/references?order=ASC"
+    },
+    {
+      "id": "order-space",
+      "target": "/api/v1/channels/general/messages/12/references?order=desc%20"
+    },
+    {
+      "id": "order-list",
+      "target": "/api/v1/channels/general/messages/12/references?order=asc,desc"
+    },
+    {
+      "id": "order-twice",
+      "target": "/api/v1/channels/general/messages/12/references?order=asc&order=desc"
+    },
+    {
+      "id": "order-twice-same",
+      "target": "/api/v1/channels/general/messages/12/references?order=asc&order=asc"
+    },
+    {
+      "id": "cursor-twice",
+      "target": "/api/v1/channels/general/messages/12/references?cursor=a&cursor=a"
+    },
+    {
+      "id": "channel-in-query",
+      "target": "/api/v1/channels/general/messages/12/references?channel=random"
+    },
+    {
+      "id": "seq-in-query",
+      "target": "/api/v1/channels/general/messages/12/references?seq=13"
+    },
+    {
+      "id": "unknown-parameter",
+      "target": "/api/v1/channels/general/messages/12/references?total=true"
+    },
+    {
+      "id": "other-user",
+      "target": "/api/v1/channels/general/messages/12/references?username=bob"
+    }
+  ],
+  "cursors": [
+    {
+      "id": "same",
+      "issued_to": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "status": 200
+    },
+    {
+      "id": "same-desc",
+      "issued_to": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "desc"
+      },
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "desc"
+      },
+      "status": 200
+    },
+    {
+      "id": "empty-order-is-asc",
+      "issued_to": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": ""
+      },
+      "status": 200
+    },
+    {
+      "id": "asc-is-empty-order",
+      "issued_to": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": ""
+      },
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "status": 200
+    },
+    {
+      "id": "issued-with-another-limit",
+      "issued_to": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc",
+        "limit": 1
+      },
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc",
+        "limit": 200
+      },
+      "status": 200
+    },
+    {
+      "id": "other-caller",
+      "issued_to": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "used_by": {
+        "caller": "bob",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "status": 400
+    },
+    {
+      "id": "other-order",
+      "issued_to": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "desc"
+      },
+      "status": 400
+    },
+    {
+      "id": "other-order-by-default",
+      "issued_to": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "desc"
+      },
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": ""
+      },
+      "status": 400
+    },
+    {
+      "id": "other-seq",
+      "issued_to": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "120",
+        "order": "asc"
+      },
+      "status": 400
+    },
+    {
+      "id": "other-channel-same-seq",
+      "issued_to": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-b",
+        "seq": "12",
+        "order": "asc"
+      },
+      "status": 400
+    },
+    {
+      "id": "tampered-position",
+      "issued_to": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "tamper": "position",
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "status": 400
+    },
+    {
+      "id": "tampered-mac",
+      "issued_to": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "tamper": "mac",
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "status": 400
+    },
+    {
+      "id": "tampered-no-mac",
+      "issued_to": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "tamper": "no_mac",
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "status": 400
+    },
+    {
+      "id": "tampered-other-key",
+      "issued_to": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "tamper": "other_key",
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "status": 400
+    },
+    {
+      "id": "tampered-truncated",
+      "issued_to": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "tamper": "truncated",
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "status": 400
+    },
+    {
+      "id": "tampered-binding",
+      "issued_to": {
+        "caller": "bob",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "tamper": "caller",
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "status": 400
+    },
+    {
+      "id": "not-issued",
+      "issued_to": null,
+      "cursor": "not a cursor",
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "status": 400
+    },
+    {
+      "id": "plain-base64url-json",
+      "issued_to": null,
+      "cursor": "eyJjYWxsZXIiOiJhbm4iLCJjaGFubmVsIjoiY2gtYSIsInNlcSI6IjEyIiwib3JkZXIiOiJhc2MifQ",
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "status": 400
+    },
+    {
+      "id": "message-id",
+      "issued_to": null,
+      "cursor": "4821",
+      "used_by": {
+        "caller": "ann",
+        "channel": "ch-a",
+        "seq": "12",
+        "order": "asc"
+      },
+      "status": 400
+    }
+  ],
+  "responses": [
+    {
+      "id": "no-references",
+      "body": {
+        "target_channel_uuid": "00000000-0000-4000-8000-00000000000a",
+        "target_channel": "general",
+        "target_seq": "12"
+      }
+    },
+    {
+      "id": "one-page",
+      "body": {
+        "target_channel_uuid": "00000000-0000-4000-8000-00000000000a",
+        "target_channel": "general",
+        "target_seq": "12",
+        "references": [
+          {
+            "message": {
+              "id": "4821",
+              "seq": "31",
+              "channel": "random",
+              "channel_type": "channel",
+              "from": "bob",
+              "from_type": "user",
+              "body": "As agreed in #general#12.",
+              "sent_at": "2026-12-01T09:00:00Z"
+            },
+            "channel_uuid": "00000000-0000-4000-8000-00000000000b",
+            "channel_display_name": "Random"
+          },
+          {
+            "message": {
+              "id": "4830",
+              "seq": "3",
+              "channel": "dm-ann-bob",
+              "channel_type": "dm",
+              "from": "helper",
+              "from_type": "agent",
+              "body": "See #general/12 and #general#12",
+              "metadata": "{\"k\":\"v\"}",
+              "thread_id": "4829",
+              "reactions": [
+                {
+                  "emoji": "👍",
+                  "count": 1,
+                  "users": [
+                    "ann"
+                  ]
+                }
+              ],
+              "attachments": [
+                {
+                  "id": "att-1",
+                  "filename": "plan.pdf",
+                  "content_type": "application/pdf",
+                  "size_bytes": "2048"
+                }
+              ],
+              "sent_at": "2026-12-01T09:00:01Z"
+            },
+            "channel_uuid": "00000000-0000-4000-8000-00000000000d"
+          }
+        ]
+      }
+    },
+    {
+      "id": "more-pages",
+      "body": {
+        "target_channel_uuid": "00000000-0000-4000-8000-00000000000a",
+        "target_channel": "general",
+        "target_seq": "12",
+        "references": [
+          {
+            "message": {
+              "id": "4821",
+              "seq": "31",
+              "channel": "random",
+              "channel_type": "channel",
+              "from": "bob",
+              "from_type": "user",
+              "body": "As agreed in #general#12.",
+              "sent_at": "2026-12-01T09:00:00Z"
+            },
+            "channel_uuid": "00000000-0000-4000-8000-00000000000b"
+          }
+        ],
+        "next_cursor": "b3BhcXVl.bWFj"
+      }
+    },
+    {
+      "id": "large-numbers",
+      "body": {
+        "target_channel_uuid": "00000000-0000-4000-8000-00000000000a",
+        "target_channel": "general",
+        "target_seq": "9007199254740993",
+        "references": [
+          {
+            "message": {
+              "id": "9223372036854775807",
+              "seq": "9007199254740993",
+              "channel": "random",
+              "channel_type": "channel",
+              "from": "bob",
+              "from_type": "user",
+              "body": "As agreed in #general#12.",
+              "sent_at": "2026-12-01T09:00:00Z"
+            },
+            "channel_uuid": "00000000-0000-4000-8000-00000000000b"
+          }
+        ]
+      }
+    }
+  ],
+  "parses": [
+    {
+      "id": "hash",
+      "body": "See #general#12",
+      "references": [
+        "general#12"
+      ]
+    },
+    {
+      "id": "slash",
+      "body": "See #general/12",
+      "references": [
+        "general#12"
+      ]
+    },
+    {
+      "id": "both-forms-once",
+      "body": "#general#12 and #general/12, again #general#12",
+      "references": [
+        "general#12"
+      ]
+    },
+    {
+      "id": "uuid",
+      "body": "See #00000000-0000-4000-8000-00000000000a#12",
+      "references": [
+        "00000000-0000-4000-8000-00000000000a#12"
+      ]
+    },
+    {
+      "id": "punctuation",
+      "body": "(#general#12), #random#3. #my-team#4!",
+      "references": [
+        "general#12",
+        "random#3",
+        "my-team#4"
+      ]
+    },
+    {
+      "id": "whole-number",
+      "body": "#general#120",
+      "references": [
+        "general#120"
+      ]
+    },
+    {
+      "id": "zero",
+      "body": "#general#0",
+      "references": []
+    },
+    {
+      "id": "negative",
+      "body": "#general#-1",
+      "references": []
+    },
+    {
+      "id": "leading-zero",
+      "body": "#general#012",
+      "references": []
+    },
+    {
+      "id": "largest",
+      "body": "#general#9223372036854775807",
+      "references": [
+        "general#9223372036854775807"
+      ]
+    },
+    {
+      "id": "overflow",
+      "body": "#general#9223372036854775808",
+      "references": []
+    },
+    {
+      "id": "letters-after",
+      "body": "#general#12th",
+      "references": []
+    },
+    {
+      "id": "no-number",
+      "body": "#general",
+      "references": []
+    },
+    {
+      "id": "bare-number",
+      "body": "12 and #12",
+      "references": []
+    },
+    {
+      "id": "inline-code",
+      "body": "`#general#12`",
+      "references": []
+    },
+    {
+      "id": "inline-code-double",
+      "body": "``a ` #general#12``",
+      "references": []
+    },
+    {
+      "id": "inline-code-and-text",
+      "body": "`#general#12` is #general#13",
+      "references": [
+        "general#13"
+      ]
+    },
+    {
+      "id": "lone-backtick",
+      "body": "a ` b #general#12",
+      "references": [
+        "general#12"
+      ]
+    },
+    {
+      "id": "fence",
+      "body": "Before\n```\n#general#12\n```\nAfter #general#13",
+      "references": [
+        "general#13"
+      ]
+    },
+    {
+      "id": "fence-with-language",
+      "body": "```sh\n#general#12\n```",
+      "references": []
+    },
+    {
+      "id": "fence-tildes",
+      "body": "~~~\n#general#12\n```\n#general#13\n~~~\n#general#14",
+      "references": [
+        "general#14"
+      ]
+    },
+    {
+      "id": "fence-longer",
+      "body": "````\n```\n#general#12\n```\n````",
+      "references": []
+    },
+    {
+      "id": "fence-open-to-the-end",
+      "body": "#general#11\n```\n#general#12",
+      "references": [
+        "general#11"
+      ]
+    }
+  ],
+  "backfills": [
+    {
+      "id": "only-ever-one-channel",
+      "channel_ref": "general",
+      "led_to": [
+        "ch-a"
+      ],
+      "resolves_to": "ch-a"
+    },
+    {
+      "id": "former-name-still-only-one",
+      "channel_ref": "old-name",
+      "led_to": [
+        "ch-a"
+      ],
+      "resolves_to": "ch-a"
+    },
+    {
+      "id": "reused-name",
+      "channel_ref": "reused",
+      "led_to": [
+        "ch-a",
+        "ch-b"
+      ],
+      "resolves_to": null
+    },
+    {
+      "id": "unknown-name",
+      "channel_ref": "nowhere",
+      "led_to": [],
+      "resolves_to": null
+    }
+  ],
+  "state": {
+    "channels": {
+      "ch-a": {
+        "name": "general",
+        "aliases": [],
+        "type": "channel",
+        "public": true,
+        "members": [],
+        "denied": []
+      },
+      "ch-b": {
+        "name": "random",
+        "aliases": [],
+        "type": "channel",
+        "public": true,
+        "members": [],
+        "denied": []
+      },
+      "ch-p": {
+        "name": "private",
+        "aliases": [],
+        "type": "channel",
+        "public": false,
+        "members": [
+          "ann",
+          "bob"
+        ],
+        "denied": []
+      },
+      "ch-s": {
+        "name": "secret",
+        "aliases": [],
+        "type": "channel",
+        "public": false,
+        "members": [
+          "bob"
+        ],
+        "denied": []
+      },
+      "ch-d": {
+        "name": "dm-ann-bob",
+        "aliases": [],
+        "type": "dm",
+        "public": false,
+        "members": [
+          "ann",
+          "bob"
+        ],
+        "denied": []
+      }
+    },
+    "messages": {
+      "90": {
+        "channel": "ch-a",
+        "seq": "1",
+        "created_at": "2026-12-01T09:00:01.000000Z",
+        "body": "first",
+        "removed": ""
+      },
+      "100": {
+        "channel": "ch-a",
+        "seq": "12",
+        "created_at": "2026-12-01T09:00:10.500000Z",
+        "body": "the target",
+        "removed": ""
+      },
+      "101": {
+        "channel": "ch-a",
+        "seq": "120",
+        "created_at": "2026-12-01T09:00:10.500000Z",
+        "body": "same time, higher ID: #general#12",
+        "removed": ""
+      },
+      "102": {
+        "channel": "ch-b",
+        "seq": "1",
+        "created_at": "2026-12-01T09:00:11.000000Z",
+        "body": "#general#12, #general/12 and #general#12",
+        "removed": ""
+      },
+      "103": {
+        "channel": "ch-b",
+        "seq": "2",
+        "created_at": "2026-12-01T09:00:12.000000Z",
+        "body": "#general#120 only",
+        "removed": ""
+      },
+      "104": {
+        "channel": "ch-p",
+        "seq": "1",
+        "created_at": "2026-12-01T09:00:13.000000Z",
+        "body": "private #general/12",
+        "removed": ""
+      },
+      "105": {
+        "channel": "ch-s",
+        "seq": "1",
+        "created_at": "2026-12-01T09:00:14.000000Z",
+        "body": "secret #general#12",
+        "removed": ""
+      },
+      "106": {
+        "channel": "ch-d",
+        "seq": "1",
+        "created_at": "2026-12-01T09:00:15.000000Z",
+        "body": "in a DM #general#12",
+        "removed": ""
+      },
+      "107": {
+        "channel": "ch-b",
+        "seq": "3",
+        "created_at": "2026-12-01T09:00:16.000000Z",
+        "body": "only code `#general#12`\n```\n#general#12\n```",
+        "removed": ""
+      },
+      "108": {
+        "channel": "ch-s",
+        "seq": "2",
+        "created_at": "2026-12-01T09:00:17.000000Z",
+        "body": "secret again #general#12",
+        "removed": ""
+      },
+      "109": {
+        "channel": "ch-b",
+        "seq": "4",
+        "created_at": "2026-12-01T09:00:18.000000Z",
+        "body": "global ID #general#100",
+        "removed": ""
+      }
+    }
+  },
+  "scenarios": [
+    {
+      "id": "asc-is-default",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "order": "asc",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "desc-is-exact-reverse",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "order": "desc",
+            "status": 200,
+            "ids": [
+              "106",
+              "104",
+              "102",
+              "101"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "desc-pages-from-the-newest",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "order": "desc",
+            "limit": 2,
+            "status": 200,
+            "ids": [
+              "106",
+              "104"
+            ],
+            "more": true
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "order": "desc",
+            "limit": 2,
+            "next": true,
+            "status": 200,
+            "ids": [
+              "102",
+              "101"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "other-readers-see-other-lists",
+      "steps": [
+        {
+          "read": {
+            "caller": "bob",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104",
+              "105",
+              "106",
+              "108"
+            ],
+            "more": false
+          }
+        },
+        {
+          "read": {
+            "caller": "cid",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "exact-number",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "120",
+            "status": 200,
+            "ids": [
+              "103"
+            ],
+            "more": false
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "1",
+            "status": 200,
+            "ids": [],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "target-by-alias-or-uuid",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "ch-a",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        },
+        {
+          "change": {
+            "channels": {
+              "ch-a": {
+                "name": "lobby",
+                "aliases": [
+                  "general"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "lobby",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "hidden-extra-rows-give-no-cursor",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 4,
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        },
+        {
+          "read": {
+            "caller": "cid",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "status": 200,
+            "ids": [
+              "101",
+              "102"
+            ],
+            "more": false
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "order": "desc",
+            "limit": 4,
+            "status": 200,
+            "ids": [
+              "106",
+              "104",
+              "102",
+              "101"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "hidden-rows-dont-shorten-a-page",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 3,
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104"
+            ],
+            "more": true
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 3,
+            "next": true,
+            "status": 200,
+            "ids": [
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "limit-changes-between-pages",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 1,
+            "status": 200,
+            "ids": [
+              "101"
+            ],
+            "more": true
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "next": true,
+            "status": 200,
+            "ids": [
+              "102",
+              "104"
+            ],
+            "more": true
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 200,
+            "next": true,
+            "status": 200,
+            "ids": [
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "ties-by-id-as-a-number",
+      "steps": [
+        {
+          "change": {
+            "messages": {
+              "200": {
+                "channel": "ch-b",
+                "seq": "10",
+                "created_at": "2026-12-01T09:00:30.000001Z",
+                "body": "#general#12",
+                "removed": ""
+              },
+              "201": {
+                "channel": "ch-b",
+                "seq": "11",
+                "created_at": "2026-12-01T09:00:30.000001Z",
+                "body": "#general#12",
+                "removed": ""
+              },
+              "1000": {
+                "channel": "ch-b",
+                "seq": "12",
+                "created_at": "2026-12-01T09:00:30.000001Z",
+                "body": "#general#12",
+                "removed": ""
+              },
+              "202": {
+                "channel": "ch-b",
+                "seq": "13",
+                "created_at": "2026-12-01T09:00:30.000002Z",
+                "body": "#general#12",
+                "removed": ""
+              },
+              "99": {
+                "channel": "ch-b",
+                "seq": "14",
+                "created_at": "2026-12-01T09:00:31.000000Z",
+                "body": "lower ID, later: #general#12",
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "cid",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "status": 200,
+            "ids": [
+              "101",
+              "102"
+            ],
+            "more": true
+          }
+        },
+        {
+          "read": {
+            "caller": "cid",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "next": true,
+            "status": 200,
+            "ids": [
+              "200",
+              "201"
+            ],
+            "more": true
+          }
+        },
+        {
+          "read": {
+            "caller": "cid",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "next": true,
+            "status": 200,
+            "ids": [
+              "1000",
+              "202"
+            ],
+            "more": true
+          }
+        },
+        {
+          "read": {
+            "caller": "cid",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "next": true,
+            "status": 200,
+            "ids": [
+              "99"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "ties-desc",
+      "steps": [
+        {
+          "change": {
+            "messages": {
+              "200": {
+                "channel": "ch-b",
+                "seq": "10",
+                "created_at": "2026-12-01T09:00:30.000001Z",
+                "body": "#general#12",
+                "removed": ""
+              },
+              "201": {
+                "channel": "ch-b",
+                "seq": "11",
+                "created_at": "2026-12-01T09:00:30.000001Z",
+                "body": "#general#12",
+                "removed": ""
+              },
+              "1000": {
+                "channel": "ch-b",
+                "seq": "12",
+                "created_at": "2026-12-01T09:00:30.000001Z",
+                "body": "#general#12",
+                "removed": ""
+              },
+              "202": {
+                "channel": "ch-b",
+                "seq": "13",
+                "created_at": "2026-12-01T09:00:30.000002Z",
+                "body": "#general#12",
+                "removed": ""
+              },
+              "99": {
+                "channel": "ch-b",
+                "seq": "14",
+                "created_at": "2026-12-01T09:00:31.000000Z",
+                "body": "lower ID, later: #general#12",
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "cid",
+            "channel": "general",
+            "seq": "12",
+            "order": "desc",
+            "limit": 3,
+            "status": 200,
+            "ids": [
+              "99",
+              "202",
+              "1000"
+            ],
+            "more": true
+          }
+        },
+        {
+          "read": {
+            "caller": "cid",
+            "channel": "general",
+            "seq": "12",
+            "order": "desc",
+            "limit": 3,
+            "next": true,
+            "status": 200,
+            "ids": [
+              "201",
+              "200",
+              "102"
+            ],
+            "more": true
+          }
+        },
+        {
+          "read": {
+            "caller": "cid",
+            "channel": "general",
+            "seq": "12",
+            "order": "desc",
+            "limit": 3,
+            "next": true,
+            "status": 200,
+            "ids": [
+              "101"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "same-second-is-not-a-tie",
+      "steps": [
+        {
+          "change": {
+            "messages": {
+              "98": {
+                "channel": "ch-b",
+                "seq": "20",
+                "created_at": "2026-12-01T09:00:10.500001Z",
+                "body": "a microsecond later #general#12",
+                "removed": ""
+              },
+              "300": {
+                "channel": "ch-b",
+                "seq": "21",
+                "created_at": "2026-12-01T09:00:10.499999Z",
+                "body": "a microsecond earlier #general#12",
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "cid",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "98",
+              "102"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "tie-with-lower-id-is-earlier",
+      "steps": [
+        {
+          "change": {
+            "messages": {
+              "95": {
+                "channel": "ch-b",
+                "seq": "20",
+                "created_at": "2026-12-01T09:00:10.500000Z",
+                "body": "#general#12",
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "never-itself-or-earlier",
+      "steps": [
+        {
+          "change": {
+            "messages": {
+              "100": {
+                "body": "edited: #general#12"
+              },
+              "90": {
+                "body": "edited: #general#12"
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "1",
+            "status": 200,
+            "ids": [],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "edit-of-other-text-keeps",
+      "steps": [
+        {
+          "change": {
+            "messages": {
+              "102": {
+                "body": "new words, #general#12"
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "edit-removes",
+      "steps": [
+        {
+          "change": {
+            "messages": {
+              "102": {
+                "body": "nothing left"
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "edit-into-code-removes",
+      "steps": [
+        {
+          "change": {
+            "messages": {
+              "102": {
+                "body": "`#general#12`"
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "edit-adds",
+      "steps": [
+        {
+          "change": {
+            "messages": {
+              "103": {
+                "body": "now #general/12"
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "103",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "120",
+            "status": 200,
+            "ids": [],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "rename-keeps",
+      "steps": [
+        {
+          "change": {
+            "channels": {
+              "ch-a": {
+                "name": "lobby",
+                "aliases": [
+                  "general"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "lobby",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "ch-a",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "reused-name-gets-no-old-references",
+      "steps": [
+        {
+          "change": {
+            "channels": {
+              "ch-a": {
+                "name": "lobby",
+                "aliases": []
+              },
+              "ch-b": {
+                "name": "general"
+              }
+            }
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "400": {
+                "channel": "ch-b",
+                "seq": "12",
+                "created_at": "2026-12-01T09:00:40.000000Z",
+                "body": "seq 12 of the channel that took the name",
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "lobby",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "new-reference-to-a-reused-name",
+      "steps": [
+        {
+          "change": {
+            "channels": {
+              "ch-a": {
+                "name": "lobby",
+                "aliases": []
+              },
+              "ch-b": {
+                "name": "general"
+              }
+            }
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "400": {
+                "channel": "ch-b",
+                "seq": "12",
+                "created_at": "2026-12-01T09:00:40.000000Z",
+                "body": "seq 12 of the channel that took the name",
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "401": {
+                "channel": "ch-b",
+                "seq": "13",
+                "created_at": "2026-12-01T09:00:41.000000Z",
+                "body": "#general#12",
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "401"
+            ],
+            "more": false
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "lobby",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "edit-after-reuse-keeps-the-old-identity",
+      "steps": [
+        {
+          "change": {
+            "channels": {
+              "ch-a": {
+                "name": "lobby",
+                "aliases": []
+              },
+              "ch-b": {
+                "name": "general"
+              }
+            }
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "400": {
+                "channel": "ch-b",
+                "seq": "12",
+                "created_at": "2026-12-01T09:00:40.000000Z",
+                "body": "seq 12 of the channel that took the name",
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "102": {
+                "body": "other words, #general#12"
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "lobby",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "removed-and-added-again-after-reuse",
+      "steps": [
+        {
+          "change": {
+            "channels": {
+              "ch-a": {
+                "name": "lobby",
+                "aliases": []
+              },
+              "ch-b": {
+                "name": "general"
+              }
+            }
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "400": {
+                "channel": "ch-b",
+                "seq": "12",
+                "created_at": "2026-12-01T09:00:40.000000Z",
+                "body": "seq 12 of the channel that took the name",
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "102": {
+                "body": "gone"
+              }
+            }
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "102": {
+                "body": "back: #general#12"
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "lobby",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "reuse-between-pages",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "status": 200,
+            "ids": [
+              "101",
+              "102"
+            ],
+            "more": true
+          }
+        },
+        {
+          "change": {
+            "channels": {
+              "ch-a": {
+                "name": "lobby",
+                "aliases": []
+              },
+              "ch-b": {
+                "name": "general"
+              }
+            }
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "400": {
+                "channel": "ch-b",
+                "seq": "12",
+                "created_at": "2026-12-01T09:00:40.000000Z",
+                "body": "seq 12 of the channel that took the name",
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "next": true,
+            "status": 400
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "lobby",
+            "seq": "12",
+            "limit": 2,
+            "next": true,
+            "status": 200,
+            "ids": [
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "rename-between-pages",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "status": 200,
+            "ids": [
+              "101",
+              "102"
+            ],
+            "more": true
+          }
+        },
+        {
+          "change": {
+            "channels": {
+              "ch-a": {
+                "name": "lobby",
+                "aliases": [
+                  "general"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "lobby",
+            "seq": "12",
+            "limit": 2,
+            "next": true,
+            "status": 200,
+            "ids": [
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "unresolved-isnt-tried-again",
+      "steps": [
+        {
+          "change": {
+            "messages": {
+              "500": {
+                "channel": "ch-b",
+                "seq": "30",
+                "created_at": "2026-12-01T09:00:50.000000Z",
+                "body": "#later#1",
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "change": {
+            "channels": {
+              "ch-l": {
+                "name": "later",
+                "aliases": [],
+                "type": "channel",
+                "public": true,
+                "members": [],
+                "denied": []
+              }
+            }
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "450": {
+                "channel": "ch-l",
+                "seq": "1",
+                "created_at": "2026-12-01T09:00:45.000000Z",
+                "body": "older target",
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "later",
+            "seq": "1",
+            "status": 200,
+            "ids": [],
+            "more": false
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "500": {
+                "body": "edited #later#1"
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "later",
+            "seq": "1",
+            "status": 200,
+            "ids": [],
+            "more": false
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "501": {
+                "channel": "ch-b",
+                "seq": "31",
+                "created_at": "2026-12-01T09:00:51.000000Z",
+                "body": "#later#1",
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "later",
+            "seq": "1",
+            "status": 200,
+            "ids": [
+              "501"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "message-restore-keeps-identity",
+      "steps": [
+        {
+          "change": {
+            "messages": {
+              "102": {
+                "removed": "deleted"
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        },
+        {
+          "change": {
+            "channels": {
+              "ch-a": {
+                "name": "lobby",
+                "aliases": []
+              },
+              "ch-b": {
+                "name": "general"
+              }
+            }
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "400": {
+                "channel": "ch-b",
+                "seq": "12",
+                "created_at": "2026-12-01T09:00:40.000000Z",
+                "body": "seq 12 of the channel that took the name",
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "102": {
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "lobby",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "backup-restore-keeps-identity",
+      "steps": [
+        {
+          "change": {
+            "channels": {
+              "ch-a": {
+                "name": "lobby",
+                "aliases": []
+              },
+              "ch-b": {
+                "name": "general"
+              }
+            }
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "400": {
+                "channel": "ch-b",
+                "seq": "12",
+                "created_at": "2026-12-01T09:00:40.000000Z",
+                "body": "seq 12 of the channel that took the name",
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "restore": true
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "lobby",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "deleted-source",
+      "steps": [
+        {
+          "change": {
+            "messages": {
+              "102": {
+                "removed": "deleted"
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "redacted-source",
+      "steps": [
+        {
+          "change": {
+            "messages": {
+              "104": {
+                "removed": "redacted"
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "target-unknown",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "13",
+            "status": 404
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "nowhere",
+            "seq": "12",
+            "status": 404
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "100",
+            "status": 404
+          }
+        }
+      ]
+    },
+    {
+      "id": "target-unreadable",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "secret",
+            "seq": "1",
+            "status": 404
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "secret",
+            "seq": "99",
+            "status": 404
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "ch-s",
+            "seq": "1",
+            "status": 404
+          }
+        },
+        {
+          "read": {
+            "caller": "bob",
+            "channel": "secret",
+            "seq": "1",
+            "status": 200,
+            "ids": [],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "target-removed",
+      "steps": [
+        {
+          "change": {
+            "messages": {
+              "100": {
+                "removed": "deleted"
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 404
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "100": {
+                "removed": "redacted"
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "status": 404
+          }
+        }
+      ]
+    },
+    {
+      "id": "target-deleted-between-pages",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "status": 200,
+            "ids": [
+              "101",
+              "102"
+            ],
+            "more": true
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "100": {
+                "removed": "deleted"
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "next": true,
+            "status": 404
+          }
+        }
+      ]
+    },
+    {
+      "id": "target-redacted-between-pages",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "status": 200,
+            "ids": [
+              "101",
+              "102"
+            ],
+            "more": true
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "100": {
+                "removed": "redacted"
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "next": true,
+            "status": 404
+          }
+        }
+      ]
+    },
+    {
+      "id": "target-revoked-between-pages",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "status": 200,
+            "ids": [
+              "101",
+              "102"
+            ],
+            "more": true
+          }
+        },
+        {
+          "change": {
+            "channels": {
+              "ch-a": {
+                "denied": [
+                  "ann"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "next": true,
+            "status": 404
+          }
+        }
+      ]
+    },
+    {
+      "id": "target-revoked-and-given-back",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "status": 200,
+            "ids": [
+              "101",
+              "102"
+            ],
+            "more": true
+          }
+        },
+        {
+          "change": {
+            "channels": {
+              "ch-a": {
+                "denied": [
+                  "ann"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "next": true,
+            "status": 404
+          }
+        },
+        {
+          "change": {
+            "channels": {
+              "ch-a": {
+                "denied": []
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "next": true,
+            "status": 200,
+            "ids": [
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "source-revoked-between-pages",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "status": 200,
+            "ids": [
+              "101",
+              "102"
+            ],
+            "more": true
+          }
+        },
+        {
+          "change": {
+            "channels": {
+              "ch-p": {
+                "members": [
+                  "bob"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "next": true,
+            "status": 200,
+            "ids": [
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "all-later-sources-revoked-between-pages",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "status": 200,
+            "ids": [
+              "101",
+              "102"
+            ],
+            "more": true
+          }
+        },
+        {
+          "change": {
+            "channels": {
+              "ch-p": {
+                "members": [
+                  "bob"
+                ]
+              },
+              "ch-d": {
+                "members": [
+                  "bob"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "next": true,
+            "status": 200,
+            "ids": [],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "last-row-revoked-between-pages",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 3,
+            "status": 200,
+            "ids": [
+              "101",
+              "102",
+              "104"
+            ],
+            "more": true
+          }
+        },
+        {
+          "change": {
+            "channels": {
+              "ch-p": {
+                "members": [
+                  "bob"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 3,
+            "next": true,
+            "status": 200,
+            "ids": [
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "last-row-deleted-between-pages",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "status": 200,
+            "ids": [
+              "101",
+              "102"
+            ],
+            "more": true
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "102": {
+                "removed": "deleted"
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "next": true,
+            "status": 200,
+            "ids": [
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "source-given-between-pages",
+      "steps": [
+        {
+          "read": {
+            "caller": "cid",
+            "channel": "general",
+            "seq": "12",
+            "limit": 1,
+            "status": 200,
+            "ids": [
+              "101"
+            ],
+            "more": true
+          }
+        },
+        {
+          "change": {
+            "channels": {
+              "ch-p": {
+                "members": [
+                  "ann",
+                  "bob",
+                  "cid"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "cid",
+            "channel": "general",
+            "seq": "12",
+            "next": true,
+            "status": 200,
+            "ids": [
+              "102",
+              "104"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "posted-between-pages-asc",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "status": 200,
+            "ids": [
+              "101",
+              "102"
+            ],
+            "more": true
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "600": {
+                "channel": "ch-b",
+                "seq": "40",
+                "created_at": "2026-12-01T09:00:59.000000Z",
+                "body": "#general#12",
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "next": true,
+            "status": 200,
+            "ids": [
+              "104",
+              "106",
+              "600"
+            ],
+            "more": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "posted-between-pages-desc",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "order": "desc",
+            "limit": 2,
+            "status": 200,
+            "ids": [
+              "106",
+              "104"
+            ],
+            "more": true
+          }
+        },
+        {
+          "change": {
+            "messages": {
+              "600": {
+                "channel": "ch-b",
+                "seq": "40",
+                "created_at": "2026-12-01T09:00:59.000000Z",
+                "body": "#general#12",
+                "removed": ""
+              }
+            }
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "order": "desc",
+            "next": true,
+            "status": 200,
+            "ids": [
+              "102",
+              "101"
+            ],
+            "more": false
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "order": "desc",
+            "limit": 2,
+            "status": 200,
+            "ids": [
+              "600",
+              "106"
+            ],
+            "more": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "cursor-of-another-list",
+      "steps": [
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "limit": 2,
+            "status": 200,
+            "ids": [
+              "101",
+              "102"
+            ],
+            "more": true
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "order": "desc",
+            "next": true,
+            "status": 400
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "120",
+            "next": true,
+            "status": 400
+          }
+        },
+        {
+          "read": {
+            "caller": "bob",
+            "channel": "general",
+            "seq": "12",
+            "next": true,
+            "status": 400
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "secret",
+            "seq": "1",
+            "next": true,
+            "status": 404
+          }
+        },
+        {
+          "read": {
+            "caller": "ann",
+            "channel": "general",
+            "seq": "12",
+            "next": true,
+            "status": 200,
+            "ids": [
+              "104",
+              "106"
+            ],
+            "more": false
+          }
+        }
+      ]
+    }
+  ]
+}

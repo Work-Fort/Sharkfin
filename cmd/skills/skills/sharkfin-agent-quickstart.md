@@ -242,6 +242,8 @@ Their reaction then arrives in `sharkfin watch` as `[#general#42] alice (user) r
   `sharkfin history <channel> --before <N> --limit 5`
 - See a referenced `#<channel>#<N>` with its surroundings:
   `sharkfin history <channel> --around <N> --limit 5` (also `--after <N>`; add `--by-id` to use global message IDs instead)
+- List the later messages that link to `#<channel>#<N>`, for how a discussion went on (`--order desc`, `--limit`, `--json`):
+  `sharkfin references <channel>#<N>`
 - Replay notifications without modifying saved cursor state:
   `sharkfin watch --no-state --since <global-id> --once --burst 1s --channel <name>`
   This replays only notification-eligible messages, so on a `mentions`-level channel it omits messages that do not mention you. Use `sharkfin history` to read a conversation.

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 package client
 
+import "encoding/json"
+
 // User represents a user returned by the user_list operation.
 type User struct {
 	Username string `json:"username"`
@@ -366,6 +368,91 @@ type HistoryOpts struct {
 	AfterSeq  *int64
 	Limit     *int
 	ThreadID  *int64
+}
+
+// ReferencesOpts are optional parameters for ListMessageReferences.
+type ReferencesOpts struct {
+	// Limit is the most messages on the page: 1 to 200, or 0 for 50.
+	Limit int
+	// Order is "asc" (oldest first, also when empty) or "desc". Pass the same one
+	// with every page.
+	Order string
+	// Cursor is the NextCursor of the page before.
+	Cursor string
+}
+
+// MessageReferences is a page of the later messages that link to a message.
+type MessageReferences struct {
+	TargetChannelUUID string
+	// TargetChannel is the channel's name now, whatever the request called it.
+	TargetChannel string
+	TargetSeq     int64
+	References    []MessageReference
+	// NextCursor is empty on the last page.
+	NextCursor string
+}
+
+// MessageReference is one later message that links to the target.
+type MessageReference struct {
+	Message Message
+	// ChannelUUID and ChannelDisplayName are those of the message's own channel.
+	ChannelUUID        string
+	ChannelDisplayName string
+}
+
+// UnmarshalJSON reads the page, whose 64-bit numbers are strings, as protobuf's
+// JSON has them.
+func (p *MessageReferences) UnmarshalJSON(raw []byte) error {
+	var in struct {
+		TargetChannelUUID string `json:"target_channel_uuid"`
+		TargetChannel     string `json:"target_channel"`
+		TargetSeq         int64  `json:"target_seq,string"`
+		References        []struct {
+			Message            map[string]any `json:"message"`
+			ChannelUUID        string         `json:"channel_uuid"`
+			ChannelDisplayName string         `json:"channel_display_name"`
+		} `json:"references"`
+		NextCursor string `json:"next_cursor"`
+	}
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return err
+	}
+	out := MessageReferences{TargetChannelUUID: in.TargetChannelUUID, TargetChannel: in.TargetChannel, TargetSeq: in.TargetSeq, NextCursor: in.NextCursor}
+	for _, r := range in.References {
+		numbers(r.Message, "id", "seq", "thread_id")
+		numbersIn(r.Message["attachments"], "size_bytes", "duration_ms")
+		numbersIn(r.Message["prompt_responses"], "message_id", "reply_message_id", "reply_seq")
+		message, err := json.Marshal(r.Message)
+		if err != nil {
+			return err
+		}
+		ref := MessageReference{ChannelUUID: r.ChannelUUID, ChannelDisplayName: r.ChannelDisplayName}
+		if err := json.Unmarshal(message, &ref.Message); err != nil {
+			return err
+		}
+		out.References = append(out.References, ref)
+	}
+	*p = out
+	return nil
+}
+
+// numbers turns the named strings in m into numbers.
+func numbers(m map[string]any, names ...string) {
+	for _, name := range names {
+		if s, ok := m[name].(string); ok {
+			m[name] = json.Number(s)
+		}
+	}
+}
+
+// numbersIn does the same for the objects in a list.
+func numbersIn(list any, names ...string) {
+	items, _ := list.([]any)
+	for _, item := range items {
+		if m, ok := item.(map[string]any); ok {
+			numbers(m, names...)
+		}
+	}
 }
 
 // UnreadOpts are optional parameters for UnreadMessages.
