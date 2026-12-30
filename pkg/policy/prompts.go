@@ -85,8 +85,10 @@ func (p *Policy) CanResolvePrompt(caller Person) bool {
 
 // CanAsk reports whether from may name to in the "for" of a question or A2UI
 // card. Strict senders need a prompts.ask rule: neither a shared team nor a dms
-// rule is enough. The others may ask whomever they may message, and whom a
-// prompts.ask rule adds.
+// rule is enough. The others may ask teammates, whom the dms rules or their
+// default let them message, and whom a prompts.ask rule adds. The limits on
+// direct messages of agents don't count here: a card in a direct message is
+// checked against those as well.
 func (p *Policy) CanAsk(from, to Person) bool {
 	if p == nil || p.IsSuperAdmin(from) {
 		return true
@@ -94,7 +96,7 @@ func (p *Policy) CanAsk(from, to Person) bool {
 	if p.Prompts != nil && p.matchesDirection(p.Prompts.Ask, from, to) {
 		return true
 	}
-	return !p.IsStrictSender(from) && p.CanMessage(from, to)
+	return !p.IsStrictSender(from) && p.mayMessage(from, to)
 }
 
 // CanAskUntargeted reports whether from may send a question or A2UI card that

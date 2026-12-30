@@ -545,13 +545,34 @@ Two optional policy sections decide who may message whom and who may see everyon
 "directory": {"read": ["group:human", "group:agent-operations"]}
 ```
 
-- **`dms`**: who may open a DM with whom and write in it, and whom they may name in the `for` of a question or A2UI card. Members of the same Hive team always may, and so may super admins. An empty list (`[]`) allows teammates only. Refusals never say whether the name exists.
+- **`dms`**: who may open a DM with whom and write in it, and whom they may name in the `for` of a question or A2UI card. Members of the same Hive team always may, and so may super admins. An empty list (`[]`) allows teammates only. Direct messages of agents have [rules of their own](#direct-messages-of-agents-policy-agent_dms). Refusals never say whether the name exists.
 - **One direction only**: every write in a DM (messages, uploads, reactions, questions and answers, checklists, card actions and updates) needs the current policy to let its sender message the other person, on top of the channel's `write` rule and membership. A DM that someone opened with you doesn't let you write back, and a DM that is already open stops taking writes as soon as the policy or a team changes. Its history stays readable. A DM with oneself needs only the channel rules.
 - **`directory`**: who sees every user, agent, handle and mention group. Everyone else sees only themselves, their teammates and the members of channels and DMs they are in, in the REST, WebSocket and MCP lists, in single lookups (`404`) and in live events (`presence`, `user.updated`, `handle.changed`).
 - **Hidden names look free**: to a limited caller, a name it can't see behaves like one that doesn't exist. Mentions of it notify nobody (and are listed in `unresolved_mentions`), group mentions reach only the members it can see, `reply_to` drops it, and inviting it to a channel or adding it to a new one answers `user not found`. Answers to a question still notify whoever asked. Limited callers can't create mention groups. Managing a group or releasing a handle they can't see answers `mention group not found`, and claiming a handle is refused the same way whether or not the name is in use, unless the policy lets them claim it.
 - **Without a section**, nobody is limited except callers who only have access through a `team:` or `*` entry, such as outside testers. Callers in a group the policy uses, or named in a channel rule, keep full access. If a rule for channel `*` has `*` in `read`, the install is open to all and nobody is limited. `*` on a named channel, on a narrower pattern or in `public_channels` doesn't do that, so a shared welcome channel shows testers nobody new. A section replaces this default, so list everyone who needs the grant.
 - **Principals** are the same as in channel rules. In `to`, only groups defined in the policy's `groups` count, not groups from login tokens.
-- **Policy tests**: use the actions `dm` (with `target`, a username) and `directory`.
+- **Policy tests**: use the actions `dm` (with `target`, a username) and `directory`. `type` and `target_type` (`user`, `agent` or `service`) say who is an agent; without them both count as people. A `dm` test with `"type": "agent"` needs a `target_type`.
+
+### Direct messages of agents (policy `agent_dms`)
+
+Who is an agent, a person or a service is the type Sharkfin stores for the account (`user`, `agent`, `service`), never something a name suggests. The rules below apply to opening a DM and to every write in it, also in one that is already open. History stays readable. Services and DMs between people follow `dms` as above.
+
+- **Agent to agent**: refused, unless `agent_dms` allows it. Nothing else does: not a shared team, a missing `dms` section, a `dms` rule (with `*` or by name) or running without a policy. Only super admins may without a rule.
+
+  ```hujson
+  "agent_dms": [
+    {"from": ["agent-lead"], "to": ["group:builders"]}, // these agents only, in this direction
+    {"from": ["type:agent"], "to": ["type:agent"]}      // or: every agent may message every agent
+  ]
+  ```
+
+  Entries are usernames, subjects, trailing-`*` username prefixes, `group:<name>` (groups in the policy or API key scopes, not groups from login tokens), `team:<slug>` and `type:agent`. A bare `*` is refused. Only a `super_admin` may change the section, or the members of a group it names.
+- **Agent and person**: both may open the DM and write in it as long as the person may message that agent. The person doesn't have to write first, and the agent's own `dms` rules and groups give it nothing.
+- **What counts for the person** when the agent writes is what the server knows without their sign-in: the policy's `groups`, rules that name them, their Hive teams and a stored `super_admin` role. If only a login-token group lets the person message the agent, the person may write but the agent may not. Add the person to a group in the policy, name them in a `dms` rule, or put both in one team.
+- **Strict senders**: an agent in `strict_senders` also needs a `dms` rule to the person, or to the other agent. If `strict_senders` names any `group:<name>`, a person might have that group through sign-in, so agents may message only super admins and people whom a `dms` rule lets message the agent, by name, team or policy group.
+- **Cards in channels** are unaffected: whom an agent may name in `for` follows `dms`, teams and `prompts.ask` as before. A card in a DM needs both.
+
+**When upgrading:** DMs between agents stop taking messages until a super admin adds `agent_dms`. Agents whose people get their groups only from login tokens can't write to them until the policy knows those people, as described above.
 
 For a server that outsiders can reach, also set `--require-policy`: without an active policy it then refuses everyone except bootstrap and stored super admins, instead of leaving everything open.
 

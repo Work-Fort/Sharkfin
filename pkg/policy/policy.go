@@ -31,6 +31,9 @@ type Policy struct {
 	Wake         *WakeRule          `json:"wake,omitempty"`
 	Prompts      *PromptRule        `json:"prompts,omitempty"`
 	DMs          []DMRule           `json:"dms,omitempty"`
+	// AgentDMs names the agents that may message other agents, which none may
+	// by default. nil means there is no such section, [] that it is empty.
+	AgentDMs []DMRule `json:"agent_dms,omitempty"`
 	// StrictSenders names who needs an explicit rule for every direct message
 	// (dms) and question card (prompts.ask, prompts.untargeted). See
 	// IsStrictSender. nil means there is no such section, [] that it is empty.
@@ -93,7 +96,7 @@ func (p *Policy) TeamRefs() []string {
 		}
 	}
 	lists = append(lists, p.StrictSenders)
-	for _, r := range p.DMs {
+	for _, r := range slices.Concat(p.DMs, p.AgentDMs) {
 		lists = append(lists, r.From, r.To)
 	}
 	if p.Directory != nil {
@@ -306,6 +309,14 @@ func parseDocument(data []byte) (*Policy, error) {
 		dDec.DisallowUnknownFields()
 		if err := dDec.Decode(&p.DMs); err != nil {
 			return nil, fmt.Errorf("decode policy dms: %w", err)
+		}
+	}
+
+	if raw, ok := top[keyAgentDMs]; ok && !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		aDec := json.NewDecoder(bytes.NewReader(raw))
+		aDec.DisallowUnknownFields()
+		if err := aDec.Decode(&p.AgentDMs); err != nil {
+			return nil, fmt.Errorf("decode policy %s: %w", keyAgentDMs, err)
 		}
 	}
 

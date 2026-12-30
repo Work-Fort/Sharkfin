@@ -16,7 +16,8 @@ import (
 //
 // Members of the same Hive team may always message each other, except that
 // strict senders (see IsStrictSender) need a rule for it. As an entry of
-// prompts.ask, a rule covers cards only.
+// prompts.ask, a rule covers cards only, and as one of agent_dms only direct
+// messages between agents.
 type DMRule struct {
 	From []string `json:"from"`
 	To   []string `json:"to"`
@@ -32,6 +33,9 @@ type DirectoryRule struct {
 type Person struct {
 	Subject  string
 	Username string
+	// Type is the identity type Sharkfin stores (user, agent or service), never
+	// one that a request or a username suggests. Empty counts as a user.
+	Type string
 	// External marks people from an additional OIDC issuer. That issuer picks
 	// their usernames, so only their namespaced subject and groups count.
 	External bool
@@ -57,7 +61,7 @@ func (w Person) GrantName() string {
 
 // identity returns only who the person is, without the groups of a sign-in.
 func (w Person) identity() Person {
-	return Person{Subject: w.Subject, Username: w.Username, External: w.External}
+	return Person{Subject: w.Subject, Username: w.Username, Type: w.Type, External: w.External}
 }
 
 // DenyAll returns a policy that grants nothing to anyone, not even to callers
@@ -79,13 +83,13 @@ func (p *Policy) IsStrictSender(from Person) bool {
 		p.matchesPrincipal(p.StrictSenders, from, p.ordinaryGroups(from))
 }
 
-// CanMessage reports whether from may open a direct message with to and write
-// in it. It says nothing about the other direction. Super admins always may.
-// Strict senders need a dms rule. Of the others, teammates always may, and
+// mayMessage is CanMessage without the rules for agents, which are only about
+// direct messages: cards in channels go by this (see CanAsk). Super admins
+// always may. Strict senders need a dms rule. Of the others, teammates always may, and
 // otherwise the dms rules decide; without a dms section, everyone may except
 // callers whose access comes only from a team or "*", unless the policy lets
 // "*" read every channel (see hasOwnGrant).
-func (p *Policy) CanMessage(from, to Person) bool {
+func (p *Policy) mayMessage(from, to Person) bool {
 	if p == nil || p.IsSuperAdmin(from) {
 		return true
 	}
@@ -176,6 +180,9 @@ func validatePeople(p *Policy, check func(where string, principals []string) err
 		if err := check(where, slices.Concat(r.From, r.To)); err != nil {
 			return err
 		}
+	}
+	if err := validateAgentDMs(p.AgentDMs); err != nil {
+		return err
 	}
 	if err := checkStrictList(keyStrictSenders, p.StrictSenders, check); err != nil {
 		return err

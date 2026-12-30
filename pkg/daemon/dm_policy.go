@@ -40,11 +40,11 @@ func requireDMPeer(store domain.Store, polRel *policy.Reloader, caller auth.Iden
 	if self == nil || len(members) > 2 {
 		return http.StatusForbidden, errDMWriteDenied
 	}
-	pol, from := polRel.Current(), callerPerson(caller)
-	if pol.DeniesAll() && !pol.IsSuperAdmin(from) {
+	pol := polRel.Current()
+	if pol.DeniesAll() && !pol.IsSuperAdmin(callerPerson(caller)) {
 		return http.StatusForbidden, errDMWriteDenied
 	}
-	if peer != nil && !pol.CanMessage(from, targetPerson(*peer)) {
+	if peer != nil && !mayMessage(pol, caller, *self, *peer) {
 		return http.StatusForbidden, errDMWriteDenied
 	}
 	return 0, nil

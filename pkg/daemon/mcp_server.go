@@ -890,7 +890,7 @@ func (s *SharkfinMCP) handleDMOpen(ctx context.Context, req mcp.CallToolRequest)
 		return nil, fmt.Errorf("get identity: %w", err)
 	}
 
-	other, err := resolveDMTarget(s.store, s.policy, callerFromCtx(ctx), targetUsername)
+	other, err := resolveDMTarget(s.store, s.policy, callerFromCtx(ctx), caller.ID, targetUsername)
 	if err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}

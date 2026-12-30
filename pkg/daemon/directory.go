@@ -33,7 +33,31 @@ func callerPerson(caller auth.Identity) policy.Person {
 }
 
 func targetPerson(i domain.Identity) policy.Person {
-	return policy.Person{Subject: i.AuthID, Username: i.Username, External: i.External}
+	return policy.Person{Subject: i.AuthID, Username: i.Username, Type: i.Type, External: i.External}
+}
+
+// dmPeer is targetPerson for the other person in a direct message, whose own
+// rights count when an agent writes to them. A stored super admin has the
+// super_admin group, as when they sign in. Their login-token groups aren't
+// known, and must not be taken from an old session.
+func dmPeer(i domain.Identity) policy.Person {
+	who := targetPerson(i)
+	if i.Role == domain.RoleSuperAdmin && !i.External {
+		who.Granted = []string{domain.RoleSuperAdmin}
+	}
+	return who
+}
+
+// mayMessage reports whether the policy lets the caller, stored as self,
+// message peer now. The stored types count: a connection may be older than a
+// change to one.
+func mayMessage(pol *policy.Policy, caller auth.Identity, self, peer domain.Identity) bool {
+	from := callerPerson(caller)
+	from.Type = self.Type
+	if pol.DeniesAll() && !pol.IsSuperAdmin(from) {
+		return false
+	}
+	return pol.CanMessage(from, dmPeer(peer))
 }
 
 func newDirectoryView(store domain.Store, polRel *policy.Reloader, caller auth.Identity, identityID string) (*directoryView, error) {
@@ -239,20 +263,27 @@ func (v *directoryView) groups(list []domain.MentionGroup) []domain.MentionGroup
 	return out
 }
 
-// resolveDMTarget returns the identity the caller wants to message. Callers
-// whose DMs are limited get the same refusal for people they may not message
-// and people who do not exist.
-func resolveDMTarget(store domain.Store, polRel *policy.Reloader, caller auth.Identity, username string) (*domain.Identity, error) {
-	target := policy.Person{Username: username}
-	other, err := store.GetIdentityByUsername(username)
-	if err == nil {
-		target = targetPerson(*other)
-	}
-	if username != caller.Username && !polRel.Current().CanMessage(callerPerson(caller), target) {
-		return nil, errDMDenied{username}
-	}
+// resolveDMTarget returns the identity the caller, stored as identityID, wants
+// to message. Callers whose DMs are limited get the same refusal for people
+// they may not message and people who do not exist. That includes agents, which
+// may not message everyone, unless they see the whole directory anyway.
+func resolveDMTarget(store domain.Store, polRel *policy.Reloader, caller auth.Identity, identityID, username string) (*domain.Identity, error) {
+	self, err := store.GetIdentityByID(identityID)
 	if err != nil {
+		return nil, fmt.Errorf("get identity: %w", err)
+	}
+	pol := polRel.Current()
+	other, err := store.GetIdentityByUsername(username)
+	if err != nil {
+		known := mayMessage(pol, caller, *self, domain.Identity{Username: username}) &&
+			(self.Type != domain.IdentityTypeAgent || pol.CanReadDirectory(callerPerson(caller)))
+		if username != caller.Username && !known {
+			return nil, errDMDenied{username}
+		}
 		return nil, fmt.Errorf("user not found: %s", username)
+	}
+	if username != caller.Username && !mayMessage(pol, caller, *self, *other) {
+		return nil, errDMDenied{username}
 	}
 	return other, nil
 }

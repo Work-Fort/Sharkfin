@@ -88,6 +88,9 @@ func (p *Policy) Shared() (*policyv1.Policy, error) {
 		settings["wake"] = map[string]any{"targets": p.Wake.Targets}
 	}
 	// The omitempty of the types would turn an empty list into a missing one.
+	if p.AgentDMs != nil {
+		settings[keyAgentDMs] = p.AgentDMs
+	}
 	if p.StrictSenders != nil {
 		settings[keyStrictSenders] = p.StrictSenders
 	}

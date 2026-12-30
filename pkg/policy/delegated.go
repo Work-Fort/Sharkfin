@@ -170,6 +170,9 @@ func (c *delegatedCheck) carries(p *Policy, who string) string {
 			return "prompts.ask names it"
 		}
 	}
+	if slices.ContainsFunc(p.AgentDMs, func(r DMRule) bool { return slices.Contains(r.From, who) || slices.Contains(r.To, who) }) {
+		return keyAgentDMs + " names it"
+	}
 	for _, r := range p.DMs {
 		if !slices.Contains(r.From, who) && !slices.Contains(r.To, who) {
 			continue
@@ -440,7 +443,7 @@ func (c *delegatedCheck) autocomplete() error {
 }
 
 // checkOtherKeys refuses changes to every key the checks above don't cover:
-// public_channels, public_channels_always, directory, prompts, strict_senders, wake, and those of other services.
+// public_channels, public_channels_always, directory, prompts, strict_senders, agent_dms, wake, and those of other services.
 func checkOtherKeys(beforeRaw, afterRaw []byte) error {
 	read := func(raw []byte) (map[string]any, error) {
 		out := map[string]any{}

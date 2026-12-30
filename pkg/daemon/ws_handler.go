@@ -1224,7 +1224,7 @@ func (h *WSHandler) handleWSDMOpen(sendCh chan<- []byte, ref string, rawD json.R
 		return
 	}
 
-	other, err := resolveDMTarget(h.store, h.policy, caller, d.Username)
+	other, err := resolveDMTarget(h.store, h.policy, caller, identityID, d.Username)
 	if err != nil {
 		sendError(sendCh, ref, err.Error())
 		return
