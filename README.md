@@ -646,9 +646,9 @@ The web app tells the server when a card as the agent sent it fails to draw (RES
 
 ## Decisions (`/chat/decisions`, `sharkfin decisions`)
 
-`GET /api/v1/me/decisions` lists the open questions and checklists that wait for the caller, or that they sent, oldest first, from every channel and direct message they can read (`ListMyDecisionsResponse` of `workfort/sharkfin/v1/decisions_api.proto`). The web app has it at `/chat/decisions`, TypeScript as `listMyDecisions`.
+`GET /api/v1/me/decisions` lists the open questions and checklists that wait for the caller, or that they sent, from every channel and direct message they can read (`ListMyDecisionsResponse` of `workfort/sharkfin/v1/decisions_api.proto`). The web app has it at `/chat/decisions`, TypeScript as `listMyDecisions`.
 
-- **Query:** `scope` (`for_me`, the default; `untargeted`: cards that name nobody, in the caller's channels, which only people can answer; or `sent`: cards that the caller posted, whomever they are for, in every channel and direct message they can read), `limit` (default 50, at most 200) and `cursor` (`next_cursor` of the page before, for the same caller and scope).
+- **Query:** `scope` (`for_me`, the default; `untargeted`: cards that name nobody, in the caller's channels, which only people can answer; or `sent`: cards that the caller posted, whomever they are for, in every channel and direct message they can read), `limit` (default 50, at most 200), `order` by the time a card was sent (`asc`, the default: oldest first; or `desc`: newest first), and `cursor` (`next_cursor` of the page before, for the same caller, scope and order).
 - **`open_count`** is the number of open cards that name the caller, whatever the scope and page. Sending a card doesn't change it, unless the card names its sender.
 - **`sent`** gives no rights: withdrawing a card checks write access again (`403`), and one that is already closed stays as it is (`409`). See [Withdrawing a question](#withdrawing-a-question).
 - **Open** means without an answer, resolution or withdrawal, and for a checklist also with an item left to tick. Cards in archived channels are left out. Listing marks nothing as read.

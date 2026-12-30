@@ -1,5 +1,5 @@
 // Decisions (/chat/decisions): the sidebar badge, answering in place, checklists, the jump to the channel, the tabs,
-// withdrawing what the reader sent, and live updates. With DECISIONS_SHOTS_DIR set, also screenshots, dark and light, desktop and phone.
+// withdrawing what the reader sent, live updates, and scrolling as in a chat. With DECISIONS_SHOTS_DIR set, also screenshots, dark and light, desktop and phone.
 import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { request } from './files';
@@ -196,6 +196,123 @@ for (const host of ['standalone', 'scope'] as const) {
     await expect(page.getByText('No open decisions sent by you.')).toBeVisible();
     await shots(page, `${host}-7-sent-empty`);
     expect((await decisions(asker())).decisions ?? []).toHaveLength(0);
+    await page.waitForLoadState('networkidle');
+  });
+}
+
+const scroller = (page: Page) => page.locator('.sf-decisions__scroll:visible');
+const fromBottom = (page: Page) => scroller(page).evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+/** How far below the top of the list a card is. */
+const topOf = (page: Page, text: string) =>
+  item(page, text).evaluate((el) => el.getBoundingClientRect().top - el.closest('.sf-decisions__scroll')!.getBoundingClientRect().top);
+/** The room between the last card and the end of the list. */
+const under = (page: Page) =>
+  scroller(page).evaluate((el) => {
+    const last = [...el.querySelectorAll('.sf-decisions__item')].at(-1)!;
+    return Math.round(el.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom);
+  });
+
+for (const host of ['standalone', 'scope'] as const) {
+  test(`scrolls as a chat does: newest at the bottom, older ones above (${host})`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await closeAll();
+    const channel = `scroll-${host}-${Date.now().toString(36)}`;
+    await request('channel_create', { name: channel, public: true }, me());
+    await request('channel_join', { channel }, asker());
+    const ask = (question: string, more: object = {}) =>
+      request('ask', { channel, question, options: [{ label: 'Yes' }, { label: 'No' }], for: ['overseer'], ...more }, asker());
+    const name = (n: number) => `Decision ${String(n).padStart(2, '0')}?`;
+    // One page is 50.
+    for (let n = 1; n <= 58; n++) await ask(name(n));
+
+    if (host === 'scope') {
+      await openScopeHost(page, { token: me(), channel });
+    } else {
+      await page.setExtraHTTPHeaders({ Authorization: `Bearer ${me()}` });
+      await page.goto(`http://${getConfig().daemonAddr}/?channel=${channel}`);
+    }
+    await expect(badge(page)).toHaveText('58');
+    await entry(page).click();
+    await expect(items(page)).toHaveCount(50);
+    await expect(items(page).last()).toContainText(name(58));
+    await expect(item(page, name(58))).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => fromBottom(page)).toBe(0);
+    await shots(page, `${host}-8-bottom`);
+    await expect.poll(() => fromBottom(page)).toBe(0);
+    // Opening it loads one page only.
+    await expect(items(page)).toHaveCount(50);
+
+    // At the bottom it follows: a new card shows, and closed ones let those above come down.
+    await ask('Newest?');
+    await expect(item(page, 'Newest?')).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => fromBottom(page)).toBe(0);
+    const room = await under(page);
+    for (const [gone, next] of [['Newest?', name(58)], [name(58), name(57)]] as const) {
+      await item(page, gone).getByRole('button', { name: /Yes/ }).click();
+      await item(page, gone).getByRole('button', { name: 'Send now' }).click();
+      await expect(item(page, gone)).toHaveCount(0);
+      await expect(items(page).last()).toContainText(next);
+      await expect(item(page, next)).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => fromBottom(page)).toBe(0);
+      expect(await under(page)).toBe(room);
+    }
+    await expect(badge(page)).toHaveText('57');
+
+    // Older cards come in above without moving those in view.
+    const tabs = page.locator('void-tabs-list:visible', { hasText: 'Sent by you' });
+    const tabsAt = await tabs.boundingBox();
+    const first = (await items(page).first().locator('.sf-question').innerText()).match(/Decision \d\d\?/)![0];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/me/decisions?*cursor=*', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    const count = await items(page).count();
+    await scroller(page).hover();
+    await page.mouse.wheel(0, -1_000_000);
+    await expect(page.getByRole('button', { name: 'Loading older…' })).toBeVisible();
+    await expect.poll(() => scroller(page).evaluate((el) => el.scrollTop)).toBe(0);
+    await shots(page, `${host}-9-loading`);
+    await expect.poll(() => scroller(page).evaluate((el) => el.scrollTop)).toBeLessThan(5);
+    const at = await topOf(page, first);
+    release();
+    await expect(items(page)).toHaveCount(57);
+    expect(count).toBeLessThan(57);
+    await expect(items(page).first()).toContainText(name(1));
+    await expect(page.getByRole('button', { name: /older/ })).toHaveCount(0);
+    expect(Math.abs((await topOf(page, first)) - at)).toBeLessThanOrEqual(2);
+    expect(await tabs.boundingBox()).toEqual(tabsAt);
+    await page.unroute('**/me/decisions?*cursor=*');
+
+    // Up here nothing moves as cards come and go below or above.
+    const place = await topOf(page, first);
+    const late = await ask('While reading?');
+    await expect(items(page)).toHaveCount(58);
+    expect(Math.abs((await topOf(page, first)) - place)).toBeLessThanOrEqual(2);
+    const ids = (await decisions(me(), '?limit=1')).decisions!;
+    for (const id of [late.id, ids[0]!.message.id]) {
+      await fetch(`http://${getConfig().daemonAddr}/api/v1/messages/${id}/a2ui-resolve`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${me()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resolved_by: 'overseer', summary: 'done' }),
+      });
+    }
+    await expect(page.locator('.sf-decisions__item')).toHaveCount(56);
+    expect(Math.abs((await topOf(page, first)) - place)).toBeLessThanOrEqual(2);
+
+    // Another tab starts at its bottom, where a few cards are, not at its top.
+    await request('ask', { channel, question: 'Mine?', options: [{ label: 'Yes' }, { label: 'No' }], for: ['alice'] }, me());
+    await tabs.locator('void-tabs-trigger', { hasText: 'Sent by you' }).click();
+    await expect(items(page)).toHaveCount(1);
+    await expect.poll(() => under(page)).toBe(room);
+    await shots(page, `${host}-10-few`);
+    await item(page, 'Mine?').getByRole('button', { name: 'Withdraw' }).click();
+    await expect(page.getByText('No open decisions sent by you.')).toBeVisible();
+    await tabs.locator('void-tabs-trigger', { hasText: 'For you' }).click();
+    await expect(items(page)).toHaveCount(50);
+    await expect.poll(() => fromBottom(page)).toBe(0);
+    await closeAll();
     await page.waitForLoadState('networkidle');
   });
 }

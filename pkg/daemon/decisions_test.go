@@ -2,7 +2,9 @@
 package daemon
 
 import (
+	"bytes"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -45,25 +47,30 @@ type decisionRead struct {
 
 type decisionVectors struct {
 	Requests []struct {
-		ID, Query, Scope string
-		Limit            int
+		ID, Query, Scope, Order string
+		Limit                   int
 	}
 	InvalidRequests []struct{ ID, Query string } `json:"invalid_requests"`
 	Cursors         []struct {
 		ID       string
-		IssuedTo *struct{ Caller, Scope string } `json:"issued_to"`
-		Cursor   string
-		Caller   string
-		Scope    string
-		Status   int
+		IssuedTo *struct {
+			Caller, Scope, Order string
+			Legacy               bool
+		} `json:"issued_to"`
+		Cursor string
+		Caller string
+		Scope  string
+		Order  string
+		Status int
 	}
 	State decisionPatch
 	Lists []struct {
-		ID, Caller, Scope string
-		Limit             int
-		OpenCount         int32 `json:"open_count"`
-		Pages             []struct {
+		ID, Caller, Scope, Order string
+		Limit                    int
+		OpenCount                int32 `json:"open_count"`
+		Pages                    []struct {
 			IDs          []string
+			Limit        *int
 			ChangeBefore *decisionPatch `json:"change_before"`
 			OpenCount    *int32         `json:"open_count"`
 		}
@@ -428,11 +435,14 @@ func (f *decisionsFixture) get(caller, rawQuery string) *httptest.ResponseRecord
 	return rec
 }
 
-func (f *decisionsFixture) list(caller, scope string, limit int, cursor string) *sharkfinv1.ListMyDecisionsResponse {
+func (f *decisionsFixture) list(caller, scope, order string, limit int, cursor string) *sharkfinv1.ListMyDecisionsResponse {
 	f.t.Helper()
 	q := url.Values{}
 	if scope != "" {
 		q.Set("scope", scope)
+	}
+	if order != "" {
+		q.Set("order", order)
 	}
 	if limit != 0 {
 		q.Set("limit", strconv.Itoa(limit))
@@ -473,10 +483,11 @@ func TestDecisionsContract(t *testing.T) {
 		if strings.Contains(r.Query, "cursor=") {
 			continue // It stands for any text that the server issued.
 		}
-		scope, limit, _, err := parseDecisionsRequest(r.Query, "i")
+		q, err := parseDecisionsRequest(r.Query, "i")
 		require.NoError(t, err, r.ID)
-		require.Equal(t, r.Scope, string(scope), r.ID)
-		require.Equal(t, r.Limit, limit, r.ID)
+		require.Equal(t, r.Scope, string(q.Scope), r.ID)
+		require.Equal(t, r.Order, string(q.Order), r.ID)
+		require.Equal(t, r.Limit, q.Limit, r.ID)
 	}
 
 	decisionsBackends(t, func(t *testing.T, open func(t *testing.T) *decisionsFixture) {
@@ -489,12 +500,18 @@ func TestDecisionsContract(t *testing.T) {
 			for _, c := range v.Cursors {
 				cursor := c.Cursor
 				if c.IssuedTo != nil {
-					cursor = f.list(c.IssuedTo.Caller, c.IssuedTo.Scope, 1, "").NextCursor
+					cursor = f.list(c.IssuedTo.Caller, c.IssuedTo.Scope, c.IssuedTo.Order, 1, "").NextCursor
 					require.NotEmpty(t, cursor, c.ID)
+					if c.IssuedTo.Legacy {
+						cursor = withoutOrder(t, cursor)
+					}
 				}
 				q := url.Values{"cursor": {cursor}}
 				if c.Scope != "" {
 					q.Set("scope", c.Scope)
+				}
+				if c.Order != "" {
+					q.Set("order", c.Order)
 				}
 				require.Equal(t, c.Status, f.get(c.Caller, q.Encode()).Code, c.ID)
 			}
@@ -526,7 +543,11 @@ func TestDecisionsContract(t *testing.T) {
 					if page.ChangeBefore != nil {
 						f.apply(*page.ChangeBefore, false)
 					}
-					got := f.list(c.Caller, c.Scope, c.Limit, cursor)
+					limit := c.Limit
+					if page.Limit != nil {
+						limit = *page.Limit
+					}
+					got := f.list(c.Caller, c.Scope, c.Order, limit, cursor)
 					require.Equal(t, page.IDs, f.ids(got), "page %d", i)
 					want := c.OpenCount
 					if page.OpenCount != nil {
@@ -577,7 +598,7 @@ func TestDecisionsContract(t *testing.T) {
 					}, 2*time.Second, time.Millisecond, id)
 				}
 				for _, r := range c.After {
-					got := f.list(r.Caller, r.Scope, 0, "")
+					got := f.list(r.Caller, r.Scope, "", 0, "")
 					require.Equal(t, r.IDs, f.ids(got), "%s %s", r.Caller, r.Scope)
 					require.Equal(t, r.OpenCount, got.OpenCount)
 				}
@@ -589,7 +610,7 @@ func TestDecisionsContract(t *testing.T) {
 				f := open(t)
 				f.apply(v.State, false)
 				f.apply(c.ChangeBefore, false)
-				sent := func() bool { return slices.Contains(f.ids(f.list(c.Caller, "sent", 0, "")), c.Card) }
+				sent := func() bool { return slices.Contains(f.ids(f.list(c.Caller, "sent", "", 0, "")), c.Card) }
 				require.Equal(t, c.SentBefore, sent())
 				rest := NewRESTHandler(beforeResolve{f.store, func() { f.apply(c.ChangeDuring, false) }}, f.hub, nil)
 				rest.SetPolicy(f.rel)
@@ -609,6 +630,22 @@ func TestDecisionsContract(t *testing.T) {
 			})
 		}
 	})
+}
+
+// withoutOrder makes a cursor one from before the list had an order.
+func withoutOrder(t *testing.T, cursor string) string {
+	t.Helper()
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	require.NoError(t, err)
+	var c map[string]any
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	require.NoError(t, d.Decode(&c))
+	require.Contains(t, c, "o")
+	delete(c, "o")
+	raw, err = json.Marshal(c)
+	require.NoError(t, err)
+	return base64.RawURLEncoding.EncodeToString(raw)
 }
 
 // beforeResolve is a store in which something else happens after a request to
@@ -653,9 +690,9 @@ func TestDecisionsMarkNothingRead(t *testing.T) {
 		before, err := f.store.GetUnreadCounts(f.stored["id-1"])
 		require.NoError(t, err)
 		require.NotEmpty(t, before)
-		f.list("id-1", "", 0, "")
-		f.list("id-1", "untargeted", 0, "")
-		f.list("id-1", "sent", 0, "")
+		f.list("id-1", "", "", 0, "")
+		f.list("id-1", "untargeted", "", 0, "")
+		f.list("id-1", "sent", "", 0, "")
 		after, err := f.store.GetUnreadCounts(f.stored["id-1"])
 		require.NoError(t, err)
 		require.Equal(t, before, after)
@@ -683,7 +720,7 @@ func TestDecisionsAnswerFollowsIdentity(t *testing.T) {
 		}
 		require.Equal(t, http.StatusForbidden, answer("id-4"))
 		require.Less(t, answer("id-1"), 300)
-		require.NotContains(t, f.ids(f.list("id-1", "", 0, "")), "9")
+		require.NotContains(t, f.ids(f.list("id-1", "", "", 0, "")), "9")
 	})
 }
 

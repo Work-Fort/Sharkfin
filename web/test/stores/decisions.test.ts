@@ -11,8 +11,9 @@ function item(id: number): DecisionItem {
     message: { id, seq: id, channel: 'dev', from: 'bot', body: `q${id}`, sentAt: `2026-12-14T10:00:${String(id).padStart(2, '0')}Z` },
   };
 }
+/** A page as the server sends it: newest first, whatever the order of `ids`. */
 const page = (ids: number[], openCount: number, nextCursor?: string): DecisionsPage => ({
-  decisions: ids.map(item),
+  decisions: [...ids].sort((a, b) => b - a).map(item),
   openCount,
   ...(nextCursor ? { nextCursor } : {}),
 });
@@ -43,7 +44,7 @@ describe('createDecisionsStore', () => {
     expect(ids()).toEqual([]);
     setActive(true);
     await settle();
-    expect(client.listMyDecisions).toHaveBeenLastCalledWith({ scope: 'for_me', limit: 50 });
+    expect(client.listMyDecisions).toHaveBeenLastCalledWith({ scope: 'for_me', order: 'desc', limit: 50 });
     expect(ids()).toEqual([1, 2]);
   });
 
@@ -94,29 +95,63 @@ describe('createDecisionsStore', () => {
     expect([...store.leaving()]).toEqual([1]);
   });
 
-  it('pages, keeps later pages on a live update, and never counts the other tab', async () => {
+  it('puts older pages above, keeps them on a live update, and never counts the other tab', async () => {
     const { client, store, setActive, ids } = setup();
     await settle();
-    client.listMyDecisions.mockResolvedValueOnce(page(Array.from({ length: 50 }, (_, i) => i + 1), 52, 'n'));
+    client.listMyDecisions.mockResolvedValueOnce(page(Array.from({ length: 50 }, (_, i) => i + 3), 52, 'n'));
     setActive(true);
     await settle();
     expect(store.hasMore()).toBe(true);
-    client.listMyDecisions.mockResolvedValueOnce(page([51, 52], 52));
+    client.listMyDecisions.mockResolvedValueOnce(page([1, 2, 3], 52));
     await store.loadMore();
     await settle();
-    expect(client.listMyDecisions).toHaveBeenLastCalledWith({ scope: 'for_me', limit: 50, cursor: 'n' });
-    expect(ids()).toHaveLength(52);
+    expect(client.listMyDecisions).toHaveBeenLastCalledWith({ scope: 'for_me', order: 'desc', limit: 50, cursor: 'n' });
+    expect(ids()).toEqual(Array.from({ length: 52 }, (_, i) => i + 1));
     expect(store.hasMore()).toBe(false);
     void store.refresh();
     await settle();
-    expect(client.listMyDecisions).toHaveBeenLastCalledWith({ scope: 'for_me', limit: 52 });
+    expect(client.listMyDecisions).toHaveBeenLastCalledWith({ scope: 'for_me', order: 'desc', limit: 52 });
 
     client.listMyDecisions.mockResolvedValue(page([7], 52));
     store.setScope('untargeted');
     await settle();
-    expect(client.listMyDecisions).toHaveBeenLastCalledWith({ scope: 'untargeted', limit: 50 });
+    expect(client.listMyDecisions).toHaveBeenLastCalledWith({ scope: 'untargeted', order: 'desc', limit: 50 });
     expect(ids()).toEqual([7]);
     expect(store.openCount()).toBe(52);
+  });
+
+  it('keeps the oldest cards when new ones push them off the page, and drops those that closed', async () => {
+    const { client, store, setActive, ids } = setup();
+    // As the server does: newest first, the cursor being the last ID of the page.
+    let open = Array.from({ length: 60 }, (_, i) => i + 1);
+    client.listMyDecisions.mockImplementation(async ({ limit, cursor }: { limit: number; cursor?: string }) => {
+      const rest = open.filter((id) => !cursor || id < Number(cursor)).sort((a, b) => b - a);
+      const ids = rest.slice(0, limit);
+      return page(ids, open.length, rest.length > limit ? String(ids.at(-1)) : undefined);
+    });
+    setActive(true);
+    await settle();
+    expect(ids()).toEqual(open.slice(10));
+    // Two arrive, and one in the middle closes.
+    open = [...open.filter((id) => id !== 30), 61, 62];
+    client.listMyDecisions.mockClear();
+    (client as any)._emit('decisions.changed', {});
+    await settle();
+    expect([...store.leaving()]).toEqual([30]);
+    expect(ids().slice(0, 3)).toEqual([10, 11, 12]);
+    expect(ids().slice(-2)).toEqual([61, 62]);
+    // The second read is for the cards that the first one lacked, not for a page more.
+    expect(client.listMyDecisions.mock.calls.map(([o]: any) => o.limit)).toEqual([50, 2]);
+    vi.advanceTimersByTime(LEAVE_MS);
+    flush();
+    expect(ids()).not.toContain(30);
+    // The next page goes on where the list starts.
+    const first = ids()[0]!;
+    await store.loadMore();
+    await settle();
+    expect(ids()).toEqual(open);
+    expect(first).toBeGreaterThan(1);
+    expect(store.hasMore()).toBe(false);
   });
 
   it('withdraws a sent card without changing the count', async () => {
@@ -125,7 +160,7 @@ describe('createDecisionsStore', () => {
     await settle();
     store.setScope('sent');
     await settle();
-    expect(client.listMyDecisions).toHaveBeenLastCalledWith({ scope: 'sent', limit: 50 });
+    expect(client.listMyDecisions).toHaveBeenLastCalledWith({ scope: 'sent', order: 'desc', limit: 50 });
     client.a2uiWithdraw = vi.fn().mockResolvedValue(undefined);
     client.listMyDecisions.mockResolvedValue(page([2], 2));
     await store.withdraw(1);

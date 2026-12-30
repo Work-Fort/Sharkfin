@@ -1107,13 +1107,18 @@ export interface FeedResult {
  */
 export type DecisionsScope = "for_me" | "untargeted" | "sent";
 
+/** The order of listMyDecisions by the time a card was sent: "asc" is oldest first, "desc" newest first. */
+export type DecisionsOrder = "asc" | "desc";
+
 export interface ListMyDecisionsOptions {
   /** Page size (server default 50, at most 200). */
   limit?: number;
-  /** nextCursor of the page before, with the same scope. */
+  /** nextCursor of the page before, with the same scope and order. */
   cursor?: string;
   /** Default "for_me". */
   scope?: DecisionsScope;
+  /** Default "asc". */
+  order?: DecisionsOrder;
 }
 
 /** One open question or checklist card. */
@@ -1124,7 +1129,7 @@ export interface DecisionItem {
   channelDisplayName?: string;
 }
 
-/** One page of open cards, oldest first. */
+/** One page of open cards, in the order asked for. */
 export interface DecisionsPage {
   decisions: DecisionItem[];
   /** Open cards that name the caller, the same for every scope and page. */

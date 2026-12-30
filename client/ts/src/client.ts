@@ -948,6 +948,7 @@ export class SharkfinClient extends Emitter {
     if (opts.limit != null) q.set("limit", String(opts.limit));
     if (opts.cursor) q.set("cursor", opts.cursor);
     if (opts.scope) q.set("scope", opts.scope);
+    if (opts.order) q.set("order", opts.order);
     const query = q.toString();
     const data = (await this.http(`/api/v1/me/decisions${query ? `?${query}` : ""}`)) as any;
     return {

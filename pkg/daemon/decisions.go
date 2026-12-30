@@ -24,43 +24,59 @@ const (
 )
 
 // decisionsCursor is where a page ended. It only continues the list of the same
-// caller and scope.
+// caller, scope and order.
 type decisionsCursor struct {
 	Caller string               `json:"c"`
 	Scope  domain.DecisionScope `json:"s"`
+	// Order is missing in cursors from before there was one: those are oldest first.
+	Order  domain.DecisionOrder `json:"o"`
 	SentAt string               `json:"t"`
 	ID     int64                `json:"i"`
 }
 
 // parseDecisionsRequest checks a request of the identity and fills in defaults.
-func parseDecisionsRequest(rawQuery, identityID string) (scope domain.DecisionScope, limit int, after *domain.DecisionCursor, err error) {
-	var q sharkfinv1.ListMyDecisionsRequest
-	if err := decodeStorageQuery(rawQuery, &q); err != nil {
-		return "", 0, nil, err
+// The query it returns has no Readable yet.
+func parseDecisionsRequest(rawQuery, identityID string) (domain.DecisionQuery, error) {
+	var req sharkfinv1.ListMyDecisionsRequest
+	if err := decodeStorageQuery(rawQuery, &req); err != nil {
+		return domain.DecisionQuery{}, err
 	}
-	scope, limit = domain.DecisionScope(q.Scope), int(q.Limit)
-	switch scope {
+	q := domain.DecisionQuery{
+		IdentityID: identityID,
+		Scope:      domain.DecisionScope(req.Scope),
+		Order:      domain.DecisionOrder(req.Order),
+		Limit:      int(req.Limit),
+	}
+	switch q.Scope {
 	case "":
-		scope = domain.DecisionsForMe
+		q.Scope = domain.DecisionsForMe
 	case domain.DecisionsForMe, domain.DecisionsUntargeted, domain.DecisionsSent:
 	default:
-		return "", 0, nil, fmt.Errorf("scope must be %s, %s or %s", domain.DecisionsForMe, domain.DecisionsUntargeted, domain.DecisionsSent)
+		return domain.DecisionQuery{}, fmt.Errorf("scope must be %s, %s or %s", domain.DecisionsForMe, domain.DecisionsUntargeted, domain.DecisionsSent)
+	}
+	switch q.Order {
+	case "":
+		q.Order = domain.DecisionsOldestFirst
+	case domain.DecisionsOldestFirst, domain.DecisionsNewestFirst:
+	default:
+		return domain.DecisionQuery{}, fmt.Errorf("order must be %s or %s", domain.DecisionsOldestFirst, domain.DecisionsNewestFirst)
 	}
 	switch {
-	case limit < 0 || limit > maxDecisionsPage:
-		return "", 0, nil, fmt.Errorf("limit must be 1 to %d", maxDecisionsPage)
-	case limit == 0:
-		limit = defaultDecisionsPage
+	case q.Limit < 0 || q.Limit > maxDecisionsPage:
+		return domain.DecisionQuery{}, fmt.Errorf("limit must be 1 to %d", maxDecisionsPage)
+	case q.Limit == 0:
+		q.Limit = defaultDecisionsPage
 	}
-	if q.Cursor == "" {
-		return scope, limit, nil, nil
+	if req.Cursor == "" {
+		return q, nil
 	}
-	var c decisionsCursor
-	raw, err := base64.RawURLEncoding.DecodeString(q.Cursor)
-	if err != nil || json.Unmarshal(raw, &c) != nil || c.Caller != identityID || c.Scope != scope || c.SentAt == "" || c.ID <= 0 {
-		return "", 0, nil, domain.ErrInvalidDecisionCursor
+	c := decisionsCursor{Order: domain.DecisionsOldestFirst}
+	raw, err := base64.RawURLEncoding.DecodeString(req.Cursor)
+	if err != nil || json.Unmarshal(raw, &c) != nil || c.Caller != identityID || c.Scope != q.Scope || c.Order != q.Order || c.SentAt == "" || c.ID <= 0 {
+		return domain.DecisionQuery{}, domain.ErrInvalidDecisionCursor
 	}
-	return scope, limit, &domain.DecisionCursor{SentAt: c.SentAt, ID: c.ID}, nil
+	q.After = &domain.DecisionCursor{SentAt: c.SentAt, ID: c.ID}
+	return q, nil
 }
 
 // --- GET /api/v1/me/decisions ---
@@ -77,23 +93,18 @@ func (h *RESTHandler) handleListMyDecisions(w http.ResponseWriter, r *http.Reque
 	if !h.requirePermission(w, identity, "history") {
 		return
 	}
-	scope, limit, after, err := parseDecisionsRequest(r.URL.RawQuery, identity.ID)
+	q, err := parseDecisionsRequest(r.URL.RawQuery, identity.ID)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
 	everything := readsEveryChannel(h.store, h.policy, caller, identity.ID)
-	none := scope == domain.DecisionsUntargeted && identity.Type != domain.IdentityTypeUser
-	page, err := h.store.ListDecisions(domain.DecisionQuery{
-		IdentityID: identity.ID,
-		Scope:      scope,
-		After:      after,
-		Limit:      limit,
-		Readable: func(ch *domain.Channel, member bool) bool {
-			return (member || (ch.Type != "dm" && (ch.Access().Open() || everything))) &&
-				checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Access(), "read")
-		},
-	})
+	none := q.Scope == domain.DecisionsUntargeted && identity.Type != domain.IdentityTypeUser
+	q.Readable = func(ch *domain.Channel, member bool) bool {
+		return (member || (ch.Type != "dm" && (ch.Access().Open() || everything))) &&
+			checkPolicyChannelAccess(h.policy, caller, ch.UUID, ch.Name, ch.Access(), "read")
+	}
+	page, err := h.store.ListDecisions(q)
 	if errors.Is(err, domain.ErrInvalidDecisionCursor) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -118,7 +129,7 @@ func (h *RESTHandler) handleListMyDecisions(w http.ResponseWriter, r *http.Reque
 		})
 	}
 	if page.Next != nil {
-		raw, err := json.Marshal(decisionsCursor{Caller: identity.ID, Scope: scope, SentAt: page.Next.SentAt, ID: page.Next.ID})
+		raw, err := json.Marshal(decisionsCursor{Caller: identity.ID, Scope: q.Scope, Order: q.Order, SentAt: page.Next.SentAt, ID: page.Next.ID})
 		if err != nil {
 			log.Error("rest: encode decisions cursor", "err", err)
 			http.Error(w, "list decisions failed", http.StatusInternalServerError)

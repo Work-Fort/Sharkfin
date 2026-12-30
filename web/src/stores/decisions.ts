@@ -26,7 +26,7 @@ interface DecisionsStoreOptions {
 
 const messageId = (d: DecisionItem) => d.message.id!;
 
-/** Oldest first, as the server lists them. */
+/** Oldest first, as they are shown; the server lists the newest first. */
 function bySentAt(a: DecisionItem, b: DecisionItem): number {
   return Date.parse(a.message.sentAt) - Date.parse(b.message.sentAt) || messageId(a) - messageId(b);
 }
@@ -113,19 +113,25 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
       // As many cards as are on screen, so that a live update doesn't fold later pages away.
       const want = Math.max(PAGE_SIZE, list.length - gone.size);
       const fresh: DecisionItem[] = [];
+      // Cards on screen that aren't in the pages so far. New cards push the oldest ones to a later page: they are only
+      // closed if the pages go back beyond them.
+      let missing: DecisionItem[] = [];
       let cursor: string | undefined;
       let count = 0;
       do {
         const page = await client.listMyDecisions({
           scope: current,
-          limit: Math.min(MAX_PAGE_SIZE, want - fresh.length),
+          order: 'desc',
+          limit: Math.min(MAX_PAGE_SIZE, Math.max(want - fresh.length, missing.length)),
           ...(cursor ? { cursor } : {}),
         });
         if (gen !== generation) return;
-        fresh.push(...page.decisions);
+        fresh.unshift(...[...page.decisions].reverse());
+        const read = new Set(fresh.map(messageId));
+        missing = list.filter((d) => !read.has(messageId(d)) && !gone.has(messageId(d)));
         count = page.openCount;
         cursor = page.decisions.length > 0 ? page.nextCursor : undefined;
-      } while (cursor && fresh.length < want);
+      } while (cursor && (fresh.length < want || (missing.length > 0 && bySentAt(missing[0]!, fresh[0]!) < 0)));
       next = cursor;
       setOpenCount(count);
       setHasMore(Boolean(cursor));
@@ -161,15 +167,16 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
     void refresh();
   }
 
+  /** Loads the page of cards before the oldest one shown. */
   async function loadMore(): Promise<void> {
     if (!next || loadingMore() || running) return;
     const gen = generation;
     setLoadingMore(true);
     try {
-      const page = await client.listMyDecisions({ scope: current, limit: PAGE_SIZE, cursor: next });
+      const page = await client.listMyDecisions({ scope: current, order: 'desc', limit: PAGE_SIZE, cursor: next });
       if (gen !== generation) return;
       const known = new Set(list.map(messageId));
-      list = [...list, ...page.decisions.filter((d) => !known.has(messageId(d)))];
+      list = [...page.decisions.filter((d) => !known.has(messageId(d))).reverse(), ...list];
       next = page.nextCursor;
       publish();
       setOpenCount(page.openCount);
