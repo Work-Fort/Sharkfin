@@ -67,6 +67,9 @@ func newWakeEnv(t *testing.T, wakeExtra string) *wakeEnv {
 	rest.SetPolicy(rel)
 	rest.SetPresence(NewPresenceHandler(20 * time.Second))
 	rest.wake.keepalive = 50 * time.Millisecond
+	hub.SetChannelWakes(rest.channelWakesFor)
+	ws := NewWSHandler(store, hub, NewPresenceHandler(20*time.Second), 20*time.Second, "test")
+	ws.SetPolicy(rel)
 
 	env := &wakeEnv{t: t, store: store, hub: hub, rest: rest, rel: rel, ids: map[string]*domain.Identity{}}
 	for _, u := range []struct{ name, typ string }{
@@ -97,6 +100,7 @@ func newWakeEnv(t *testing.T, wakeExtra string) *wakeEnv {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/wake/events", rest.handleWakeEvents)
+	mux.HandleFunc("GET /notifications/subscribe", ws.handleNotificationSubscribe)
 	mux.HandleFunc("POST /api/v1/channels/{channel}/messages", rest.handleSendMessage)
 	mux.HandleFunc("POST /api/v1/channels/{channel}/messages/{seq}/card-actions", rest.handleCardAction)
 	env.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

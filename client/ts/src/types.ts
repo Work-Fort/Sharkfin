@@ -150,6 +150,35 @@ export interface User {
   autocompleteHidden?: boolean;
 }
 
+/** An agent that people's posts in a channel wake while it is offline. */
+export interface WakeAgent {
+  identityId: string;
+  username: string;
+  /** False when the agent can't be woken here any more, such as after losing access to the channel. */
+  eligible: boolean;
+  /** RFC 3339 UTC. */
+  createdAt: string;
+}
+
+export interface WakeAgentsPage {
+  agents: WakeAgent[];
+  nextCursor?: string;
+}
+
+/** A channel where people's posts wake the caller, an agent, while it is offline. */
+export interface WakeChannel {
+  channelUuid: string;
+  channel: string;
+  archived: boolean;
+  /** RFC 3339 UTC. */
+  createdAt: string;
+}
+
+export interface WakeChannelsPage {
+  channels: WakeChannel[];
+  nextCursor?: string;
+}
+
 export type NotifyLevel = "all" | "mentions" | "none";
 
 /** Result of channel_notify RPC. */

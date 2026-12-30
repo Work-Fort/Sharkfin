@@ -134,6 +134,19 @@ func validateAndNormalizeSetting(key, raw string) (string, error) {
 			return "", fmt.Errorf("presence_timeout must be at least 5s (got %s)", d)
 		}
 		return d.String(), nil
+	case domain.SettingChannelWakeReplay:
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			return "", nil
+		}
+		d, err := time.ParseDuration(trimmed)
+		if err != nil {
+			return "", fmt.Errorf("invalid channel_wake_replay duration %q: %w", trimmed, err)
+		}
+		if d < time.Minute {
+			return "", fmt.Errorf("channel_wake_replay must be at least 1m (got %s)", d)
+		}
+		return d.String(), nil
 	case domain.SettingAlertmanagerChannel:
 		trimmed := strings.TrimPrefix(strings.TrimSpace(raw), "#")
 		if trimmed == "" {

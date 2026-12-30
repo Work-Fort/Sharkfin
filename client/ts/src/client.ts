@@ -105,6 +105,10 @@ import type {
   UnreadOptions,
   FeedOptions,
   DecisionsPage,
+  WakeAgent,
+  WakeAgentsPage,
+  WakeChannel,
+  WakeChannelsPage,
   ListMyDecisionsOptions,
   FeedMessage,
   FeedResult,
@@ -235,6 +239,22 @@ const KEYED_SEND_TIMEOUT_MS = 15000;
 
 /** The custom media of a message. */
 type CustomContent = Pick<Message, "customEmojiSpans" | "customEmojis" | "sticker">;
+
+function pageQuery(opts: { limit?: number; cursor?: string }): string {
+  const q = new URLSearchParams();
+  if (opts.limit != null) q.set("limit", String(opts.limit));
+  if (opts.cursor) q.set("cursor", opts.cursor);
+  const query = q.toString();
+  return query ? `?${query}` : "";
+}
+
+function toWakeChannel(d: any): WakeChannel {
+  return { channelUuid: d.channel_uuid ?? "", channel: d.channel ?? "", archived: d.archived ?? false, createdAt: d.created_at ?? "" };
+}
+
+function toWakeAgent(d: any): WakeAgent {
+  return { identityId: d.identity_id ?? "", username: d.username ?? "", eligible: d.eligible ?? false, createdAt: d.created_at ?? "" };
+}
 
 export class SharkfinClient extends Emitter {
   private ws: WebSocket | null = null;
@@ -939,6 +959,49 @@ export class SharkfinClient extends Emitter {
       openCount: data?.open_count ?? 0,
       ...(data?.next_cursor ? { nextCursor: data.next_cursor } : {}),
     };
+  }
+
+  /** The channels whose posts wake the caller, an agent, oldest opt-in first (HTTP GET /api/v1/me/wake-channels). */
+  async listWakeChannels(opts: { limit?: number; cursor?: string } = {}): Promise<WakeChannelsPage> {
+    const data = (await this.http(`/api/v1/me/wake-channels${pageQuery(opts)}`)) as any;
+    return {
+      channels: (data?.channels ?? []).map(toWakeChannel),
+      ...(data?.next_cursor ? { nextCursor: data.next_cursor } : {}),
+    };
+  }
+
+  /** Let people's posts in a channel wake the caller, an agent, while it is offline. Changes no notification level. */
+  async addWakeChannel(channel: string): Promise<WakeChannel> {
+    return toWakeChannel(await this.http(`/api/v1/me/wake-channels/${encodeURIComponent(channel)}`, { method: "PUT" }));
+  }
+
+  /** Undo addWakeChannel. By UUID it also works after losing access to the channel. */
+  async removeWakeChannel(channel: string): Promise<void> {
+    await this.http(`/api/v1/me/wake-channels/${encodeURIComponent(channel)}`, { method: "DELETE" });
+  }
+
+  /**
+   * The agents that posts in a channel wake, oldest opt-in first (HTTP GET
+   * /api/v1/channels/{channel}/wake-agents). This and changing them needs `manage_roles`.
+   */
+  async listWakeAgents(channel: string, opts: { limit?: number; cursor?: string } = {}): Promise<WakeAgentsPage> {
+    const data = (await this.http(`/api/v1/channels/${encodeURIComponent(channel)}/wake-agents${pageQuery(opts)}`)) as any;
+    return {
+      agents: (data?.agents ?? []).map(toWakeAgent),
+      ...(data?.next_cursor ? { nextCursor: data.next_cursor } : {}),
+    };
+  }
+
+  /** Let people's posts in a channel wake an agent that can read it. */
+  async addWakeAgent(channel: string, username: string): Promise<WakeAgent> {
+    const path = `/api/v1/channels/${encodeURIComponent(channel)}/wake-agents/${encodeURIComponent(username)}`;
+    return toWakeAgent(await this.http(path, { method: "PUT" }));
+  }
+
+  /** Undo addWakeAgent, also for an agent that is no longer eligible. */
+  async removeWakeAgent(channel: string, username: string): Promise<void> {
+    const path = `/api/v1/channels/${encodeURIComponent(channel)}/wake-agents/${encodeURIComponent(username)}`;
+    await this.http(path, { method: "DELETE" });
   }
 
   /**

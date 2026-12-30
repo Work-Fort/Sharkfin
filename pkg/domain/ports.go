@@ -243,6 +243,10 @@ type MessageStore interface {
 	GetMessagesSince(identityID string, sinceID int64, limit int) ([]NotificationMessage, error)
 	// GetMessagesBetween is GetMessagesSince up to and including upToID.
 	GetMessagesBetween(identityID string, sinceID, upToID int64, limit int) ([]NotificationMessage, error)
+	// GetWatchMessages is GetMessagesBetween, and also returns the posts that woke
+	// identityID while it was offline, whatever its notification levels say. With
+	// wakesOnly it returns nothing else.
+	GetWatchMessages(identityID string, sinceID, upToID int64, wakesOnly bool, limit int) ([]NotificationMessage, error)
 	// NotificationHead returns the latest message ID, and the last one up to
 	// which no message can still appear. A reader that keeps a cursor must not
 	// move it past settled.
@@ -514,6 +518,7 @@ type Store interface {
 	NotificationPreferenceStore
 	PushStore
 	ReactionWakeStore
+	ChannelWakeStore
 	CustomMediaStore
 	// Ping checks that the database answers a trivial query; used by the
 	// readiness check and metrics. Callers bound it with a context deadline.

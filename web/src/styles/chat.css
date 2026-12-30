@@ -583,6 +583,29 @@ void-list-item.sf-channel-item--child {
   gap: var(--void-space-sm);
 }
 
+/* The agents that posts in a channel wake. */
+.sf-wake-agents__add,
+.sf-wake-agents__row {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-sm);
+}
+.sf-wake-agents__add {
+  align-items: flex-end;
+}
+.sf-wake-agents__add > void-field,
+.sf-wake-agents__row > .sf-directory__name {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+.sf-wake-agents__row {
+  inline-size: 100%;
+}
+.sf-wake-agents__list {
+  max-block-size: 40vh;
+  overflow-y: auto;
+}
+
 /* What is left of a file that a cleanup removed. */
 .sf-removed-file {
   display: inline-block;

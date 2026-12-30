@@ -4,6 +4,9 @@ import { test, expect, type Page } from '@playwright/test';
 import WebSocket from 'ws';
 import { getConfig } from './scope-host';
 
+// Wide enough for the channel's actions to be buttons in its header, not one menu.
+test.use({ viewport: { width: 1440, height: 720 } });
+
 const SHOTS = process.env.CHANNEL_VISIBILITY_SHOTS_DIR;
 const WARNING = 'Everyone who can read public channels will see its whole history.';
 
@@ -140,7 +143,7 @@ test.describe('on a phone', () => {
       root.locator('void-button', { hasText: new RegExp(`^\\s*${name}\\s*$`) });
 
     await more(page).click();
-    await expect(items(page)).toHaveText(['Rename', 'Move', 'Make public', 'Archive', 'Invite']);
+    await expect(items(page)).toHaveText(['Rename', 'Move', 'Make public', 'Wake agents', 'Archive', 'Invite']);
     await page.keyboard.press('Escape');
 
     await pick(page, 'Invite');
@@ -153,7 +156,7 @@ test.describe('on a phone', () => {
     const visibility = page.locator('.sf-visibility-dialog');
     await button(visibility, 'Make public').click();
     await more(page).click();
-    await expect(items(page)).toHaveText(['Rename', 'Move', 'Make private', 'Make default', 'Archive']);
+    await expect(items(page)).toHaveText(['Rename', 'Move', 'Make private', 'Make default', 'Wake agents', 'Archive']);
     await page.keyboard.press('Escape');
 
     await pick(page, 'Rename');
@@ -167,7 +170,7 @@ test.describe('on a phone', () => {
     await button(page.locator('void-dialog[open]'), 'Archive').click();
     // Archiving leaves the channel; Settings opens it again, read-only. Settings is in the wide layout's sidebar.
     await expect(header(page).locator('.sf-main__channel-name')).not.toHaveText(renamed);
-    await page.setViewportSize({ width: 1280, height: 844 });
+    await page.setViewportSize({ width: 1440, height: 844 });
     await expect(more(page)).toHaveCount(0);
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.getByRole('tab', { name: 'Archived' }).click();

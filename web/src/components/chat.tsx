@@ -33,6 +33,7 @@ import { RenameChannelDialog } from './rename-channel-dialog';
 import { SetTeamDialog } from './set-team-dialog';
 import { MoveChannelDialog } from './move-channel-dialog';
 import { ChannelDefaultDialog } from './channel-default-dialog';
+import { WakeAgentsDialog } from './wake-agents-dialog';
 import { AgentHoldDialog } from './agent-hold-dialog';
 import { ChannelVisibilityDialog } from './channel-visibility-dialog';
 import { StatsPage } from './stats-page';
@@ -195,6 +196,7 @@ function ChatContent(props: { route?: string; username?: string }) {
   const [teamOpen, setTeamOpen] = createSignal(false);
   const [moveOpen, setMoveOpen] = createSignal(false);
   const [defaultOpen, setDefaultOpen] = createSignal(false);
+  const [wakeAgentsOpen, setWakeAgentsOpen] = createSignal(false);
   const [visibilityOpen, setVisibilityOpen] = createSignal(false);
   const [archiveOpen, setArchiveOpen] = createSignal(false);
   const [archiving, setArchiving] = createSignal(false);
@@ -1182,6 +1184,7 @@ function ChatContent(props: { route?: string; username?: string }) {
           onChangeVisibility={() => setVisibilityOpen(true)}
           isDefault={Boolean(activeChannelObj()?.default)}
           onChangeDefault={() => setDefaultOpen(true)}
+          onWakeAgents={() => setWakeAgentsOpen(true)}
           onArchive={() => setArchiveOpen(true)}
           onUnarchive={() => void handleUnarchive()}
           can={permissions.can}
@@ -1393,6 +1396,12 @@ function ChatContent(props: { route?: string; username?: string }) {
           isDefault={Boolean(activeChannelObj()?.default)}
           onConfirm={handleDefault}
           onClose={() => setDefaultOpen(false)}
+        />
+        <WakeAgentsDialog
+          open={wakeAgentsOpen()}
+          channel={activeChannelObj()?.uuid || channels.activeChannel()}
+          users={users.users()}
+          onClose={() => setWakeAgentsOpen(false)}
         />
         <void-dialog size="sm" open={archiveOpen() || undefined}
           ref={voidEvents('void-dialog', { 'void-close': () => setArchiveOpen(false) })}

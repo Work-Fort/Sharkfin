@@ -322,6 +322,8 @@ export default async function globalSetup() {
       { handle: 'rtoh-webkit', claim: ['reply-holder-webkit'] },
     ],
     autocomplete: { hide_handle_holders: true },
+    // For wake-agents.spec.ts: without a wake section no agent is eligible.
+    wake: { callers: ['alice'], targets: ['type:agent'] },
   }));
 
   // Holds need an OIDC sign-in, and a daemon has either OIDC or Passport, so agent-hold.spec.ts has a daemon of its own that takes the
