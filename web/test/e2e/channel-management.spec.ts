@@ -6,6 +6,9 @@ import WebSocket from 'ws';
 import { teamData } from '../team-data';
 import { getConfig, openScopeHost } from './scope-host';
 
+// Wide enough for the channel's actions to be buttons in its header, not one menu.
+test.use({ viewport: { width: 1440, height: 720 } });
+
 /** Set to a directory to save pictures of the dialogs in both color schemes. */
 const SHOTS = process.env.CHANNEL_SHOTS;
 /** NARROW_WIDTH of channel-header.tsx: up to this window width the header's actions are in one menu. */

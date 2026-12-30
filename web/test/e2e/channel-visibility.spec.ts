@@ -4,6 +4,9 @@ import { test, expect, type Page } from '@playwright/test';
 import WebSocket from 'ws';
 import { getConfig } from './scope-host';
 
+// Wide enough for the channel's actions to be buttons in its header, not one menu.
+test.use({ viewport: { width: 1440, height: 720 } });
+
 const SHOTS = process.env.CHANNEL_VISIBILITY_SHOTS_DIR;
 const WARNING = 'Everyone who can read public channels will see its whole history.';
 
