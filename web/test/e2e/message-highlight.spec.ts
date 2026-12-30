@@ -93,7 +93,9 @@ for (const mount of ['standalone', 'scope'] as const) {
         expect.soft(await room(msg), `${text} nothing moves under the pointer`).toEqual(rest);
         const box = (await msg.boundingBox())!;
         const barBox = (await bar.boundingBox())!;
-        expect.soft(Math.abs(barBox.x + barBox.width - box.x - box.width), `${text} the bar is at the row's edge`).toBeLessThan(1);
+        const beside = box.x + box.width - barBox.x - barBox.width;
+        expect.soft(beside, `${text} the bar keeps off the row's edge`).toBeGreaterThanOrEqual(6);
+        expect.soft(beside, `${text} the bar is at the row's right end`).toBeLessThanOrEqual(ROOM);
 
         await msg.evaluate((el) => el.classList.add('sf-msg--highlighted'));
         expect.soft((await room(msg)).right, `${text} jumped to`).toBeGreaterThanOrEqual(ROOM);
