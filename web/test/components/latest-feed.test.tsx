@@ -40,6 +40,31 @@ describe('Latest feed sidebar entry', () => {
     });
   }
 
+  it('comes after Decisions, whose badge counts what is open', () => {
+    const onOpen = vi.fn();
+    const show = (count: number, active = false) =>
+      renderInto(() => (
+        <ChannelSidebar
+          channels={channels} dms={dms} unreads={[]} users={[]}
+          activeChannel="general" onSelectChannel={() => {}} currentUsername="me"
+          onOpenLatestFeed={() => {}} onOpenDecisions={onOpen} decisionsCount={count} decisionsActive={active}
+        />
+      ));
+    const el = show(3);
+    const entries = [...el.querySelectorAll('.sf-sidebar__feed .sf-sidebar__feed-label')].map((e) => e.textContent);
+    expect(entries).toEqual(['Decisions', 'Latest feed']);
+    const badge = el.querySelector('.sf-sidebar__decisions-item void-badge')!;
+    expect(badge.textContent!.trim()).toBe('3');
+    expect(badge.getAttribute('color')).toBe('error');
+    expect(badge.getAttribute('variant')).toBe('filled');
+    el.querySelector('.sf-sidebar__decisions-item')!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    const none = show(0, true);
+    expect(none.querySelector('.sf-sidebar__decisions-item void-badge')).toBeNull();
+    expect(selectedChannelRows(none).length).toBe(0);
+  });
+
   it('is hidden without onOpenLatestFeed', () => {
     const el = renderInto(() => (
       <ChannelSidebar

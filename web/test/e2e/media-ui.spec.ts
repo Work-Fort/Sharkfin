@@ -319,7 +319,7 @@ test('leaves space above and below every file', async ({ page }) => {
   expect(await gaps()).toHaveLength(8);
   for (const gap of await gaps()) expect(gap).toBeGreaterThanOrEqual(8);
 
-  await page.locator('.sf-sidebar__feed-label').first().click();
+  await page.locator('.sf-sidebar__feed-item', { hasText: 'Latest feed' }).filter({ visible: true }).click();
   await expect(page.locator('.sf-msg', { hasText: `with text: ${TONE.name}` })).toBeVisible();
   expect((await gaps()).length).toBeGreaterThanOrEqual(8);
   for (const gap of await gaps()) expect(gap).toBeGreaterThanOrEqual(8);

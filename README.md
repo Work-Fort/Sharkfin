@@ -620,6 +620,18 @@ The web app tells the server when a card as the agent sent it fails to draw (RES
 - **Changing them** needs `super_admin`, and so does changing the members of a group they name. The same goes for `dms` rules whose `from` names a strict sender, or might (a `team:` or a group the policy doesn't define), and for the groups in those rules. If `strict_senders` holds `*` or a group the policy doesn't define, that is every `dms` rule.
 - **Policy test actions**: `dm` and `ask` (both with `target`) and `ask_untargeted`.
 
+## Decisions (`/chat/decisions`, `sharkfin decisions`)
+
+`GET /api/v1/me/decisions` lists the open questions and checklists that wait for the caller, oldest first, from every channel and direct message they can read (`ListMyDecisionsResponse` of `workfort/sharkfin/v1/decisions_api.proto`). The web app has it at `/chat/decisions`, TypeScript as `listMyDecisions`.
+
+- **Query:** `scope` (`for_me`, the default, or `untargeted`: cards that name nobody, in the caller's channels, which only people can answer), `limit` (default 50, at most 200) and `cursor` (`next_cursor` of the page before, for the same caller and scope).
+- **`open_count`** is the number of open cards that name the caller, whatever the scope and page.
+- **Open** means without an answer, resolution or withdrawal, and for a checklist also with an item left to tick. Cards in archived channels are left out. Listing marks nothing as read.
+- **Whom a card names** is fixed when it is posted: it follows a person who is renamed, and not the username.
+- **`decisions.changed`** on `/ws` says that the list may have changed. It has no content; read the list again, and after every reconnect.
+
+`sharkfin decisions` prints the cards for you, `--untargeted` those that name nobody, `--all` both. `--limit` is the most cards to print of each kind, and `--json` prints the response.
+
 ## Resolving Questions Elsewhere (`a2ui-resolve`, policy `prompts`)
 
 When a `sharkfin ask` card is acted upon outside Sharkfin (for example a gate approved in Flow), the asker or an authorized resolver locks it with `POST /api/v1/channels/{channel}/messages/{seq}/a2ui-resolve` (or `POST /api/v1/messages/{id}/a2ui-resolve`):

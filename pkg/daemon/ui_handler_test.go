@@ -231,14 +231,16 @@ func TestUIContentSecurityPolicy(t *testing.T) {
 	}
 }
 
-// index.html names its assets relative to its own path, so the storage page is
-// reached through the root.
-func TestUIStoragePageRoute(t *testing.T) {
+// index.html names its assets relative to its own path, so the storage page and
+// Decisions are reached through the root.
+func TestUIPageRoutes(t *testing.T) {
 	mux := http.NewServeMux()
 	registerUIRoutes(mux, "", fstest.MapFS{"dist/index.html": {Data: []byte("<html></html>")}}, "")
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/chat/storage", nil))
-	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?view=storage" {
-		t.Fatalf("got %d to %q", rec.Code, rec.Header().Get("Location"))
+	for _, page := range []string{"storage", "decisions"} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/chat/"+page, nil))
+		if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/?view="+page {
+			t.Errorf("%s: got %d to %q", page, rec.Code, rec.Header().Get("Location"))
+		}
 	}
 }

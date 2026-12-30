@@ -823,6 +823,7 @@ const (
 	EventReactionRemoved   = "reaction.removed"
 	EventPromptResponded   = "a2ui.responded"
 	EventPromptWithdrawn   = "a2ui.withdrawn"
+	EventDecisionsChanged  = "decisions.changed"
 	EventHandleChanged     = "handle.changed"
 )
 

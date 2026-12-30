@@ -43,6 +43,19 @@ describe('nav-history (#sharkfin#1684)', () => {
     expect(navEntryFromState({ [NAV_STATE_KEY]: { view: 'stats' } })).toEqual({ view: 'stats' });
   });
 
+  it('gives Decisions a path of its own, standalone and in Scope', () => {
+    expect(navUrl({ view: 'decisions' }, at('/?channel=x&seq=2'))).toBe('/chat/decisions');
+    expect(navUrl({ view: 'decisions' }, at('/ui/?channel=x'))).toBe('/ui/?view=decisions');
+    expect(navUrl({ view: 'decisions' }, at('/forts/home/chat?tab=1&channel=x'))).toBe('/forts/home/chat/decisions?tab=1');
+    for (const url of ['/chat/decisions', '/?view=decisions', '/forts/home/chat/decisions']) {
+      expect(navEntryFromUrl(at(url)), url).toEqual({ view: 'decisions' });
+    }
+    for (const url of ['/c/decisions', '/?channel=decisions']) {
+      expect(navEntryFromUrl(at(url)), url).toEqual({ view: 'channel', channel: 'decisions' });
+    }
+    expect(navEntryFromState({ [NAV_STATE_KEY]: { view: 'decisions' } })).toEqual({ view: 'decisions' });
+  });
+
   it('gives the Storage page a path of its own, standalone and in Scope', () => {
     expect(navUrl({ view: 'storage' }, at('/?channel=x&seq=2'))).toBe('/chat/storage');
     expect(navUrl({ view: 'storage' }, at('/ui/?channel=x'))).toBe('/ui/?view=storage');

@@ -104,6 +104,8 @@ import type {
   HistoryOptions,
   UnreadOptions,
   FeedOptions,
+  DecisionsPage,
+  ListMyDecisionsOptions,
   FeedMessage,
   FeedResult,
   MessageStats,
@@ -370,6 +372,9 @@ export class SharkfinClient extends Emitter {
             break;
           case "a2ui.checklist_updated":
             this.emit("a2ui.checklist_updated", toChecklistUpdate(env.d));
+            break;
+          case "decisions.changed":
+            this.emit("decisions.changed", {});
             break;
           case "card.updated":
             this.emit("card.updated", toCardUpdated(env.d));
@@ -912,6 +917,28 @@ export class SharkfinClient extends Emitter {
     const data = (await this.request("feed", d)) as { messages?: unknown[]; has_more?: boolean };
     const messages = (Array.isArray(data?.messages) ? data.messages : []).map((m) => this.toMessage<FeedMessage>(m));
     return { messages, hasMore: !!data?.has_more };
+  }
+
+  /**
+   * The open question and checklist cards that wait for the caller, oldest first (HTTP GET
+   * /api/v1/me/decisions). Marks nothing as read. Read it again after a `decisions.changed` event and every reconnect.
+   */
+  async listMyDecisions(opts: ListMyDecisionsOptions = {}): Promise<DecisionsPage> {
+    const q = new URLSearchParams();
+    if (opts.limit != null) q.set("limit", String(opts.limit));
+    if (opts.cursor) q.set("cursor", opts.cursor);
+    if (opts.scope) q.set("scope", opts.scope);
+    const query = q.toString();
+    const data = (await this.http(`/api/v1/me/decisions${query ? `?${query}` : ""}`)) as any;
+    return {
+      decisions: (data?.decisions ?? []).map((d: any) => ({
+        message: this.toMessage<FeedMessage>(withNumberIds(d.message)),
+        channelUuid: d.channel_uuid ?? "",
+        ...(d.channel_display_name ? { channelDisplayName: d.channel_display_name } : {}),
+      })),
+      openCount: data?.open_count ?? 0,
+      ...(data?.next_cursor ? { nextCursor: data.next_cursor } : {}),
+    };
   }
 
   /**
@@ -1794,6 +1821,21 @@ function fromWireKind(kind: unknown): CustomMediaKind {
 function reactionTarget(target: MessageTarget): Record<string, unknown> {
   if (typeof target === "number") return { message_id: target };
   return { channel: target.channel, seq: target.seq };
+}
+
+/** int64 fields of a message, its answers and its attachments, which ProtoJSON writes as strings. */
+const INT64_FIELDS = new Set(["id", "seq", "thread_id", "message_id", "reply_message_id", "reply_seq", "size_bytes", "duration_ms"]);
+
+/** A ProtoJSON message with its int64 fields as numbers. An attachment's or asset's own ID stays text. */
+function withNumberIds(raw: unknown): unknown {
+  if (Array.isArray(raw)) return raw.map(withNumberIds);
+  if (!raw || typeof raw !== "object") return raw;
+  return Object.fromEntries(
+    Object.entries(raw).map(([k, v]) => [
+      k,
+      INT64_FIELDS.has(k) && typeof v === "string" && /^-?\d+$/.test(v) ? Number(v) : withNumberIds(v),
+    ]),
+  );
 }
 
 /** Decode an answer result or a2ui.responded / a2ui.withdrawn payload. */

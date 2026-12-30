@@ -22,7 +22,7 @@ const mounts: Record<string, (page: Page) => Promise<unknown>> = {
   },
   // As on a daemon with many channels: the list scrolls to the open channel, and the button leaves the view.
   'standalone, scrolled list': async (page) => {
-    await page.setViewportSize({ width: 1280, height: 320 });
+    await page.setViewportSize({ width: 1280, height: 360 });
     await mounts.standalone(page);
     const list = shown(page, '.sf-sidebar void-tabs-content');
     await expect(shown(list, '[data-channel="lounge"]')).toBeVisible();

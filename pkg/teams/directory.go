@@ -5,6 +5,9 @@ package teams
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -218,6 +221,24 @@ func (d *Directory) Usable() error {
 	}
 	_, err := d.fresh()
 	return err
+}
+
+// Membership identifies who is in which team now: it stays the same until that
+// changes, or until the list can't be relied on any more.
+func (d *Directory) Membership() string {
+	if d == nil {
+		return ""
+	}
+	cur, err := d.fresh()
+	if err != nil {
+		return ""
+	}
+	raw, err := json.Marshal(cur.snap.Teams)
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
 }
 
 func (d *Directory) fresh() (*index, error) {

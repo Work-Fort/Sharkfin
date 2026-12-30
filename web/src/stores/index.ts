@@ -13,6 +13,7 @@ import { createUnreadStore } from './unread';
 import { createPermissionStore } from './permissions';
 import { createReadCursorStore } from './read-cursors';
 import { createFeedStore } from './feed';
+import { createDecisionsStore } from './decisions';
 import { createMediaStore } from './media';
 import { createCustomMediaStore } from './custom-media';
 import { createUploadStore } from './uploads';
@@ -78,6 +79,7 @@ function createStores() {
     isFeedChannel: (name) => Boolean(channels.channels().find((c) => c.name === name && c.member && !c.archived)),
     currentUsername,
   });
+  const decisions = createDecisionsStore(client, { active: () => channels.activeView() === 'decisions' });
   const unread = createUnreadStore(
     client,
     channels.readableChannel,
@@ -94,6 +96,7 @@ function createStores() {
   const attachmentLinks = createAttachmentLinks(client, (urls) => {
     messages.applyAttachmentUrls(urls);
     feed.applyAttachmentUrls(urls);
+    decisions.applyAttachmentUrls(urls);
   });
   const attachmentShares = createAttachmentShares(client, permissions.can);
   const outbox = getOutbox();
@@ -104,7 +107,7 @@ function createStores() {
   outbox.setConnected(connectionState() === 'connected');
   // Runs again once the hosts have told us who is signed in: only then may queued messages go out.
   createEffect(currentUsername, (name) => outbox.setUser(name));
-  return { channels, messages, users, handles, unread, readCursors, feed, permissions, holds, media, customMedia, uploads, attachmentLinks, attachmentShares, outbox };
+  return { channels, messages, users, handles, unread, readCursors, feed, decisions, permissions, holds, media, customMedia, uploads, attachmentLinks, attachmentShares, outbox };
 }
 
 function refreshAll(messageOpts?: Pick<RefreshOptions, 'resetToLatest' | 'after'>): void {
@@ -136,6 +139,7 @@ function refreshAll(messageOpts?: Pick<RefreshOptions, 'resetToLatest' | 'after'
   stores.messages.refresh({ preserveDetached: true, ...messageOpts }).catch(() => {});
   stores.readCursors.refresh().catch(() => {});
   if (stores.channels.activeView() === 'feed') void stores.feed.refresh();
+  void stores.decisions.refresh();
 
   // Only a mounted, visible Chat view reads the active channel; otherwise a
   // tab focus or reconnect would mark a stale channel read while Chat is closed.

@@ -1,0 +1,182 @@
+// SPDX-License-Identifier: Apache-2.0
+import { For, Show, createMemo } from 'solid-js';
+import type { Channel, DM, DecisionItem, DecisionsScope } from '@workfort/sharkfin-client';
+import { channelLabelOf } from '../lib/channel-tree';
+import { formatLocalizedTimestamp, formatTimestampForSpeech, formatTimestampTooltip } from '../lib/date';
+import type { DeepLinkTarget } from '../lib/deeplink';
+import { navUrl } from '../lib/nav-history';
+import { parseQuestion } from '../lib/question';
+import { voidEvents } from '../lib/void-events';
+import type { DecisionsStore } from '../stores/decisions';
+import type { RefreshLink } from './attachments';
+import { QuestionCard } from './question-card';
+
+interface DecisionsPageProps {
+  store: DecisionsStore;
+  channels: Channel[];
+  dms: DM[];
+  currentUsername?: string;
+  currentUserType?: string;
+  refreshLink?: RefreshLink;
+  onNavigateDeepLink: (target: DeepLinkTarget) => void;
+}
+
+/** The open question and checklist cards that wait for the reader, answered in place. */
+export function DecisionsPage(props: DecisionsPageProps) {
+  // Only people can answer a card that names nobody, and only in their channels.
+  const hasTabs = () => (props.currentUserType ?? 'user') === 'user' && props.channels.some((c) => c.member);
+
+  const label = (d: DecisionItem) => {
+    const dm = props.dms.find((x) => x.channel === d.message.channel);
+    if (dm) return `@${dm.participant ?? dm.participants.join(', ')}`;
+    const known = props.channels.some((c) => c.name === d.message.channel);
+    return `#${known ? channelLabelOf(props.channels, d.message.channel) : (d.channelDisplayName ?? d.message.channel)}`;
+  };
+
+  function Card(p: { decision: DecisionItem }) {
+    const message = () => p.decision.message;
+    const prompt = createMemo(() => {
+      const q = parseQuestion(message().metadata);
+      // The server lists a card for the reader by identity: it may name them by an earlier username.
+      const me = props.currentUsername;
+      return q && me && props.store.scope() === 'for_me' && !q.for?.includes(me) ? { ...q, for: [me] } : q;
+    });
+    const target = (): DeepLinkTarget => ({
+      channel: message().channel,
+      ...(message().seq != null ? { seq: message().seq } : { messageId: message().id }),
+    });
+    return (
+      <div
+        class="sf-decisions__item"
+        role="listitem"
+        data-message-id={message().id}
+        data-leaving={props.store.leaving().has(message().id!) ? 'true' : undefined}
+        inert={props.store.leaving().has(message().id!) || undefined}
+      >
+        <div class="sf-decisions__context">
+          <a
+            class="sf-decisions__channel"
+            href={navUrl({ view: 'channel', channel: message().channel }, window.location)}
+            onClick={(e) => {
+              // Leave "open in a new tab" to the browser.
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              props.onNavigateDeepLink({ channel: message().channel });
+            }}
+          >
+            {label(p.decision)}
+          </a>
+          <time
+            class="sf-muted"
+            datetime={message().sentAt}
+            title={formatTimestampTooltip(message().sentAt)}
+            aria-label={formatTimestampForSpeech(message().sentAt)}
+          >
+            {formatLocalizedTimestamp(message().sentAt)}
+          </time>
+          <void-spacer />
+          <void-button
+            size="sm"
+            variant="outline"
+            ref={voidEvents('void-button', { 'void-click': () => props.onNavigateDeepLink(target()) })}
+          >
+            View in channel
+          </void-button>
+        </div>
+        <Show when={prompt()} fallback={<div class="sf-msg__text">{message().body}</div>}>
+          {(q) => (
+            <QuestionCard
+              messageId={message().id}
+              prompt={q()}
+              responses={message().promptResponses}
+              checklistState={message().checklistState}
+              onToggleChecklist={props.store.toggleChecklist}
+              onAnswer={props.store.answerQuestion}
+              currentUsername={props.currentUsername}
+              currentUserType={props.currentUserType}
+              attachments={message().attachments}
+              refreshLink={props.refreshLink}
+              group={`decision-${message().id}`}
+              sender={{ name: message().from, type: message().fromType, sentAt: message().sentAt }}
+              onNavigateDeepLink={props.onNavigateDeepLink}
+              fallback={<div class="sf-msg__text">{message().body}</div>}
+            />
+          )}
+        </Show>
+      </div>
+    );
+  }
+
+  const list = () => (
+    <div class="sf-decisions__panel">
+      <Show when={props.store.items().length > 0}>
+        <div class="sf-decisions__list" role="list" aria-label="Decisions">
+          <For each={props.store.items()} keyed={(d) => d.message.id}>
+            {(d) => <Card decision={d()} />}
+          </For>
+        </div>
+      </Show>
+      <Show when={props.store.failed()}>
+        <div class="sf-decisions__notice" role="alert">
+          <span>Could not load decisions.</span>
+          <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => void props.store.refresh() })}>
+            Try again
+          </void-button>
+        </div>
+      </Show>
+      <Show when={!props.store.failed() && !props.store.loading() && props.store.items().length === 0}>
+        <void-empty>
+          <p>{props.store.scope() === 'for_me' ? 'No open decisions waiting on you.' : 'No open decisions in your channels.'}</p>
+        </void-empty>
+      </Show>
+      <Show when={props.store.hasMore() && !props.store.failed()}>
+        <void-button
+          class="sf-decisions__more"
+          size="sm"
+          variant="outline"
+          disabled={props.store.loadingMore()}
+          ref={voidEvents('void-button', { 'void-click': () => void props.store.loadMore() })}
+        >
+          Show more
+        </void-button>
+      </Show>
+    </div>
+  );
+
+  return (
+    <>
+      <div class="sf-main__header">
+        <h2 class="sf-main__channel-name sf-decisions__title">Decisions</h2>
+      </div>
+      <void-divider />
+      <div class="sf-stats sf-decisions" role="region" aria-label="Decisions" tabindex="0">
+        <div class="sf-stats__content">
+          <Show when={hasTabs()} fallback={list()}>
+            <void-tabs
+              size="sm"
+              activation="auto"
+              value={props.store.scope()}
+              ref={voidEvents('void-tabs', {
+                'void-change': (e) => {
+                  const value = e.detail?.value;
+                  if (value === 'for_me' || value === 'untargeted') props.store.setScope(value as DecisionsScope);
+                },
+              })}
+            >
+              <void-tabs-list>
+                <void-tabs-trigger value="for_me">For you</void-tabs-trigger>
+                <void-tabs-trigger value="untargeted">Open in your channels</void-tabs-trigger>
+              </void-tabs-list>
+              <void-tabs-content value="for_me">
+                <Show when={props.store.scope() === 'for_me'}>{list()}</Show>
+              </void-tabs-content>
+              <void-tabs-content value="untargeted">
+                <Show when={props.store.scope() === 'untargeted'}>{list()}</Show>
+              </void-tabs-content>
+            </void-tabs>
+          </Show>
+        </div>
+      </div>
+    </>
+  );
+}

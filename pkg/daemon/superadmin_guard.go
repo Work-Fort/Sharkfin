@@ -193,6 +193,7 @@ func broadcastRoleCapabilities(store domain.Store, hub *Hub, role string) {
 		return
 	}
 	hub.BroadcastToRole(role, marshalEvent("capabilities", capabilitiesChanged(perms)), store)
+	hub.DecisionsChangedForAll()
 }
 
 func isStoredSuper(store domain.IdentityStore, username string) bool {

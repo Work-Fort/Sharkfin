@@ -1501,6 +1501,7 @@ func (h *RESTHandler) handleAdminSetUserType(w http.ResponseWriter, r *http.Requ
 	if h.hub != nil && req.Type != target.Type {
 		target.Type = req.Type
 		h.hub.BroadcastIdentityType(presenceEntryFor(h.hub, h.presence, *target))
+		h.hub.DecisionsChangedFor(target.ID)
 	}
 	writeJSON(w, http.StatusOK, &sharkfinv1.SetChatIdentityTypeResponse{Username: targetUsername, Type: req.Type})
 }

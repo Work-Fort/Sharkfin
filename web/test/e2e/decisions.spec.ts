@@ -1,0 +1,148 @@
+// Decisions (/chat/decisions): the sidebar badge, answering in place, checklists, the jump to the channel, the two tabs
+// and live updates. With DECISIONS_SHOTS_DIR set, also screenshots, dark and light, desktop and phone.
+import { test, expect, type Page } from '@playwright/test';
+import { mkdirSync } from 'fs';
+import { request } from './files';
+import { getConfig, openScopeHost } from './scope-host';
+
+const SHOTS = process.env.DECISIONS_SHOTS_DIR;
+const VIEWPORTS = { desktop: { width: 1280, height: 860 }, phone: { width: 390, height: 780 } };
+
+const me = () => getConfig().superAdminToken;
+const asker = () => getConfig().aliceToken;
+const badge = (page: Page) => page.locator('.sf-sidebar__decisions-count:visible');
+const entry = (page: Page) => page.locator('.sf-sidebar__decisions-item:visible');
+const items = (page: Page) => page.locator('.sf-decisions__item:not([data-leaving])');
+const item = (page: Page, text: string) => page.locator('.sf-decisions__item', { hasText: text });
+
+/** With `menu`, a phone's conversation drawer is open. */
+async function shots(page: Page, name: string, menu = false): Promise<void> {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  const before = page.viewportSize()!;
+  for (const [vp, size] of Object.entries(VIEWPORTS)) {
+    await page.setViewportSize(size);
+    const toggle = page.locator('void-hamburger.sf-standalone__menu-btn:visible');
+    const opened = menu && vp === 'phone' && (await toggle.count()) > 0;
+    if (opened) await toggle.click();
+    // The host page has its sidebar off screen, and no button for it.
+    const host = page.locator('#sidebar');
+    const slid = menu && vp === 'phone' && (await host.count()) > 0;
+    if (slid) await host.evaluate((el) => (el.style.cssText = 'transform: none; z-index: 10; background: var(--void-color-bg)'));
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate((t) => {
+        document.documentElement.dataset.theme = t;
+      }, theme);
+      await page.mouse.move(0, 0);
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}-${vp}-${theme}.png` });
+    }
+    if (slid) await host.evaluate((el) => (el.style.cssText = ''));
+    if (opened) {
+      await page.keyboard.press('Escape');
+      await expect(page.locator('void-drawer.sf-standalone__drawer')).not.toHaveAttribute('open', '');
+    }
+  }
+  await page.setViewportSize(before);
+  // The phone's drawer has a sidebar of its own, which stays until it has slid out.
+  await expect(entry(page)).toHaveCount(1);
+}
+
+const decisions = async (token: string, query = '') => {
+  const res = await fetch(`http://${getConfig().daemonAddr}/api/v1/me/decisions${query}`, { headers: { Authorization: `Bearer ${token}` } });
+  expect(res.ok).toBe(true);
+  return (await res.json()) as { decisions?: { message: { id: string } }[]; open_count?: number };
+};
+
+/** Closes what other tests left open for the reader, so that counts are exact. */
+async function closeAll(): Promise<void> {
+  for (const scope of ['for_me', 'untargeted']) {
+    for (const d of (await decisions(me(), `?limit=200&scope=${scope}`)).decisions ?? []) {
+      await fetch(`http://${getConfig().daemonAddr}/api/v1/messages/${d.message.id}/a2ui-resolve`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${me()}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resolved_by: 'overseer', summary: 'done' }),
+      });
+    }
+  }
+}
+
+for (const host of ['standalone', 'scope'] as const) {
+  test(`lists open cards and closes them live (${host})`, async ({ page }) => {
+    await closeAll();
+    const channel = `dec-${host}-${Date.now().toString(36)}`;
+    await request('channel_create', { name: channel, public: true }, me());
+    await request('channel_join', { channel }, asker());
+    const ask = (question: string, more: object = {}) =>
+      request('ask', { channel, question, options: [{ label: 'Yes' }, { label: 'No' }], for: ['overseer'], ...more }, asker());
+    await ask('Ship the release?');
+    await ask('Release steps', { checklist: true, options: [{ label: 'Tag the release' }, { label: 'Deploy' }] });
+    await ask('Who takes the review?', { for: undefined });
+
+    if (host === 'scope') {
+      await openScopeHost(page, { token: me(), channel });
+    } else {
+      await page.setExtraHTTPHeaders({ Authorization: `Bearer ${me()}` });
+      await page.goto(`http://${getConfig().daemonAddr}/?channel=${channel}`);
+    }
+    await expect(badge(page)).toHaveText('2');
+    // Above everything else in the sidebar.
+    await expect(page.locator('.sf-sidebar__feed void-list-item:visible').first()).toContainText('Decisions');
+    await shots(page, `${host}-1-badge`, true);
+
+    await entry(page).click();
+    await expect(page).toHaveURL(host === 'scope' ? /\/forts\/home\/chat\/decisions$/ : /\/chat\/decisions$/);
+    await expect(page.getByRole('heading', { name: 'Decisions' })).toBeVisible();
+    await expect(items(page)).toHaveCount(2);
+    await expect(items(page).first()).toContainText(`#${channel}`);
+    await expect(item(page, 'Release steps').locator('void-checkbox')).toHaveCount(2);
+    await shots(page, `${host}-2-open`);
+
+    // A new card arrives without a reload.
+    const late = await ask('Late question?');
+    await expect(items(page)).toHaveCount(3);
+    await expect(badge(page)).toHaveText('3');
+
+    await item(page, 'Ship the release?').getByRole('button', { name: /Yes/ }).click();
+    await item(page, 'Ship the release?').getByRole('button', { name: 'Send now' }).click();
+    await expect(item(page, 'Ship the release?')).toHaveCount(0);
+    await expect(badge(page)).toHaveText('2');
+    await shots(page, `${host}-3-answered`);
+
+    // Closed elsewhere, without a message.
+    await fetch(`http://${getConfig().daemonAddr}/api/v1/messages/${late.id}/a2ui-resolve`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${asker()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resolved_by: 'alice', summary: 'settled' }),
+    });
+    await expect(item(page, 'Late question?')).toHaveCount(0);
+    await expect(badge(page)).toHaveText('1');
+
+    const steps = item(page, 'Release steps');
+    await steps.locator('void-checkbox').nth(0).click();
+    await expect(steps.locator('void-checkbox[checked]')).toHaveCount(1);
+    await expect(badge(page)).toHaveText('1');
+    await steps.locator('void-checkbox').nth(1).click();
+    await expect(steps).toHaveCount(0);
+    await expect(badge(page)).toHaveCount(0);
+    await expect(page.getByText('No open decisions waiting on you.')).toBeVisible();
+    await shots(page, `${host}-4-empty`);
+
+    await page.locator('void-tabs-trigger', { hasText: 'Open in your channels' }).click();
+    await expect(items(page)).toHaveCount(1);
+    await expect(items(page)).toContainText('Who takes the review?');
+    await expect(badge(page)).toHaveCount(0);
+    await shots(page, `${host}-5-channels`);
+
+    await items(page).getByRole('button', { name: 'View in channel' }).click();
+    await expect(page.locator('.sf-msg--highlighted')).toContainText('Who takes the review?');
+    await expect(page.locator('.sf-decisions')).toHaveCount(0);
+    await page.goBack();
+    await expect(page.getByText('No open decisions waiting on you.')).toBeVisible();
+    // The Scope host's route handler fails on a request that a reload or the end of the test cuts off.
+    await page.waitForLoadState('networkidle');
+    await page.reload();
+    await expect(page.getByText('No open decisions waiting on you.')).toBeVisible();
+    await page.waitForLoadState('networkidle');
+  });
+}

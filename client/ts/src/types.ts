@@ -1072,6 +1072,38 @@ export interface FeedResult {
   hasMore: boolean;
 }
 
+/**
+ * Which open cards listMyDecisions lists: "for_me" names the caller, in every channel and DM they can read;
+ * "untargeted" names nobody, in the channels they joined.
+ */
+export type DecisionsScope = "for_me" | "untargeted";
+
+export interface ListMyDecisionsOptions {
+  /** Page size (server default 50, at most 200). */
+  limit?: number;
+  /** nextCursor of the page before, with the same scope. */
+  cursor?: string;
+  /** Default "for_me". */
+  scope?: DecisionsScope;
+}
+
+/** One open question or checklist card. */
+export interface DecisionItem {
+  message: FeedMessage;
+  channelUuid: string;
+  /** Absent: show message.channel. */
+  channelDisplayName?: string;
+}
+
+/** One page of open cards, oldest first. */
+export interface DecisionsPage {
+  decisions: DecisionItem[];
+  /** Open cards that name the caller, the same for every scope and page. */
+  openCount: number;
+  /** Absent on the last page. */
+  nextCursor?: string;
+}
+
 /** Client constructor options. */
 export interface ClientOptions {
   token?: string;

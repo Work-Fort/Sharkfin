@@ -149,6 +149,9 @@ func insertMessageTx(tx *sql.Tx, m domain.NewMessage) (int64, int64, error) {
 	if err := bindAttachments(tx, msgID, m.IdentityID, m.ChannelID, m.AttachmentIDs); err != nil {
 		return 0, 0, err
 	}
+	if err := insertPromptTargetsTx(tx, msgID, m.Metadata); err != nil {
+		return 0, 0, err
+	}
 	if m.Card != nil {
 		if err := insertCardTx(tx, msgID, m.Card); err != nil {
 			return 0, 0, err

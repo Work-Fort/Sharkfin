@@ -225,19 +225,23 @@ func (s *Store) DeleteAttachmentRow(id string) error {
 
 // loadAttachments populates Attachments for a slice of messages in one query.
 func (s *Store) loadAttachments(messages []domain.Message) error {
-	if err := s.loadAttachmentsOnly(messages); err != nil {
-		return err
-	}
-	if err := loadPromptResponses(s.db, messages); err != nil {
-		return err
-	}
-	if err := loadCustomContent(s.db, messages); err != nil {
-		return err
-	}
-	return loadChecklistState(s.db, messages)
+	return loadAttachments(s.db, messages)
 }
 
-func (s *Store) loadAttachmentsOnly(messages []domain.Message) error {
+func loadAttachments(q promptQuerier, messages []domain.Message) error {
+	if err := loadAttachmentsOnly(q, messages); err != nil {
+		return err
+	}
+	if err := loadPromptResponses(q, messages); err != nil {
+		return err
+	}
+	if err := loadCustomContent(q, messages); err != nil {
+		return err
+	}
+	return loadChecklistState(q, messages)
+}
+
+func loadAttachmentsOnly(q promptQuerier, messages []domain.Message) error {
 	if len(messages) == 0 {
 		return nil
 	}
@@ -249,7 +253,7 @@ func (s *Store) loadAttachmentsOnly(messages []domain.Message) error {
 		args[i] = m.ID
 		ph[i] = "?"
 	}
-	rows, err := s.db.Query(`SELECT `+attachmentColumns+` FROM attachments
+	rows, err := q.Query(`SELECT `+attachmentColumns+` FROM attachments
 		WHERE status = 'attached' AND message_id IN (`+strings.Join(ph, ",")+`)
 		ORDER BY message_id, position`, args...)
 	if err != nil {

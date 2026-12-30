@@ -140,6 +140,8 @@
   gap: var(--void-space-xs);
 }
 .sf-sidebar__feed-icon {
+  min-width: 15px;
+  text-align: center;
   font-size: var(--void-text-md);
   color: var(--void-color-text-muted);
 }
@@ -147,6 +149,10 @@
   font-size: var(--void-text-sm);
   font-weight: 600;
   color: var(--void-color-text);
+}
+
+.sf-sidebar__decisions-count {
+  margin-inline-start: auto;
 }
 
 /* Stays in reach below a long list when the whole sidebar scrolls (Scope, the mobile drawer). */
@@ -451,6 +457,61 @@ void-list-item.sf-channel-item--child {
 }
 
 /* The Storage page, laid out as the Stats page is. */
+.sf-decisions__title {
+  margin: 0;
+}
+.sf-decisions__panel,
+.sf-decisions__list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-lg);
+}
+.sf-decisions__panel {
+  padding-top: var(--void-space-md);
+}
+.sf-decisions__item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-xs);
+  /* As wide as the card, so that its button is above it. */
+  max-width: 40rem;
+  min-width: 0;
+  transition: opacity 250ms ease;
+}
+.sf-decisions__item[data-leaving] {
+  opacity: 0;
+}
+.sf-decisions__context {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-sm);
+  font-size: var(--void-text-sm);
+}
+.sf-decisions__channel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--void-color-text);
+}
+.sf-decisions__context time {
+  flex-shrink: 0;
+}
+.sf-decisions__notice {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-sm);
+}
+.sf-decisions__more {
+  align-self: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf-decisions__item {
+    transition: none;
+  }
+}
+
 .sf-storage__card {
   min-width: 0;
 }

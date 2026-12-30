@@ -18,7 +18,7 @@ import (
 // generated types: clients must keep getting the same JSON.
 func TestSocketEventJSON(t *testing.T) {
 	f := newPromptFixture(t)
-	bob := &WSClient{username: "bob", identityID: f.bob.ID, authIdentity: f.authOf(f.bob), send: make(chan []byte, 16), hub: f.hub}
+	bob := &WSClient{username: "bob", identityID: f.bob.ID, identityType: f.bob.Type, authIdentity: f.authOf(f.bob), send: make(chan []byte, 16), hub: f.hub}
 	f.hub.Register(bob)
 	t.Cleanup(func() { f.hub.Unregister(bob) })
 	for len(bob.send) > 0 {
@@ -52,6 +52,7 @@ func TestSocketEventJSON(t *testing.T) {
 	meta, width := `{"k":12345678901234567890}`, 4
 
 	got := map[string]json.RawMessage{}
+	f.hub.decisions.delay = time.Hour
 	for _, tc := range []struct {
 		name string
 		send func()
@@ -117,8 +118,17 @@ func TestSocketEventJSON(t *testing.T) {
 		{"capabilities", func() { broadcastRoleCapabilities(f.store, f.hub, "user") }},
 	} {
 		tc.send()
-		require.Len(t, bob.send, 1, tc.name)
+		// The end of a card also changes the list of open ones.
+		ended := tc.name == "a2ui.responded" || tc.name == "a2ui.withdrawn"
+		want := 1
+		if ended {
+			want = 2
+		}
+		require.Len(t, bob.send, want, tc.name)
 		frame := strings.ReplaceAll(string(<-bob.send), ch.UUID, "UUID")
+		if ended {
+			require.JSONEq(t, `{"type":"decisions.changed","d":{}}`, string(<-bob.send), tc.name)
+		}
 		got[tc.name] = json.RawMessage(frame)
 	}
 

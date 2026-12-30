@@ -216,8 +216,8 @@ func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, 
 	if !ok {
 		return nil, http.StatusBadRequest, domain.ErrNotAPrompt
 	}
-	if err := mayRespond(prompt, identity); err != nil {
-		return nil, http.StatusForbidden, err
+	if status, err := p.mayRespond(msg.ID, prompt, identity); err != nil {
+		return nil, status, err
 	}
 	if len(msg.PromptResponses) > 0 {
 		return nil, http.StatusConflict, domain.ErrPromptAnswered

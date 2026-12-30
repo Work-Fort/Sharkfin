@@ -19,6 +19,7 @@ import (
 	"github.com/Work-Fort/sharkfin/cmd/card"
 	"github.com/Work-Fort/sharkfin/cmd/channel"
 	"github.com/Work-Fort/sharkfin/cmd/daemon"
+	"github.com/Work-Fort/sharkfin/cmd/decisions"
 	"github.com/Work-Fort/sharkfin/cmd/handle"
 	"github.com/Work-Fort/sharkfin/cmd/history"
 	"github.com/Work-Fort/sharkfin/cmd/mcpbridge"
@@ -164,6 +165,7 @@ func init() {
 	rootCmd.AddCommand(react.NewReactCmd())
 	rootCmd.AddCommand(card.NewCardCmd())
 	rootCmd.AddCommand(channel.NewChannelCmd())
+	rootCmd.AddCommand(decisions.NewDecisionsCmd())
 	rootCmd.AddCommand(handle.NewHandleCmd())
 	rootCmd.AddCommand(history.NewHistoryCmd())
 	rootCmd.AddCommand(attachment.NewAttachmentCmd())
