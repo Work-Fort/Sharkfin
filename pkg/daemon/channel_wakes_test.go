@@ -48,8 +48,25 @@ func (e *wakeEnv) stop(agent string, conn *websocket.Conn) {
 	require.Eventually(e.t, func() bool { return !presenceEntryFor(e.hub, e.rest.presence, *e.ids[agent]).Online }, 5*time.Second, 5*time.Millisecond)
 }
 
+// gotN waits for want notifications. Use it for posts sent while the session is
+// connected: got's pong may overtake those.
+func (e *wakeEnv) gotN(conn *websocket.Conn, want int) (out []notificationPayload) {
+	e.t.Helper()
+	require.NoError(e.t, conn.SetReadDeadline(time.Now().Add(20*time.Second)))
+	for len(out) < want {
+		_, raw, err := conn.ReadMessage()
+		require.NoError(e.t, err, "got %d of %d notifications: %v", len(out), want, bodies(out))
+		if string(raw) == `{"type":"pong"}` || strings.HasPrefix(string(raw), `{"type":"dismiss"`) {
+			continue
+		}
+		out = append(out, decodeNotifFrame(e.t, raw))
+	}
+	return out
+}
+
 // got returns what a session received so far. The server answers a ping only
-// after everything before it.
+// after the whole replay, but may answer it before a post sent live: read those
+// with gotN first.
 func (e *wakeEnv) got(conn *websocket.Conn) (out []notificationPayload) {
 	e.t.Helper()
 	require.NoError(e.t, conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"ping"}`)))
@@ -79,6 +96,7 @@ func TestChannelWake_StartsOnceAndDeliversOnce(t *testing.T) {
 	env := newWakeEnv(t, "")
 	env.optIn("offline", "lobby")
 	env.level("offline", "lobby", domain.NotifyMentions)
+	env.level("offline", "team", domain.NotifyMentions)
 	flow, second := env.subscribe("flow"), env.subscribe("root")
 
 	env.send("kazw", "team", "not opted in")
@@ -112,8 +130,12 @@ func TestChannelWake_StartsOnceAndDeliversOnce(t *testing.T) {
 	// Online, its ordinary level decides again.
 	env.send("kazw", "lobby", "while online")
 	env.send("kazw", "lobby", "@offline while online")
-	live := env.got(session)
+	live := env.gotN(session, 1)
 	require.Equal(t, []string{"@offline while online"}, bodies(live))
+	require.Empty(t, env.got(session))
+	// The stream checks who is offline when it reads a post, so let it read
+	// these before the agent stops.
+	require.Empty(t, env.expectNext(flow))
 	env.stop("offline", session)
 
 	session = env.session("offline", fmt.Sprintf("since=%d", live[0].ID))
@@ -158,7 +180,9 @@ func TestChannelWake_ReplayReadsEveryPage(t *testing.T) {
 	env.send("kazw", "lobby", "last")
 	session := env.session("offline", "since=0")
 	env.send("kazw", "team", "live")
-	require.Equal(t, append(want, "last", "live"), bodies(env.got(session)), "wakes and ordinary posts in one order")
+	want = append(want, "last", "live")
+	require.Equal(t, want, bodies(env.gotN(session, len(want))), "wakes and ordinary posts in one order")
+	require.Empty(t, env.got(session), "nothing twice")
 }
 
 func TestChannelWake_PostWhileStarting(t *testing.T) {
@@ -175,7 +199,8 @@ func TestChannelWake_PostWhileStarting(t *testing.T) {
 	early, seq, err := env.store.SendMessage(ch.ID, env.ids["kazw"].ID, "early", nil, nil, nil)
 	require.NoError(t, err)
 	env.send("kazw", "lobby", "@offline later")
-	require.Equal(t, []string{"@offline later"}, bodies(env.got(session)))
+	require.Equal(t, []string{"@offline later"}, bodies(env.gotN(session, 1)))
+	require.Empty(t, env.got(session))
 	optIns, err := env.store.ListChannelWakesOfChannel(ch.ID)
 	require.NoError(t, err)
 	wakes, err := env.store.RecordChannelWakes(early, []domain.ChannelWake{{IdentityID: env.ids["offline"].ID, Username: "offline", Generation: optIns[0].Generation}}, time.Now())
@@ -184,7 +209,8 @@ func TestChannelWake_PostWhileStarting(t *testing.T) {
 		ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: ch.Type, ChannelAccess: ch.Access(),
 		From: "kazw", FromType: "user", Body: "early", MessageID: early, MessageSeq: seq, SentAt: time.Now(), ChannelWakes: wakes,
 	}})
-	require.Eventually(t, func() bool { return len(env.got(session)) == 1 }, 5*time.Second, 5*time.Millisecond)
+	require.Equal(t, []string{"early"}, bodies(env.gotN(session, 1)))
+	require.Empty(t, env.got(session), "nothing twice")
 }
 
 // What was true when the message was posted is checked again on delivery.
