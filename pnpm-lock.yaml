@@ -34,23 +34,23 @@ importers:
         specifier: ^2.0.5
         version: 2.0.5(solid-js@2.0.5)
       '@voidable/a2ui':
-        specifier: 0.76.0
-        version: 0.76.0(@a2ui/web_core@0.18.0)(@voidable/ui@0.76.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)
+        specifier: 0.78.1
+        version: 0.78.1(@a2ui/web_core@0.18.0)(@voidable/ui@0.78.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)
       '@voidable/highlight':
-        specifier: 0.76.0
-        version: 0.76.0(@voidable/ui@0.76.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)
+        specifier: 0.78.1
+        version: 0.78.1(@voidable/ui@0.78.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)
       '@voidable/mermaid':
-        specifier: 0.76.0
-        version: 0.76.0(@voidable/ui@0.76.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)(mermaid@12.4.1)
+        specifier: 0.78.1
+        version: 0.78.1(@voidable/ui@0.78.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)(mermaid@12.4.1)
       '@voidable/model-viewer':
-        specifier: 0.76.0
-        version: 0.76.0(@voidable/ui@0.76.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)
+        specifier: 0.78.1
+        version: 0.78.1(@voidable/ui@0.78.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)
       '@voidable/theme':
-        specifier: 0.76.0
-        version: 0.76.0
+        specifier: 0.78.1
+        version: 0.78.1
       '@voidable/ui':
-        specifier: 0.76.0
-        version: 0.76.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
+        specifier: 0.78.1
+        version: 0.78.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
       '@workfort/sharkfin-client':
         specifier: workspace:*
         version: link:../client/ts
@@ -1186,30 +1186,30 @@ packages:
   '@vitest/utils@3.2.4':
     resolution: {integrity: sha512-fB2V0JFrQSMsCo9HiSq3Ezpdv4iYaXRG1Sx8edX3MwxfyNn83mKiGzOcH+Fkxt4MHxr3y42fQi1oeAInqgX2QA==}
 
-  '@voidable/a2ui@0.76.0':
-    resolution: {integrity: sha512-vm2CXXwTZKBSU7/iMTVeTrH+e4uSfgleG2fiPQOUg6a7OBkz0aFAzkwa1F0EG11JWY2Pzm9+P19USGRuLMBD+Q==}
+  '@voidable/a2ui@0.78.1':
+    resolution: {integrity: sha512-xUxUvAZ+GD7yfjtfx3Jhex963ajKuR0XVDOWwCXckTGX3ot5FPUTyfEO8pp15tKjc4FLOBkk+iA1si/HuapZcg==}
     peerDependencies:
       '@a2ui/web_core': '>=0.18.0 <1.0.0'
-      '@voidable/ui': 0.76.0
+      '@voidable/ui': 0.78.1
       lit: ^3.3.0
 
-  '@voidable/highlight@0.76.0':
-    resolution: {integrity: sha512-+H36BAHXAA0EIuKf91GSGJiOHAWaPGTqcUCFVA+d2hTXFbwbgBV16XPBJeC2R1aobqcy/hk2Yv3+/VxnwPQzLA==}
+  '@voidable/highlight@0.78.1':
+    resolution: {integrity: sha512-570xISYQqnfVZvtlSwYv7Ff7mGwc0SE/SgYzngadGmX5wLG3Qwz5CktyS2oA3/Cqsgel9UT8YGVuj1Cn9Gm6VQ==}
     peerDependencies:
-      '@voidable/ui': 0.76.0
+      '@voidable/ui': 0.78.1
       lit: ^3.3.0
 
-  '@voidable/mermaid@0.76.0':
-    resolution: {integrity: sha512-b2YjSaQu0MKPsXei6+r44hcTgCsMA/mbqqrwSaVGjo+cNg7KdDRGrrK0DwEfMA0+u5mYwK3TXpb3Tct2KgrfEg==}
+  '@voidable/mermaid@0.78.1':
+    resolution: {integrity: sha512-YmczNJGhu8jPRv88tinqOJnuV6WZI/a8uqP4LLAk38vqUIPG3xKjBuyQpB5E+qvPXRo2928kPDt5f6Smdu2cdA==}
     peerDependencies:
-      '@voidable/ui': 0.76.0
+      '@voidable/ui': 0.78.1
       lit: ^3.3.0
       mermaid: ^12.4.0
 
-  '@voidable/model-viewer@0.76.0':
-    resolution: {integrity: sha512-1CjyG776RvVElby1c588e2V7YsQK0zrPXmLi7qbDmGtQMttXblWFlEhXTVYEXDkFspJrVXWny7kRoqOYqilTYw==}
+  '@voidable/model-viewer@0.78.1':
+    resolution: {integrity: sha512-SMAqOaJPlaGN7/kf+YzILAh8kE8d9epEQOkSXsNVL8PZ/5B/sLlDnkCCQL20dYtV3LV2cES+/mYYvqG6vrT7Aw==}
     peerDependencies:
-      '@voidable/ui': 0.76.0
+      '@voidable/ui': 0.78.1
       lit: ^3.3.0
 
   '@voidable/theme@0.28.0':
@@ -1224,8 +1224,8 @@ packages:
   '@voidable/theme@0.58.1':
     resolution: {integrity: sha512-gqjy0C23tS0u6mPHVYfMyp67H3u8RvCq6MkprrjUgVxvu2//Nqo0eqW/YgO6ktat0YSJWLeSyEjP/rYVoJsrzQ==}
 
-  '@voidable/theme@0.76.0':
-    resolution: {integrity: sha512-MZ9/1GDGoQOz143qsZtdniMOOrcBtsYcJ7HP9UEhNT48jmMIrneX3xmhyeSZCH6fWjTcWj4apyiwz8CsJs/yuQ==}
+  '@voidable/theme@0.78.1':
+    resolution: {integrity: sha512-n4pzb6DtyiG0MKUvJGI2uVRnTQU4qrPHAHwmg3ZBa9dg3IRDJZouBxsxc5o3wp5NlNAAWCe8y3gL5aV1kitc2A==}
 
   '@voidable/ui@0.28.0':
     resolution: {integrity: sha512-wS8z7vtpSZ2ZUbq7Hx0UDSIYgcftwHhv3JFVw3aeFNOSMkAmD0nzDXDzZly2kgoitJdTjXe9zEDtyBBkHsK9og==}
@@ -1332,8 +1332,8 @@ packages:
       vue:
         optional: true
 
-  '@voidable/ui@0.76.0':
-    resolution: {integrity: sha512-aUdx19vJ+OO4WbH+ZXdbkyMMiNOFWygvtJrVmFuoGcU81YIEkaTxATDOl298CF71bLp77OUltiTY1AOa1O//Yg==}
+  '@voidable/ui@0.78.1':
+    resolution: {integrity: sha512-TWjBhngPIVWQnJBEmWxahzxWD3XNu/jbPIWjgGJgljRXcEyjSCdOk5hLvv2tI+JpF2gMHrEbeP5E9+q+qH/mCg==}
     peerDependencies:
       '@angular/core': '>=19'
       '@angular/forms': '>=19'
@@ -3464,29 +3464,29 @@ snapshots:
       loupe: 3.2.1
       tinyrainbow: 2.0.0
 
-  '@voidable/a2ui@0.76.0(@a2ui/web_core@0.18.0)(@voidable/ui@0.76.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)':
+  '@voidable/a2ui@0.78.1(@a2ui/web_core@0.18.0)(@voidable/ui@0.78.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)':
     dependencies:
       '@a2ui/web_core': 0.18.0
-      '@voidable/ui': 0.76.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
+      '@voidable/ui': 0.78.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
       lit: 3.3.3
 
-  '@voidable/highlight@0.76.0(@voidable/ui@0.76.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)':
+  '@voidable/highlight@0.78.1(@voidable/ui@0.78.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)':
     dependencies:
       '@shikijs/engine-javascript': 4.8.2
       '@shikijs/vscode-textmate': 10.1.0
-      '@voidable/ui': 0.76.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
+      '@voidable/ui': 0.78.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
       lit: 3.3.3
 
-  '@voidable/mermaid@0.76.0(@voidable/ui@0.76.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)(mermaid@12.4.1)':
+  '@voidable/mermaid@0.78.1(@voidable/ui@0.78.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)(mermaid@12.4.1)':
     dependencies:
-      '@voidable/ui': 0.76.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
+      '@voidable/ui': 0.78.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
       dompurify: 3.5.1
       lit: 3.3.3
       mermaid: 12.4.1
 
-  '@voidable/model-viewer@0.76.0(@voidable/ui@0.76.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)':
+  '@voidable/model-viewer@0.78.1(@voidable/ui@0.78.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)':
     dependencies:
-      '@voidable/ui': 0.76.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
+      '@voidable/ui': 0.78.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
       lit: 3.3.3
       three: 0.188.0
 
@@ -3498,7 +3498,7 @@ snapshots:
 
   '@voidable/theme@0.58.1': {}
 
-  '@voidable/theme@0.76.0': {}
+  '@voidable/theme@0.78.1': {}
 
   '@voidable/ui@0.28.0(lit@3.3.3)(solid-js@2.0.5)':
     dependencies:
@@ -3527,7 +3527,7 @@ snapshots:
       '@solidjs/web': 2.0.5(solid-js@2.0.5)
       solid-js: 2.0.5
 
-  '@voidable/ui@0.76.0(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)':
+  '@voidable/ui@0.78.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)':
     dependencies:
       lit: 3.3.3
     optionalDependencies:

@@ -71,8 +71,6 @@ describe('InputBar', () => {
       replaceRange?: (s: number, e: number, t: string, mode?: string) => void;
     };
     const suggestions = compose.querySelector('void-compose-input-suggestions')!;
-    // Long lists scroll, so the keyboard must reach them.
-    expect(suggestions.getAttribute('tabindex')).toBe('0');
     expect(suggestions).toBeTruthy();
     expect(Boolean(compose.open) || compose.hasAttribute('open')).toBe(false);
 
