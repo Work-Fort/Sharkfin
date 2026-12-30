@@ -28,8 +28,12 @@ const maxAccessCheckBytes = 64 << 10
 // privateNoStore keeps every answer of next out of caches, also a refusal of
 // the sign-in middleware.
 func privateNoStore(next http.Handler) http.Handler {
+	return withCacheControl("private, no-store", next)
+}
+
+func withCacheControl(value string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("Cache-Control", value)
 		next.ServeHTTP(w, r)
 	})
 }

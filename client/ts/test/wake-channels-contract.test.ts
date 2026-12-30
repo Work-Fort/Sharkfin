@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Proto's contract vectors for channel wakes. The npm package doesn't carry them, so
-// fixtures/sharkfin_channel_wake_v1.json is a copy of contract-tests/ in Proto v0.160.0;
+// fixtures/sharkfin_channel_wake_v1.json is a copy of contract-tests/ in Proto v0.165.0;
 // pkg/daemon/channel_wakes_vectors_test.go fails when it differs from the version in go.mod.
 import {
   ListWakeAgentsResponseSchema,

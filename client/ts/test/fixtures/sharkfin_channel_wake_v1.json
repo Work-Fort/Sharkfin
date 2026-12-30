@@ -1,7 +1,8 @@
 {
   "version": 1,
-  "description": "Contract vectors for the offline_channel_message event of GET /api/v1/wake/events and for the opt-ins of agents; the rules are in proto/workfort/sharkfin/v1/wake.proto and wake_channel_api.proto. All names and IDs are synthetic. `frames`: one frame of the stream, with the name of its `event:` line and its `data`; `accepted` says whether a subscriber acts on it. `state` is the state before every post and scenario: identities by ID, channels by UUID, and the wake policy. Who may read a channel is reduced to `public`, `members` and `denied`; `hidden_from` lists who may not see the identity in the directory; `callers` may trigger wakes, and with empty `targets` everyone may be woken. `change` sets the given keys and is applied first. `opt_ins` are those stored at the start. `posts`: a `post` by the identity `from`, with `from_type` as the verified type of its original sender (empty: missing) and the `direct` mentions, with the exclusive handle or an empty one. `events` are all events that Sharkfin sends, by target_id. `deduplication`: frames that one subscriber gets in this order; `started` says whether it starts the target. `live`: posts that would send an event, and whether the one subscriber ever receives it. `opt_in_scenarios`: requests in order on one state, at the time `now`. An empty `caller` isn't signed in. `use_cursor` adds the next_cursor of the last answer that had one. `body` is the answer without next_cursor; `more` says that it has one. `audit` is what the step records; without it nothing is recorded. Every answer has `cache_control`.",
+  "description": "Contract vectors for the offline_channel_message event of GET /api/v1/wake/events and for the opt-ins of agents; the rules are in proto/workfort/sharkfin/v1/wake.proto and wake_channel_api.proto. All names and IDs are synthetic. `frames`: one frame of the stream, with the name of its `event:` line and its `data`; `accepted` says whether a subscriber acts on it. `state` is the state before every post and scenario: identities by ID, channels by UUID, and the wake policy. Who may read a channel is reduced to `public`, `members` and `denied`; `hidden_from` lists who may not see the identity in the directory; `callers` may trigger wakes, with empty `targets` everyone may be woken, and `subscribers` may read the stream. `change` sets the given keys and is applied first. `opt_ins` are those stored at the start. `posts`: a `post` by the identity `from`, with `from_type` as the verified type of its original sender (empty: missing) and the `direct` mentions, with the exclusive handle or an empty one. `events` are all events that Sharkfin sends, by target_id. `deduplication`: frames that one subscriber gets in this order; `started` says whether it starts the target. `live`: posts that would send an event, and whether the one subscriber ever receives it. `opt_in_scenarios`: requests in order on one state, at the time `now`. An empty `caller` isn't signed in. `use_cursor` adds the next_cursor of the last answer that had one. `body` is the answer without next_cursor; `more` says that it has one. `audit` is what the step records; without it nothing is recorded. Every answer has `cache_control`. `check_target`: steps in order on one state, for POST /api/v1/wake/check-target. `post` sends `events` to every subscriber, each with its own proof for offline_channel_message and with none for offline_mention. `request` is a call of the opt-in routes. `prune` removes the record that the message woke anyone. `restart` restarts Sharkfin with what it has stored. `check` sends `request` as the body; with `proof_of`, target_proof is first set to the proof that this subscriber got for this target and message. While `unavailable`, Sharkfin can't read its store. `body` is the whole answer, and every answer of this route has `check_cache_control`. Proofs in `frames` and `deduplication` are placeholders: their format is Sharkfin's.",
   "cache_control": "private, no-store",
+  "check_cache_control": "no-store",
   "now": "2026-12-30T09:05:00Z",
   "frames": [
     {
@@ -19,7 +20,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "101",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": true
     },
@@ -38,7 +40,8 @@
         "channel_type": "channel",
         "seq": 7,
         "message_id": 101,
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": true
     },
@@ -59,7 +62,8 @@
         "message_id": "101",
         "sent_at": "2026-12-30T09:05:00Z",
         "body": "",
-        "resolved_handle": ""
+        "resolved_handle": "",
+        "target_proof": "example-target-proof"
       },
       "accepted": true
     },
@@ -78,7 +82,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "9223372036854775807",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": true
     },
@@ -97,7 +102,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "101",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -115,7 +121,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "101",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -134,7 +141,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "101",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -154,7 +162,8 @@
         "seq": "7",
         "message_id": "101",
         "sent_at": "2026-12-30T09:05:00Z",
-        "body": "@build please look"
+        "body": "@build please look",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -172,7 +181,8 @@
         "channel_uuid": "00000000-0000-4000-8000-000000000001",
         "channel_type": "channel",
         "seq": "7",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -191,7 +201,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "0",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -210,7 +221,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "-1",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -229,7 +241,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "x",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -247,7 +260,8 @@
         "channel_uuid": "00000000-0000-4000-8000-000000000001",
         "channel_type": "channel",
         "message_id": "101",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -265,7 +279,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "101",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -284,7 +299,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "101",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -302,7 +318,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "101",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -320,7 +337,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "101",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -340,7 +358,8 @@
         "seq": "7",
         "message_id": "101",
         "sent_at": "2026-12-30T09:05:00Z",
-        "resolved_handle": "infra"
+        "resolved_handle": "infra",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -360,7 +379,47 @@
         "seq": "7",
         "message_id": "101",
         "sent_at": "2026-12-30T09:05:00Z",
-        "body": "private text"
+        "body": "private text",
+        "target_proof": "example-target-proof"
+      },
+      "accepted": false
+    },
+    {
+      "id": "target-proof-missing",
+      "event": "offline_channel_message",
+      "data": {
+        "event": "offline_channel_message",
+        "target": "build",
+        "target_id": "id-build",
+        "target_type": "agent",
+        "from": "alice",
+        "from_type": "user",
+        "channel": "ops",
+        "channel_uuid": "00000000-0000-4000-8000-000000000001",
+        "channel_type": "channel",
+        "seq": "7",
+        "message_id": "101",
+        "sent_at": "2026-12-30T09:05:00Z"
+      },
+      "accepted": false
+    },
+    {
+      "id": "target-proof-empty",
+      "event": "offline_channel_message",
+      "data": {
+        "event": "offline_channel_message",
+        "target": "build",
+        "target_id": "id-build",
+        "target_type": "agent",
+        "from": "alice",
+        "from_type": "user",
+        "channel": "ops",
+        "channel_uuid": "00000000-0000-4000-8000-000000000001",
+        "channel_type": "channel",
+        "seq": "7",
+        "message_id": "101",
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": ""
       },
       "accepted": false
     },
@@ -379,7 +438,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "101",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -397,7 +457,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "101",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -416,7 +477,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "101",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -435,7 +497,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "101",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -453,7 +516,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "101",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -472,7 +536,8 @@
         "channel_type": "dm",
         "seq": "7",
         "message_id": "101",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -491,7 +556,8 @@
         "channel_type": "channel",
         "seq": "7",
         "message_id": "101",
-        "sent_at": "2026-12-30T09:05:00Z"
+        "sent_at": "2026-12-30T09:05:00Z",
+        "target_proof": "example-target-proof"
       },
       "accepted": false
     },
@@ -573,6 +639,27 @@
         "message_id": "101",
         "sent_at": "2026-12-30T09:05:00Z",
         "body": "@build please look"
+      },
+      "accepted": true
+    },
+    {
+      "id": "mention-ignores-a-target-proof",
+      "event": "offline_mention",
+      "data": {
+        "event": "offline_mention",
+        "target": "build",
+        "target_id": "id-build",
+        "target_type": "agent",
+        "from": "alice",
+        "from_type": "user",
+        "channel": "ops",
+        "channel_uuid": "00000000-0000-4000-8000-000000000001",
+        "channel_type": "channel",
+        "seq": "7",
+        "message_id": "101",
+        "sent_at": "2026-12-30T09:05:00Z",
+        "body": "@build please look",
+        "target_proof": "example-target-proof"
       },
       "accepted": true
     },
@@ -731,6 +818,26 @@
         "hidden_from": [
           "id-alice"
         ]
+      },
+      "id-flow": {
+        "username": "flow",
+        "type": "service",
+        "external": false,
+        "deactivated": false,
+        "online": true,
+        "hold_target": "",
+        "capabilities": [],
+        "hidden_from": []
+      },
+      "id-relay": {
+        "username": "relay",
+        "type": "service",
+        "external": false,
+        "deactivated": false,
+        "online": true,
+        "hold_target": "",
+        "capabilities": [],
+        "hidden_from": []
       }
     },
     "channels": {
@@ -790,7 +897,11 @@
         "id-bot",
         "id-guest"
       ],
-      "targets": []
+      "targets": [],
+      "subscribers": [
+        "id-flow",
+        "id-relay"
+      ]
     },
     "opt_ins": []
   },
@@ -1748,7 +1859,8 @@
             "channel_type": "channel",
             "seq": "7",
             "message_id": "101",
-            "sent_at": "2026-12-30T09:05:00Z"
+            "sent_at": "2026-12-30T09:05:00Z",
+            "target_proof": "example-target-proof"
           },
           "started": false
         }
@@ -1771,7 +1883,8 @@
             "channel_type": "channel",
             "seq": "7",
             "message_id": "101",
-            "sent_at": "2026-12-30T09:05:00Z"
+            "sent_at": "2026-12-30T09:05:00Z",
+            "target_proof": "example-target-proof"
           },
           "started": true
         },
@@ -1813,7 +1926,8 @@
             "channel_type": "channel",
             "seq": "7",
             "message_id": "101",
-            "sent_at": "2026-12-30T09:05:00Z"
+            "sent_at": "2026-12-30T09:05:00Z",
+            "target_proof": "example-target-proof"
           },
           "started": true
         },
@@ -1831,7 +1945,8 @@
             "channel_type": "channel",
             "seq": "7",
             "message_id": "101",
-            "sent_at": "2026-12-30T09:05:00Z"
+            "sent_at": "2026-12-30T09:05:00Z",
+            "target_proof": "example-target-proof"
           },
           "started": false
         }
@@ -1854,7 +1969,8 @@
             "channel_type": "channel",
             "seq": "7",
             "message_id": "101",
-            "sent_at": "2026-12-30T09:05:00Z"
+            "sent_at": "2026-12-30T09:05:00Z",
+            "target_proof": "example-target-proof"
           },
           "started": true
         },
@@ -1872,7 +1988,8 @@
             "channel_type": "channel",
             "seq": "7",
             "message_id": "101",
-            "sent_at": "2026-12-30T09:05:00Z"
+            "sent_at": "2026-12-30T09:05:00Z",
+            "target_proof": "example-target-proof"
           },
           "started": false
         }
@@ -1895,7 +2012,8 @@
             "channel_type": "channel",
             "seq": "7",
             "message_id": "101",
-            "sent_at": "2026-12-30T09:05:00Z"
+            "sent_at": "2026-12-30T09:05:00Z",
+            "target_proof": "example-target-proof"
           },
           "started": true
         },
@@ -1913,7 +2031,8 @@
             "channel_type": "channel",
             "seq": "7",
             "message_id": "101",
-            "sent_at": "2026-12-30T09:05:00Z"
+            "sent_at": "2026-12-30T09:05:00Z",
+            "target_proof": "example-target-proof"
           },
           "started": true
         }
@@ -1936,7 +2055,8 @@
             "channel_type": "channel",
             "seq": "7",
             "message_id": "101",
-            "sent_at": "2026-12-30T09:05:00Z"
+            "sent_at": "2026-12-30T09:05:00Z",
+            "target_proof": "example-target-proof"
           },
           "started": true
         },
@@ -1954,7 +2074,8 @@
             "channel_type": "channel",
             "seq": "8",
             "message_id": "102",
-            "sent_at": "2026-12-30T09:05:00Z"
+            "sent_at": "2026-12-30T09:05:00Z",
+            "target_proof": "example-target-proof"
           },
           "started": true
         },
@@ -1972,7 +2093,8 @@
             "channel_type": "channel",
             "seq": "7",
             "message_id": "101",
-            "sent_at": "2026-12-30T09:05:00Z"
+            "sent_at": "2026-12-30T09:05:00Z",
+            "target_proof": "example-target-proof"
           },
           "started": true
         }
@@ -1996,7 +2118,8 @@
             "seq": "7",
             "message_id": "101",
             "sent_at": "2026-12-30T09:05:00Z",
-            "body": "text"
+            "body": "text",
+            "target_proof": "example-target-proof"
           },
           "started": false
         },
@@ -2014,9 +2137,95 @@
             "channel_type": "channel",
             "seq": "7",
             "message_id": "101",
-            "sent_at": "2026-12-30T09:05:00Z"
+            "sent_at": "2026-12-30T09:05:00Z",
+            "target_proof": "example-target-proof"
           },
           "started": true
+        }
+      ]
+    },
+    {
+      "id": "dropped-without-a-proof-then-mention",
+      "frames": [
+        {
+          "event": "offline_channel_message",
+          "data": {
+            "event": "offline_channel_message",
+            "target": "build",
+            "target_id": "id-build",
+            "target_type": "agent",
+            "from": "alice",
+            "from_type": "user",
+            "channel": "ops",
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "channel_type": "channel",
+            "seq": "7",
+            "message_id": "101",
+            "sent_at": "2026-12-30T09:05:00Z"
+          },
+          "started": false
+        },
+        {
+          "event": "offline_mention",
+          "data": {
+            "event": "offline_mention",
+            "target": "build",
+            "target_id": "id-build",
+            "target_type": "agent",
+            "from": "alice",
+            "from_type": "user",
+            "channel": "ops",
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "channel_type": "channel",
+            "seq": "7",
+            "message_id": "101",
+            "sent_at": "2026-12-30T09:05:00Z",
+            "body": "@build please look"
+          },
+          "started": true
+        }
+      ]
+    },
+    {
+      "id": "the-proof-is-not-part-of-the-key",
+      "frames": [
+        {
+          "event": "offline_channel_message",
+          "data": {
+            "event": "offline_channel_message",
+            "target": "build",
+            "target_id": "id-build",
+            "target_type": "agent",
+            "from": "alice",
+            "from_type": "user",
+            "channel": "ops",
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "channel_type": "channel",
+            "seq": "7",
+            "message_id": "101",
+            "sent_at": "2026-12-30T09:05:00Z",
+            "target_proof": "example-target-proof"
+          },
+          "started": true
+        },
+        {
+          "event": "offline_channel_message",
+          "data": {
+            "event": "offline_channel_message",
+            "target": "build",
+            "target_id": "id-build",
+            "target_type": "agent",
+            "from": "alice",
+            "from_type": "user",
+            "channel": "ops",
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "channel_type": "channel",
+            "seq": "7",
+            "message_id": "101",
+            "sent_at": "2026-12-30T09:05:00Z",
+            "target_proof": "another-target-proof"
+          },
+          "started": false
         }
       ]
     }
@@ -3416,6 +3625,2302 @@
           "path": "/api/v1/me/wake-channels?limit=0",
           "status": 200,
           "body": {}
+        }
+      ]
+    }
+  ],
+  "check_target": [
+    {
+      "id": "valid",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": 101
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "retry-uses-nothing-up",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-relay",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-relay",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "bad-proof",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101",
+            "target_proof": ""
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101",
+            "target_proof": "not-a-proof"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "wrong-subscriber",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "caller": "id-relay",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-relay",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-relay",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-relay",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "altered-tuple",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        },
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-docs",
+          "created_at": "2026-12-30T08:00:00Z"
+        },
+        {
+          "channel": "00000000-0000-4000-8000-000000000005",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            },
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-docs"
+            }
+          ]
+        },
+        {
+          "do": "post",
+          "post": {
+            "message_id": "102",
+            "seq": "8",
+            "channel": "00000000-0000-4000-8000-000000000005",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000005",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-docs",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "docs",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "102"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-docs",
+            "target": "docs",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000005",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "102"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "Build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-00000000ffff",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-nobody",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-docs",
+            "target": "docs",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-docs",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000005",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "102"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "102"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "username-reused-before-the-first-check",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "change": {
+            "identities": {
+              "id-build": {
+                "username": "build-old"
+              },
+              "id-docs": {
+                "username": "build"
+              }
+            }
+          },
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-docs",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build-old",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "opted-out",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "request",
+          "caller": "id-build",
+          "method": "DELETE",
+          "path": "/api/v1/me/wake-channels/00000000-0000-4000-8000-000000000001",
+          "status": 204
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "opted-out-and-in-again",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "request",
+          "caller": "id-build",
+          "method": "DELETE",
+          "path": "/api/v1/me/wake-channels/00000000-0000-4000-8000-000000000001",
+          "status": 204
+        },
+        {
+          "do": "request",
+          "caller": "id-build",
+          "method": "PUT",
+          "path": "/api/v1/me/wake-channels/00000000-0000-4000-8000-000000000001",
+          "status": 200
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "post",
+          "post": {
+            "message_id": "102",
+            "seq": "8",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "102"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "102"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "102"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "repeated-opt-in-changes-nothing",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "request",
+          "caller": "id-build",
+          "method": "PUT",
+          "path": "/api/v1/me/wake-channels/00000000-0000-4000-8000-000000000001",
+          "status": 200
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "policy-no-longer-lets-the-target-be-woken",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "change": {
+            "policy": {
+              "targets": [
+                "id-docs"
+              ]
+            }
+          },
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "change": {
+            "policy": {
+              "targets": []
+            }
+          },
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "channel-archived",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "change": {
+            "channels": {
+              "00000000-0000-4000-8000-000000000001": {
+                "archived": true
+              }
+            }
+          },
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "change": {
+            "channels": {
+              "00000000-0000-4000-8000-000000000001": {
+                "archived": false
+              }
+            }
+          },
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "target-lost-access",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "change": {
+            "channels": {
+              "00000000-0000-4000-8000-000000000001": {
+                "denied": [
+                  "id-build"
+                ]
+              }
+            }
+          },
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "change": {
+            "channels": {
+              "00000000-0000-4000-8000-000000000001": {
+                "denied": []
+              }
+            }
+          },
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "target-deactivated",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "change": {
+            "identities": {
+              "id-build": {
+                "deactivated": true
+              }
+            }
+          },
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "target-became-external",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "change": {
+            "identities": {
+              "id-build": {
+                "external": true
+              }
+            }
+          },
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "target-became-a-worker",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "change": {
+            "identities": {
+              "id-build": {
+                "hold_target": "worker:wkr_1"
+              }
+            }
+          },
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "target-is-no-agent-any-more",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "change": {
+            "identities": {
+              "id-build": {
+                "type": "service"
+              }
+            }
+          },
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "target-came-online",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "change": {
+            "identities": {
+              "id-build": {
+                "online": true
+              }
+            }
+          },
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "delivery-pruned",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "post",
+          "post": {
+            "message_id": "102",
+            "seq": "8",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "prune",
+          "message_id": "101"
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "102"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "102"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "restart",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "restart"
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-relay",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "102"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "request",
+          "caller": "id-build",
+          "method": "DELETE",
+          "path": "/api/v1/me/wake-channels/00000000-0000-4000-8000-000000000001",
+          "status": 204
+        },
+        {
+          "do": "request",
+          "caller": "id-build",
+          "method": "PUT",
+          "path": "/api/v1/me/wake-channels/00000000-0000-4000-8000-000000000001",
+          "status": 200
+        },
+        {
+          "do": "restart"
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        }
+      ]
+    },
+    {
+      "id": "mention-has-no-proof",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": [
+              {
+                "target": "id-build",
+                "handle": ""
+              }
+            ]
+          },
+          "events": [
+            {
+              "event": "offline_mention",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "post",
+          "post": {
+            "message_id": "102",
+            "seq": "8",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "102"
+          },
+          "status": 200,
+          "body": {
+            "eligible": false
+          }
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "102"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "102"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "caller-may-not-subscribe",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "caller": "",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 401
+        },
+        {
+          "do": "check",
+          "caller": "id-bob",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 403
+        },
+        {
+          "do": "check",
+          "caller": "id-build",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 403
+        },
+        {
+          "do": "check",
+          "change": {
+            "policy": {
+              "subscribers": [
+                "id-relay"
+              ]
+            }
+          },
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 403
+        },
+        {
+          "do": "check",
+          "change": {
+            "policy": {
+              "subscribers": [
+                "id-flow",
+                "id-relay"
+              ]
+            }
+          },
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "malformed-request",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": [],
+          "status": 400
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 400
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 400
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 400
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 400
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 400
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 400
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 400
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "0"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 400
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "-1"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 400
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "x"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 400
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": 7,
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 400
+        },
+        {
+          "do": "check",
+          "caller": "",
+          "request": [],
+          "status": 401
+        },
+        {
+          "do": "check",
+          "caller": "id-bob",
+          "request": [],
+          "status": 403
+        }
+      ]
+    },
+    {
+      "id": "unavailable",
+      "opt_ins": [
+        {
+          "channel": "00000000-0000-4000-8000-000000000001",
+          "identity": "id-build",
+          "created_at": "2026-12-30T08:00:00Z"
+        }
+      ],
+      "steps": [
+        {
+          "do": "post",
+          "post": {
+            "message_id": "101",
+            "seq": "7",
+            "channel": "00000000-0000-4000-8000-000000000001",
+            "from": "id-alice",
+            "from_type": "user",
+            "body": "The build is red",
+            "direct": []
+          },
+          "events": [
+            {
+              "event": "offline_channel_message",
+              "target_id": "id-build"
+            }
+          ]
+        },
+        {
+          "do": "check",
+          "unavailable": true,
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 503
+        },
+        {
+          "do": "check",
+          "unavailable": true,
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101",
+            "target_proof": "not-a-proof"
+          },
+          "status": 503
+        },
+        {
+          "do": "check",
+          "unavailable": true,
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 400
+        },
+        {
+          "do": "check",
+          "unavailable": true,
+          "caller": "id-bob",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 403
+        },
+        {
+          "do": "check",
+          "caller": "id-flow",
+          "request": {
+            "channel_uuid": "00000000-0000-4000-8000-000000000001",
+            "target_id": "id-build",
+            "target": "build",
+            "message_id": "101"
+          },
+          "proof_of": {
+            "subscriber": "id-flow",
+            "target_id": "id-build",
+            "message_id": "101"
+          },
+          "status": 200,
+          "body": {
+            "eligible": true
+          }
         }
       ]
     }

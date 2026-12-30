@@ -107,17 +107,22 @@ func (s *Store) RecordChannelWakes(messageID int64, wakes []domain.ChannelWake, 
 
 // HasChannelWakeDelivery implements domain.ChannelWakeStore.
 func (s *Store) HasChannelWakeDelivery(messageID int64, identityID string) (bool, error) {
-	var one int
-	err := s.db.QueryRow(`SELECT 1 FROM channel_wake_deliveries d
+	o, err := s.GetChannelWakeDelivery(messageID, identityID)
+	return o != nil, err
+}
+
+// GetChannelWakeDelivery implements domain.ChannelWakeStore.
+func (s *Store) GetChannelWakeDelivery(messageID int64, identityID string) (*domain.ChannelWakeOptIn, error) {
+	o, err := scanChannelWake(s.db.QueryRow(`SELECT o.generation, o.channel_id, o.identity_id, o.created_at FROM channel_wake_deliveries d
 		JOIN channel_wake_opt_ins o ON o.generation = d.opt_in_generation AND o.identity_id = d.identity_id
-		WHERE d.message_id = $1 AND d.identity_id = $2`, messageID, identityID).Scan(&one)
+		WHERE d.message_id = $1 AND d.identity_id = $2`, messageID, identityID))
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("get channel wake delivery: %w", err)
+		return nil, fmt.Errorf("get channel wake delivery: %w", err)
 	}
-	return true, nil
+	return &o, nil
 }
 
 // PruneChannelWakeDeliveries implements domain.ChannelWakeStore.

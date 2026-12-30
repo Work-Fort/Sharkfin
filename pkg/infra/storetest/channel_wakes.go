@@ -89,6 +89,17 @@ func ChannelWakes(t *testing.T, open func(t *testing.T) domain.Store) {
 	}
 	require.True(t, has(woke))
 	require.False(t, has(quiet))
+	by, err := s.GetChannelWakeDelivery(woke, bot)
+	require.NoError(t, err)
+	require.Equal(t, &first, by)
+	for _, none := range []struct {
+		message  int64
+		identity string
+	}{{quiet, bot}, {elsewhere, bot}, {woke, peer}, {math.MaxInt64, bot}, {woke, "nobody"}} {
+		by, err = s.GetChannelWakeDelivery(none.message, none.identity)
+		require.NoError(t, err)
+		require.Nil(t, by)
+	}
 	removed, err := s.RemoveChannelWake(ch, bot)
 	require.NoError(t, err)
 	require.True(t, removed)

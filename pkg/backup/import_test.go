@@ -765,3 +765,29 @@ func TestImportDataRoundtripChannelAudience(t *testing.T) {
 		t.Fatalf("dev after import: %+v %v", ch, err)
 	}
 }
+
+// Keys that prove something about one server never leave it, and a backup can't
+// bring in one that someone else knows.
+func TestBackupLeavesOutSecretSettings(t *testing.T) {
+	s := newTestStore(t)
+	secrets := []string{domain.SettingWakeProofKey, domain.WakeProofKeySettingPrefix + "_previous", domain.SettingMediaSigningKey}
+	for _, key := range secrets {
+		require.NoError(t, s.SetSetting(key, "synthetic-secret"))
+	}
+	b, err := backup.ExportData(s)
+	require.NoError(t, err)
+	raw, err := json.Marshal(b)
+	require.NoError(t, err)
+	require.NotContains(t, string(raw), "synthetic-secret")
+
+	target := newTestStore(t)
+	for _, key := range secrets {
+		require.NotContains(t, b.Settings, key)
+		b.Settings[key] = "planted"
+	}
+	require.NoError(t, backup.ImportData(target, b, false))
+	for _, key := range secrets {
+		_, err := target.GetSetting(key)
+		require.ErrorIs(t, err, domain.ErrSettingNotFound, key)
+	}
+}
