@@ -51,6 +51,8 @@ const (
 	CapUsageView    = "sharkfin:usage:view"
 	CapStorageView  = "sharkfin:storage:view"
 	CapStoragePrune = "sharkfin:storage:prune"
+
+	CapAttachmentCheckAccess = "sharkfin:attachments:check_access"
 )
 
 // Scope keys.
@@ -132,6 +134,7 @@ var Capabilities = []Capability{
 	{Name: CapAgentHold, Label: "Hold agents", Description: "Pause agents through Flow.", Category: "Automation", Aliases: []string{"agent_control:hold"}, Privileged: true},
 	{Name: CapAgentRelease, Label: "Release agents", Description: "Release held agents through Flow.", Category: "Automation", Aliases: []string{"agent_control:release"}, Privileged: true},
 	{Name: CapProvisionDelegate, Label: "Provision channels for people", Description: "Preview, create and clean up channels for a person, within that person's own rights. For services such as Flow. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true},
+	{Name: CapAttachmentCheckAccess, Label: "Check who may read a file", Description: "Ask whether a person may read an attachment. Only for services such as Flow. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true},
 }
 
 var capabilityByName = func() map[string]*Capability {
