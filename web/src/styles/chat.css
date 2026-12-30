@@ -156,6 +156,18 @@
   flex-shrink: 0;
   background: var(--_void-under, var(--void-color-bg));
 }
+/* A drawer paints its own surface without changing --void-color-bg, as void-sidebar does. */
+void-drawer .sf-sidebar__stats {
+  background: var(--void-float-surface, var(--void-color-bg-elevated));
+}
+/* It sticks above the drawer body's bottom padding: covers the rows that would show, and take taps, below it. */
+void-drawer .sf-sidebar__stats::after {
+  content: '';
+  position: absolute;
+  inset: 100% 0 auto;
+  height: var(--void-container-padding);
+  background: inherit;
+}
 
 /* Channel & DM items */
 .sf-channel__hash {
