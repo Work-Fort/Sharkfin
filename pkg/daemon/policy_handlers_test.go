@@ -3,6 +3,7 @@ package daemon
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -117,11 +118,7 @@ func TestAdminPolicyDBModeValidationAndSuperAdminGuard(t *testing.T) {
 		BootstrapSuperAdmins: boot,
 	})
 	require.NoError(t, err)
-	defer func() {
-		if srv.PolicyReloader() != nil {
-			srv.PolicyReloader().Close()
-		}
-	}()
+	t.Cleanup(func() { _ = srv.Shutdown(context.Background()) })
 	// Note: NewServerWithConfig loads the DB revision into srv.PolicyReloader() immediately.
 	polRel := srv.PolicyReloader()
 	require.NotNil(t, polRel)
