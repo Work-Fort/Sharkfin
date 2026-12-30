@@ -642,13 +642,18 @@ func TestCardFunctionRetryIsolation(t *testing.T) {
 	conflict(paths[1], fnBody("off", good), "call_finished")
 
 	// The ID is forgotten after the deadline of its call.
-	c.setTimeout(100 * time.Millisecond)
-	require.Equal(t, a2uicard.CodeInvalidFunctionCall, c.post(c.kaz, paths[0], fnBody("short", fnMessage("a", "nope", fnCatalog, ""))).errorCode())
-	conflict(paths[0], fnBody("short", fnMessage("a", "nope", fnCatalog, "")), "call_finished")
-	require.Eventually(t, func() bool {
-		return c.post(c.kaz, paths[0], fnBody("short", fnMessage("a", "nope", fnCatalog, ""))).code == http.StatusOK
-	}, 5*time.Second, 20*time.Millisecond)
-	c.setTimeout(0)
+	short := fnBody("short", fnMessage("a", "nope", fnCatalog, ""))
+	require.Equal(t, a2uicard.CodeInvalidFunctionCall, c.post(c.kaz, paths[0], short).errorCode())
+	conflict(paths[0], short, "call_finished")
+	f := &c.hub.cardFunctions
+	f.mu.Lock()
+	for key, seen := range f.seen {
+		if key.requestID == "short" {
+			seen.deadline = time.Now().Add(-time.Second)
+		}
+	}
+	f.mu.Unlock()
+	require.Equal(t, http.StatusOK, c.post(c.kaz, paths[0], short).code)
 
 	// A card that changed or closed is reported before a repeated ID.
 	for _, closed := range []bool{false, true} {
