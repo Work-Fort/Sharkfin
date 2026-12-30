@@ -110,10 +110,10 @@ describe('team sections with 1,200 users, 100 teams and 700+ channels', () => {
 
   it('gives Alt+Up/Down every channel once, in the order of the sections', () => {
     const starred = data.channels.map((c) => (c.name === 'ember-1-dev' ? { ...c, starred: true } : c));
-    const order = names(teamChannelOrder(starred, unreadLookup([unread('kestrel-1-dev', 1), unread('iris-1-dev', 2, 1)]), data.myTeams));
+    const order = names(teamChannelOrder(starred, data.myTeams));
     expect(order).toHaveLength(data.channels.length);
     expect(new Set(order).size).toBe(data.channels.length);
-    expect(order.slice(0, 5)).toEqual(['iris-1-dev', 'ember-1-dev', 'atlas-1-design', 'atlas-1-dev', 'atlas-1-dev-nightly']);
+    expect(order.slice(0, 5)).toEqual(['ember-1-dev', 'atlas-1-design', 'atlas-1-dev', 'atlas-1-dev-nightly', 'atlas-1-dev-triage']);
     expect(order.slice(-NO_TEAM_CHANNELS.length)).toEqual(NO_TEAM_CHANNELS);
   });
 });
@@ -123,7 +123,7 @@ describe('when the sidebar has sections', () => {
   const unteamed = data.channels.filter((c) => !c.team);
   const plain = (list: Channel[]) => {
     expect(needsTeamSections(list)).toBe(false);
-    expect(teamChannelOrder(list, state().unreads, data.myTeams)).toEqual(sidebarChannelOrder(list, state().unreads));
+    expect(teamChannelOrder(list, data.myTeams)).toEqual(sidebarChannelOrder(list));
   };
 
   it('has them for several teams', () => {
@@ -135,7 +135,7 @@ describe('when the sidebar has sections', () => {
     for (const list of [[...atlas, ...unteamed], [...unteamed, ...atlas]]) {
       expect(needsTeamSections(list)).toBe(true);
       // "announcements" sorts before "atlas-1-…" in the plain list; in sections, other channels come last.
-      const order = names(teamChannelOrder(list, state().unreads, data.myTeams));
+      const order = names(teamChannelOrder(list, data.myTeams));
       expect(order).toHaveLength(list.length);
       expect(new Set(order.slice(0, atlas.length))).toEqual(new Set(names(atlas)));
       expect(order.slice(atlas.length)).toEqual(NO_TEAM_CHANNELS);

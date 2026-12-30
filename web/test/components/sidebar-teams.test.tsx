@@ -118,22 +118,22 @@ describe('team sections', () => {
     expect(s.rows(s.section('tundra-5')!)).toEqual(['tundra-5-general', 'tundra-5-releases']);
   });
 
-  it('lists a channel with mentions on top, once, and changes no order for it or for unread messages', () => {
+  it('lists a channel with mentions on top as well as in its team, and changes no order for it or for unread messages', () => {
     const s = show('cobalt-1-dev');
     const before = s.titles();
+    const cobalt = s.rows(s.section('cobalt-1')!);
     const mentions = () => s.el.querySelector('[data-section="mentions"]');
     expect(mentions()).toBeNull();
     s.setUnreads([unread('ember-1-dev', 2), unread('cobalt-1-general', 1, 1), unread('onyx-1-dev', 2, 1)]);
-    expect(s.titles()).toEqual(before);
+    expect(s.titles(), 'and the team of an unread channel').toEqual([...before.slice(0, -1), 'Onyx 1', 'Other channels']);
     expect(s.section('ember-1')!.querySelector('void-badge')!.textContent).toBe('2');
     expect(s.rows(mentions()!)).toEqual(['cobalt-1-general', 'onyx-1-dev']);
-    expect(s.rows().filter((n) => n === 'cobalt-1-general')).toHaveLength(1);
-    expect(s.rows(s.section('cobalt-1')!)).toEqual([
-      'cobalt-1-design', 'cobalt-1-dev', 'cobalt-1-dev-nightly', 'cobalt-1-dev-triage',
-    ]);
+    expect(s.rows(s.section('cobalt-1')!)).toEqual(cobalt);
+    expect(s.section('onyx-1')!.querySelector('void-badge')!.textContent, 'a closed team counts them').toBe('2');
     s.setUnreads([]);
     expect(mentions()).toBeNull();
-    expect(s.rows(s.section('cobalt-1')!).at(-1)).toBe('cobalt-1-general');
+    expect(s.titles()).toEqual(before);
+    expect(s.rows(s.section('cobalt-1')!)).toEqual(cobalt);
   });
 
   it('keeps a team in place when the only channel joined in it has mentions', () => {

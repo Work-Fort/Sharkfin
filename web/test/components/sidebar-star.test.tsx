@@ -179,18 +179,25 @@ describe('ChannelSidebar starred section', () => {
 describe('ChannelSidebar mentions section', () => {
   const mention = (channel: string): UnreadCount => ({ channel, type: 'channel', unreadCount: 1, mentionCount: 1 });
 
-  it('lists channels with mentions flat on top, each once, until they are read', () => {
+  it('lists channels with mentions flat on top as well, and moves no other row for it', () => {
     const t = setup();
-    const row = () => t.el.querySelector('void-list-item[data-channel="alpha"]');
-    const alpha = row();
+    const permanent = () => [
+      ...t.panel().querySelectorAll('[data-section="starred"] void-list-item, [data-section="channels"] void-list-item'),
+    ];
+    const kept = permanent();
     expect(t.mentions()).toBeNull();
     t.setUnreads([mention('gamma-sub'), mention('beta')]);
     flush();
     expect(t.mentions()).toEqual(['beta', 'gamma-sub']);
-    expect(t.label('gamma-sub')).toBe('gamma-sub');
-    expect(t.starred()).toBeNull();
-    expect(t.rows()).toEqual(['alpha', 'gamma']);
-    expect(row(), 'the other rows are kept').toBe(alpha);
+    expect(t.label('gamma-sub'), 'the full name in Mentions').toBe('gamma-sub');
+    expect(t.starred()).toEqual(['beta']);
+    expect(t.rows()).toEqual(['alpha', 'gamma', 'gamma-sub']);
+    expect(permanent(), 'the very same rows').toEqual(kept);
+    expect(permanent().every((r, i) => r === kept[i])).toBe(true);
+    const badges = [...t.el.querySelectorAll('void-list-item[data-channel="beta"] void-badge')];
+    expect(badges.map((b) => b.textContent?.trim()), 'both rows show the mention').toEqual(['@1', '@1']);
+    const ids = [...t.el.querySelectorAll('[id]')].map((n) => n.id);
+    expect(new Set(ids).size, 'no id twice').toBe(ids.length);
     const section = t.panel().querySelector('[data-section="mentions"]')!;
     expect(section.querySelector('h3')?.textContent).toBe('Mentions');
     expect(section.nextElementSibling?.localName).toBe('void-divider');
@@ -200,18 +207,52 @@ describe('ChannelSidebar mentions section', () => {
     expect(t.mentions()).toBeNull();
     expect(t.starred()).toEqual(['beta']);
     expect(t.rows()).toEqual(['alpha', 'gamma', 'gamma-sub']);
+    expect(permanent().every((r, i) => r === kept[i])).toBe(true);
     t.cleanup();
   });
 
-  it('is above Starred channels and leaves the sub-channels of a parent as top-level rows', () => {
+  it('opens the channel from either row', () => {
+    const t = setup();
+    t.setUnreads([mention('beta')]);
+    flush();
+    const rows = [...t.el.querySelectorAll('void-list-item[data-channel="beta"]')];
+    expect(rows).toHaveLength(2);
+    for (const [i, row] of rows.entries()) {
+      row.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      expect(t.onSelect).toHaveBeenCalledTimes(i + 1);
+      expect(t.onSelect).toHaveBeenLastCalledWith('beta');
+    }
+    t.cleanup();
+  });
+
+  it('scrolls to the permanent row of a channel opened from elsewhere', async () => {
+    const scrolled: Element[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    try {
+      const t = setup(undefined, 'beta');
+      t.setUnreads([mention('beta')]);
+      flush();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      expect(t.mentions()).toEqual(['beta']);
+      expect(scrolled.map((el) => el.closest('[data-section]')?.getAttribute('data-section'))).toEqual(['starred']);
+      t.cleanup();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it('is above Starred channels and leaves the sub-channels of a parent under it', () => {
     const t = setup();
     t.setUnreads([mention('gamma')]);
     flush();
     expect(t.mentions()).toEqual(['gamma']);
     expect(before(t.panel().querySelector('[data-section="mentions"]')!, t.starredList()!)).toBe(-1);
-    expect(t.rows()).toEqual(['alpha', 'gamma-sub']);
-    expect(t.label('gamma-sub')).toBe('gamma-sub');
-    expect(t.el.querySelector('.sf-channel-item--child')).toBeNull();
+    expect(t.rows()).toEqual(['alpha', 'gamma', 'gamma-sub']);
+    expect(t.label('gamma-sub')).toBe('sub');
+    expect(t.el.querySelector('.sf-channel-item--child')?.getAttribute('data-channel')).toBe('gamma-sub');
     t.cleanup();
   });
 
@@ -221,6 +262,7 @@ describe('ChannelSidebar mentions section', () => {
     flush();
     t.search('bet');
     expect(t.mentions()).toEqual(['beta']);
+    expect(t.starred()).toEqual(['beta']);
     t.search('alp');
     expect(t.mentions()).toBeNull();
     expect(t.rows()).toEqual(['alpha']);

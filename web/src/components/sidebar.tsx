@@ -109,7 +109,7 @@ export function ChannelSidebar(props: SidebarProps) {
   const selectedChannel = () => (props.latestFeedActive || props.decisionsActive || props.statsActive || props.storageActive ? '' : props.activeChannel);
 
   // Bring a conversation opened from elsewhere (link, quick switcher, keyboard) into view. One picked in the list
-  // was in view already, and reading it can move its row far down: the list stays with the user then.
+  // was in view already, and its permanent row can be far below the Mentions one: the list stays with the user then.
   let navEl!: HTMLElement;
   let pickedHere = '';
   createEffect(
@@ -122,9 +122,12 @@ export function ChannelSidebar(props: SidebarProps) {
       const picked = pickedHere;
       pickedHere = '';
       if (!name || name === picked) return;
-      // Next frame: its tab is showing by then, and its row has moved to where read conversations go.
+      // Next frame: its tab is showing by then, and a DM's row has moved to where read ones go.
       const frame = requestAnimationFrame(() => {
-        navEl.querySelector('.sf-channel-item[selected], .sf-dm-item[selected]')?.scrollIntoView?.({ block: 'nearest' });
+        const rows = [...navEl.querySelectorAll('.sf-channel-item[selected], .sf-dm-item[selected]')];
+        // The permanent row: the one in Mentions goes away once the channel is read.
+        const row = rows.find((el) => !el.closest('[data-section="mentions"]')) ?? rows[0];
+        row?.scrollIntoView?.({ block: 'nearest' });
       });
       return () => cancelAnimationFrame(frame);
     },
@@ -183,11 +186,11 @@ export function ChannelSidebar(props: SidebarProps) {
     props.users.find((u) => u.username === username);
 
   const showTeamSections = createMemo(() => needsTeamSections(props.channels));
-  // A channel is listed once: in Mentions, else in Starred channels, else in the tree or its team.
+  // Every channel has one permanent row: in Starred channels, else in the tree or its team. Mentions lists the
+  // channels with mentions a second time, so that no row moves when a mention arrives or is read.
   const mentionedChannels = createMemo(() => rankMentionedChannels(props.channels, unreadMap(), searchTerm()));
-  const starredChannels = createMemo(() => rankStarredChannels(props.channels, unreadMap(), searchTerm()));
-  // Most unread changes leave these the same, and then no row is built again.
-  const remaining = createMemo(() => remainingChannels(props.channels, unreadMap()), { equals: sameItems });
+  const starredChannels = createMemo(() => rankStarredChannels(props.channels, searchTerm()));
+  const remaining = createMemo(() => remainingChannels(props.channels), { equals: sameItems });
   const ownTeams = createMemo(() => ownTeamIds(props.channels, props.myTeams));
   const channelTree = createMemo((last?: ChannelTreeNode[]) =>
     showTeamSections() ? [] : reuseNodes(last, rankChannelTree(buildChannelTree(remaining(), searchTerm()))),
