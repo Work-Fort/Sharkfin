@@ -141,6 +141,59 @@ describe('InputBar', () => {
     expect(items[0].textContent).not.toContain('unheld');
   });
 
+  it('keeps the open @ list in order while messages and presence arrive, and reads the chat again for the next @', () => {
+    const people: User[] = ['amy', 'bob', 'cy'].map((username) => ({ username, online: true, type: 'user' }));
+    const [users, setUsers] = createSignal(people);
+    const [recent, setRecent] = createSignal(['bob']);
+    const [channel, setChannel] = createSignal('general');
+    const el = renderInto(() => (
+      <InputBar channel={channel()} parentChannel="dock" teamSlug="crew" onSend={() => {}} users={users()} recentSenders={recent()}
+        handles={[{ slug: 'crew', mode: 'exclusive' }, { slug: 'dock', mode: 'exclusive' }]} />
+    ));
+    const type = (value: string) => {
+      const compose = el.querySelector('void-compose-input') as HTMLElement & { value?: string };
+      compose.value = value;
+      compose.dispatchEvent(new CustomEvent('void-input', { bubbles: true, detail: { value } }));
+      flush();
+    };
+    const names = () =>
+      (Array.from(el.querySelectorAll('void-compose-input-suggestions void-option')) as any[]).map((i) => i.value ?? i.getAttribute('value'));
+
+    const rows = () => Array.from(el.querySelectorAll('void-compose-input-suggestions void-option')) as any[];
+    const dot = (i: number) => {
+      const d = rows()[i].querySelector('void-status-dot');
+      return d.status ?? d.getAttribute('status');
+    };
+    type('@');
+    const before = rows();
+    expect(dot(2)).toBe('online');
+    const opened = ['dock', 'crew', 'bob', 'amy', 'cy', 'all'];
+    expect(names()).toEqual(opened);
+    setRecent(['cy', 'bob']);
+    flush();
+    expect(names()).toEqual(opened);
+    setUsers(people.map((u) => ({ ...u, online: u.username === 'cy', state: 'idle' }) as User));
+    flush();
+    expect(names()).toEqual(opened);
+    // The same rows, or the marked entry would go back to the first.
+    expect(rows().every((row, i) => row === before[i])).toBe(true);
+    expect([dot(2), dot(4)]).toEqual(['offline', 'away']);
+    // Typing on and back is still the same @.
+    type('@c');
+    expect(names()).toEqual(['crew', 'cy', 'dock']);
+    type('@');
+    expect(names()).toEqual(opened);
+
+    type('@ @');
+    expect(names()).toEqual(['dock', 'crew', 'cy', 'bob', 'amy', 'all']);
+
+    setRecent(['amy']);
+    setChannel('random');
+    flush();
+    type('@ @');
+    expect(names()).toEqual(['dock', 'crew', 'amy', 'bob', 'cy', 'all']);
+  });
+
   it('ranks @all first on exact @all query and omits @all in DMs', () => {
     const onSend = vi.fn();
     const users: User[] = [

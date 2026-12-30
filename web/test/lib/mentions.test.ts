@@ -7,6 +7,7 @@ import {
   filterChannels,
   filterMentionCandidates,
   filterUsers,
+  recentSenderNames,
   bodyMentionsUser,
   parseMessageSegments,
   buildChannelAliasMap,
@@ -71,7 +72,7 @@ describe('filterUsers and filterChannels', () => {
     { name: 'engineering', public: true, member: true },
   ];
 
-  it('sorts prefix matches first, then online/member status, then alphabetical', () => {
+  it('sorts prefix matches first, then member status (channels), then alphabetical, never by presence', () => {
     expect(filterUsers(users, '').map((u) => u.username)).toEqual([
       'agent-alice',
       'alice',
@@ -82,6 +83,8 @@ describe('filterUsers and filterChannels', () => {
       'alice',
       'agent-alice',
     ]);
+    const flipped = users.map((u) => ({ ...u, online: !u.online }));
+    for (const q of ['', 'al', 'b']) expect(filterUsers(flipped, q)).toEqual(filterUsers(users, q).map((u) => ({ ...u, online: !u.online })));
     expect(filterChannels(channels, 'gen').map((c) => c.name)).toEqual([
       'general',
       'agent-ops',
@@ -123,7 +126,7 @@ describe('filterMentionCandidates', () => {
     expect(bare[bare.length - 1]?.value).toBe('all');
   });
 
-  it('boosts active channel handle and keeps online humans visible on bare @ even with 12+ handles', () => {
+  it('boosts active channel handle and keeps humans visible on bare @ even with 12+ handles', () => {
     const users: User[] = [
       { username: 'kazw', online: true, type: 'user' },
       { username: 'agent-sharkfin-antigravity', online: true, type: 'agent' },
@@ -152,7 +155,7 @@ describe('filterMentionCandidates', () => {
     expect(items[items.length - 1]?.value).toBe('all');
   });
 
-  it('caps non-empty queries and DMs at 10, prioritizes online/held handles, merges live presence, and deduplicates', () => {
+  it('caps non-empty queries and DMs at 10, prioritizes held handles, merges live presence, and deduplicates', () => {
     const users: User[] = Array.from({ length: 12 }, (_, i) => ({
       username: `agent-alpha-${i}`,
       online: i % 2 === 0,
@@ -203,6 +206,100 @@ describe('filterMentionCandidates', () => {
     expect(values('nobody')).toEqual([]);
     const handle = filterMentionCandidates({ users, handles, query: 'sharkfin' })[0];
     expect(handle).toMatchObject({ kind: 'handle', value: 'sharkfin', online: true, status: 'away' });
+  });
+});
+
+describe('@mention order', () => {
+  type Presence = 'working' | 'idle' | 'offline';
+  const presence = (p: Presence) => ({ online: p !== 'offline', state: p === 'idle' ? 'idle' : 'working' }) as const;
+  const PRESENCES: Presence[] = ['working', 'idle', 'offline'];
+  const user = (username: string, type = 'agent', p: Presence = 'offline', extra: Partial<User> = {}): User =>
+    ({ username, type, ...presence(p), ...extra }) as User;
+  const held = (slug: string, holder: string, holderOnline = false): Handle => ({ slug, mode: 'exclusive', holder, holderOnline });
+  const order = (opts: Parameters<typeof filterMentionCandidates>[0]) => filterMentionCandidates(opts).map((c) => c.value);
+
+  it('is the same whether people, agents and handle holders are working, idle or offline', () => {
+    const names: [string, string][] = [['dora', 'user'], ['dan', 'user'], ['dev-b', 'agent'], ['dev-a', 'agent'], ['desk-lead', 'agent']];
+    const build = (ps: Presence[]) => ({
+      users: names.map(([n, t], i) => user(n, t, ps[i], n === 'desk-lead' ? { autocompleteHidden: true } : {})),
+      handles: [held('desk', 'desk-lead', ps[4] !== 'offline'), held('dock', 'dev-a', ps[3] !== 'offline'), { slug: 'dune', mode: 'exclusive' } as Handle],
+    });
+    const base: Presence[] = names.map(() => 'offline');
+    for (const query of ['', 'd', 'de', 'e']) {
+      const expected = order({ ...build(base), query });
+      expect(expected.length).toBeGreaterThan(2);
+      for (let i = 0; i < names.length; i++) {
+        for (const p of PRESENCES) {
+          const ps = base.map((b, j) => (j === i ? p : b));
+          expect(order({ ...build(ps), query }), `${names[i]![0]} ${p} "${query}"`).toEqual(expected);
+        }
+      }
+    }
+    // The dots still follow presence.
+    const dot = (p: Presence) => filterMentionCandidates({ ...build(['offline', 'offline', 'offline', 'offline', p]), query: 'desk' })[0];
+    expect(PRESENCES.map(dot)).toMatchObject([
+      { value: 'desk', status: 'online' }, { value: 'desk', status: 'away' }, { value: 'desk', status: 'offline' },
+    ]);
+  });
+
+  it('falls back to humans, held handles, agents, unheld handles, groups and @all, each A to Z', () => {
+    const users = [user('zed', 'user'), user('Amy', 'user'), user('bot-b'), user('bot-A'), user('beth', 'user')];
+    const handles: Handle[] = [
+      { slug: 'a-group', mode: 'broadcast', members: ['zed'] },
+      { slug: 'a-free', mode: 'exclusive' },
+      held('y-held', 'bot-b'), held('x-held', 'bot-A'),
+    ];
+    const expected = ['Amy', 'beth', 'zed', 'x-held', 'y-held', 'bot-A', 'bot-b', 'a-free', 'a-group', 'all'];
+    expect(order({ users, handles, query: '' })).toEqual(expected);
+    expect(order({ users: [...users].reverse(), handles: [...handles].reverse(), query: '' })).toEqual(expected);
+  });
+
+  it('ranks exact, then prefix, then substring matches, above any chat context', () => {
+    const users = [user('my-flow', 'user'), user('flow-bot'), user('zoe', 'user')];
+    const handles = [held('flow', 'flow-bot'), held('flow-desk', 'zoe'), held('the-flow', 'zoe')];
+    expect(order({
+      users, handles, query: 'FLOW', activeChannel: 'the-flow', recentSenders: ['my-flow', 'flow-bot'],
+    })).toEqual(['flow', 'flow-bot', 'flow-desk', 'the-flow', 'my-flow']);
+  });
+
+  it("puts the channel's handle first, then its parent's, its team's and the team lead", () => {
+    const users = [user('amy', 'user'), user('crew-lead'), user('bot')];
+    const handles = [held('crew', 'crew-lead'), held('dock', 'bot'), held('dock-ui', 'bot'), held('attic', 'bot')];
+    const ctx = { users, handles, activeChannel: 'Dock-UI', parentChannel: 'dock', teamSlug: 'crew', recentSenders: ['amy'] };
+    expect(order({ ...ctx, query: '' }).slice(0, 6)).toEqual(['dock-ui', 'dock', 'crew', 'crew-lead', 'amy', 'attic']);
+    expect(order({ ...ctx, activeChannel: 'dock-other', query: '' })[0]).toBe('dock');
+    expect(order({ ...ctx, query: 'c' }).slice(0, 2)).toEqual(['crew', 'crew-lead']);
+    // The lead can be a handle too. Without a team nothing is boosted.
+    const leadHandle = { users: [user('amy', 'user'), user('bot')], handles: [held('attic', 'bot'), held('crew-lead', 'bot')], query: '' };
+    expect(order({ ...leadHandle, teamSlug: 'crew' })[0]).toBe('crew-lead');
+    expect(order(leadHandle).slice(0, 3)).toEqual(['amy', 'attic', 'crew-lead']);
+  });
+
+  it('puts recent senders next, newest first, a hidden holder as the handle it holds', () => {
+    const users = [
+      user('amy', 'user'), user('zed', 'user'), user('bot-z'),
+      user('desk-lead', 'agent', 'offline', { autocompleteHidden: true }), user('bot-a'),
+    ];
+    const handles = [held('attic', 'bot-z'), held('desk', 'Desk-Lead')];
+    const ctx = { users, handles, recentSenders: ['bot-z', 'desk-lead', 'zed', 'gone'] };
+    expect(order({ ...ctx, query: '' })).toEqual(['bot-z', 'desk', 'zed', 'amy', 'attic', 'bot-a', 'all']);
+    expect(order({ ...ctx, query: 'z' })).toEqual(['zed', 'bot-z']);
+    // In a direct message too.
+    expect(order({ ...ctx, query: '', isDM: true }).slice(0, 3)).toEqual(['bot-z', 'desk', 'zed']);
+  });
+
+  it('keeps the best ten of 1,000 users and 1,000 handles', () => {
+    const users = Array.from({ length: 1000 }, (_, i) => user(`agent-${String(i).padStart(4, '0')}`, 'agent', PRESENCES[i % 3]));
+    const handles = users.map((u, i) => held(`desk-${String(i).padStart(4, '0')}`, u.username));
+    expect(order({ users, handles, query: '', activeChannel: 'desk-0900', recentSenders: ['agent-0800'] })).toEqual([
+      'desk-0900', 'agent-0800', 'desk-0000', 'desk-0001', 'desk-0002', 'desk-0003', 'desk-0004', 'desk-0005', 'desk-0006', 'all',
+    ]);
+  });
+
+  it('lists senders newest first, once each, without the viewer', () => {
+    const from = ['amy', 'me', 'bob', 'Amy', 'Me', 'cy', ''].map((f) => ({ from: f }));
+    expect(recentSenderNames(from, 'me')).toEqual(['cy', 'Amy', 'bob']);
+    expect(recentSenderNames([], 'me')).toEqual([]);
   });
 });
 

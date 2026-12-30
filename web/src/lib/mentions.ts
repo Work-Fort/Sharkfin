@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Channel, Handle, User } from '@workfort/sharkfin-client';
+import { compareNames } from './channel-rank';
 import { channelLabel, channelMatches } from './channel-tree';
 
 export type MentionPresenceStatus = 'online' | 'away' | 'offline';
@@ -113,26 +114,36 @@ export function applyCompletion(
   return { text: next, caret: before.length + inserted.length + 1 };
 }
 
-/** Filters and ranks users for @mention autocomplete (prefix matches first, online first). */
+/** How well a lowercase name matches a lowercase query: 0 exact (or no query), 1 prefix, 2 substring. */
+function matchTier(name: string, q: string): number {
+  return q === '' || name === q ? 0 : name.startsWith(q) ? 1 : 2;
+}
+
+/** Filters and ranks users for @mention autocomplete: best match first, then A–Z, whatever their presence. */
 export function filterUsers(users: User[], query: string): User[] {
   const q = query.trim().toLowerCase();
-  const matches = q
-    ? users.filter((u) => u.username.toLowerCase().includes(q))
-    : [...users];
+  return users
+    .filter((u) => u.username.toLowerCase().includes(q))
+    .sort(
+      (a, b) =>
+        matchTier(a.username.toLowerCase(), q) - matchTier(b.username.toLowerCase(), q) ||
+        compareNames(a.username, b.username),
+    )
+    .slice(0, MAX_SUGGESTIONS);
+}
 
-  matches.sort((a, b) => {
-    const aName = a.username.toLowerCase();
-    const bName = b.username.toLowerCase();
-    if (q) {
-      const aPrefix = aName.startsWith(q) ? 0 : 1;
-      const bPrefix = bName.startsWith(q) ? 0 : 1;
-      if (aPrefix !== bPrefix) return aPrefix - bPrefix;
-    }
-    if (a.online !== b.online) return a.online ? -1 : 1;
-    return aName.localeCompare(bName);
-  });
-
-  return matches.slice(0, MAX_SUGGESTIONS);
+/** Who sent the messages (oldest first), newest sender first, once each and without the viewer. */
+export function recentSenderNames(messages: readonly { from: string }[], currentUsername: string): string[] {
+  const seen = new Set(['', currentUsername.toLowerCase()]);
+  const names: string[] = [];
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const from = messages[i]!.from;
+    const key = from.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    names.push(from);
+  }
+  return names;
 }
 
 function userStatus(u: User): MentionPresenceStatus {
@@ -144,40 +155,62 @@ function isHumanUser(u: User): boolean {
   return !u.type || u.type === 'user';
 }
 
+/** Places in the chat, best first. Recent senders follow from RECENT on, everyone else comes last. */
+const CONTEXT = { CHANNEL: 0, PARENT: 1, TEAM: 2, TEAM_LEAD: 3, RECENT: 4 } as const;
+
+/** Order of those the chat says nothing about. */
+const KIND = { HUMAN: 0, HELD_HANDLE: 1, AGENT: 2, UNHELD_HANDLE: 3, GROUP: 4 } as const;
+
 /**
  * Filters, deduplicates, and ranks @-mention candidates (role handles, users, and @all).
  * - Deduplicates handle/username collisions (real usernames win, matching server resolution).
  * - Leaves out users the policy hides (`autocompleteHidden`); their handles stay. Once nothing else
  *   matches what is typed, it offers them after all: whoever types `@sharkfin-l` wants `@sharkfin-lead`.
- * - Merges live user presence into handle holder status dots.
- * - On bare `@`: prioritizes the active channel's handle (if any), then online humans,
- *   then held online handles, then online agents, so many project handles never drown out humans.
- * - On non-empty queries: ranks exact matches -> prefix matches (online/held first, handles ahead
- *   of agents) -> substring matches, and always caps the list at `limit` (default 10).
+ * - Merges live user presence into handle holder status dots. Presence never affects the order, so
+ *   the rows of an open list stay where they are (#sharkfin#4766).
+ * - Ranks by match (exact, prefix, substring), then by the chat: the channel's handle, its parent
+ *   channel's, its team's, the team's lead, recent senders (newest first; a hidden sender counts for
+ *   the handles it holds). Then humans, held handles, agents, unheld handles and groups, each A–Z.
+ * - Caps the list at `limit` (default 10), with @all last unless it is typed in full.
  */
 export function filterMentionCandidates(opts: {
   users: User[];
   handles: Handle[];
   query: string;
   activeChannel?: string;
+  /** The channel the active one is a sub-channel of. */
+  parentChannel?: string;
+  /** Slug of the active channel's team. */
+  teamSlug?: string;
+  /** Who wrote in the active chat, newest first, without the viewer (see recentSenderNames). */
+  recentSenders?: readonly string[];
   isDM?: boolean;
   limit?: number;
 }): MentionCandidate[] {
   const limit = opts.limit ?? MAX_SUGGESTIONS;
   const q = opts.query.trim().toLowerCase();
-  const activeChannelNorm = opts.activeChannel?.trim().toLowerCase() ?? '';
+  const channel = opts.activeChannel?.trim().toLowerCase();
+  const parent = opts.parentChannel?.trim().toLowerCase();
+  const team = opts.teamSlug?.trim().toLowerCase();
+  const teamLead = team ? `${team}-lead` : undefined;
 
   const userByLower = new Map<string, User>();
   for (const u of opts.users) {
     userByLower.set(u.username.toLowerCase(), u);
   }
+  const recency = new Map<string, number>();
+  for (const name of opts.recentSenders ?? []) {
+    const key = name.toLowerCase();
+    if (!recency.has(key)) recency.set(key, CONTEXT.RECENT + recency.size);
+  }
 
-  type Ranked = {
-    candidate: Exclude<MentionCandidate, { kind: 'broadcast' }>;
-    tier: number;
-    subTier: number;
-    nameLower: string;
-  };
+  type Ranked = { candidate: MentionCandidate; match: number; context: number; kind: number };
+  const byRank = (a: Ranked, b: Ranked) =>
+    a.match - b.match ||
+    // Not a subtraction: Infinity - Infinity is NaN.
+    (a.context === b.context ? 0 : a.context < b.context ? -1 : 1) ||
+    a.kind - b.kind ||
+    compareNames(a.candidate.value, b.candidate.value);
 
   let ranked: Ranked[] = [];
   const hidden: Ranked[] = [];
@@ -190,29 +223,14 @@ export function filterMentionCandidates(opts: {
     if (q && !nameLower.includes(q)) continue;
     seen.add(nameLower);
 
-    const status = userStatus(user);
-    const online = user.online;
-    const human = isHumanUser(user);
-
-    let tier: number;
-    let subTier: number;
-    if (q === '') {
-      // Bare '@': online humans (1) -> online agents (3) -> offline humans (4) -> offline agents (7).
-      tier = online ? (human ? 1 : 3) : (human ? 4 : 7);
-      subTier = status === 'online' ? 0 : status === 'away' ? 1 : 2;
-    } else {
-      const matchKind = nameLower === q ? 0 : nameLower.startsWith(q) ? 1 : 2;
-      tier = matchKind;
-      // Within a match tier: online humans/handles before online agents before offline.
-      subTier = online ? (human ? 1 : 2) : (human ? 4 : 5);
-    }
-
     // Even when hidden, the name stays in userByLower (handle presence) and seen (slug collisions).
     (user.autocompleteHidden ? hidden : ranked).push({
-      candidate: { kind: 'user', value: user.username, label: user.username, user, online, status },
-      tier,
-      subTier,
-      nameLower,
+      candidate: {
+        kind: 'user', value: user.username, label: user.username, user, online: user.online, status: userStatus(user),
+      },
+      match: matchTier(nameLower, q),
+      context: nameLower === teamLead ? CONTEXT.TEAM_LEAD : recency.get(nameLower) ?? Infinity,
+      kind: isHumanUser(user) ? KIND.HUMAN : KIND.AGENT,
     });
   }
 
@@ -223,7 +241,8 @@ export function filterMentionCandidates(opts: {
     if (q && !slugLower.includes(q)) continue;
     seen.add(slugLower);
 
-    const holderUser = handle.holder ? userByLower.get(handle.holder.toLowerCase()) : undefined;
+    const holderLower = handle.holder?.toLowerCase();
+    const holderUser = holderLower ? userByLower.get(holderLower) : undefined;
     let status: MentionPresenceStatus = 'offline';
     let online = false;
     if (handle.holder) {
@@ -236,37 +255,22 @@ export function filterMentionCandidates(opts: {
       }
     }
 
-    let tier: number;
-    let subTier: number;
-    if (q === '') {
-      // Bare '@': active channel's handle at top (0), held online handles (2), held offline (5), unheld (6).
-      if (activeChannelNorm && slugLower === activeChannelNorm) {
-        tier = 0;
-        subTier = online ? 0 : handle.holder ? 1 : 2;
-      } else if (online) {
-        tier = 2;
-        subTier = status === 'online' ? 0 : 1;
-      } else {
-        tier = handle.holder ? 5 : 6;
-        subTier = 0;
-      }
-    } else {
-      const matchKind = slugLower === q ? 0 : slugLower.startsWith(q) ? 1 : 2;
-      tier = matchKind;
-      // Prefix-matching handles rank at the top of online (0) or held-offline (3) / unheld (4).
-      subTier = online ? 0 : handle.holder ? 3 : 4;
-    }
+    let context: number = Infinity;
+    if (slugLower === channel) context = CONTEXT.CHANNEL;
+    else if (slugLower === parent) context = CONTEXT.PARENT;
+    else if (slugLower === team) context = CONTEXT.TEAM;
+    else if (slugLower === teamLead) context = CONTEXT.TEAM_LEAD;
+    else if (holderLower && holderUser?.autocompleteHidden) context = recency.get(holderLower) ?? Infinity;
 
     ranked.push({
       candidate: { kind: 'handle', value: handle.slug, label: handle.slug, handle, online, status },
-      tier,
-      subTier,
-      nameLower: slugLower,
+      match: matchTier(slugLower, q),
+      context,
+      kind: handle.holder ? KIND.HELD_HANDLE : KIND.UNHELD_HANDLE,
     });
   }
 
   // Broadcast mention groups (such as @workfort-team from Hive) notify every member.
-  const groups: { candidate: MentionCandidate; tier: number; nameLower: string }[] = [];
   for (const handle of opts.handles) {
     if (handle.mode !== 'broadcast') continue;
     const slugLower = handle.slug.toLowerCase();
@@ -274,34 +278,23 @@ export function filterMentionCandidates(opts: {
     if (q && !slugLower.includes(q)) continue;
     seen.add(slugLower);
     const n = handle.members?.length ?? 0;
-    groups.push({
+    ranked.push({
       candidate: {
         kind: 'broadcast',
         value: handle.slug,
         label: handle.slug,
         description: `Notify ${n} ${n === 1 ? 'member' : 'members'}`,
       },
-      // Bare '@': after everyone else; typed: by match kind, behind people and handles that match as well.
-      tier: q === '' ? 8 : slugLower === q ? 0 : slugLower.startsWith(q) ? 1 : 2,
-      nameLower: slugLower,
+      match: matchTier(slugLower, q),
+      context: Infinity,
+      kind: KIND.GROUP,
     });
   }
 
   const offerAll = !opts.isDM && (q === '' || 'all'.startsWith(q));
-  if (q && ranked.length === 0 && groups.length === 0 && !offerAll) ranked = hidden;
+  if (q && ranked.length === 0 && !offerAll) ranked = hidden;
 
-  ranked.sort(
-    (a, b) => a.tier - b.tier || a.subTier - b.subTier || a.nameLower.localeCompare(b.nameLower),
-  );
-
-  const merged: { candidate: MentionCandidate; tier: number; subTier: number; nameLower: string }[] = [
-    ...ranked,
-    ...groups.map((g) => ({ ...g, subTier: 6 })),
-  ];
-  merged.sort(
-    (a, b) => a.tier - b.tier || a.subTier - b.subTier || a.nameLower.localeCompare(b.nameLower),
-  );
-  const items: MentionCandidate[] = merged.map((r) => r.candidate);
+  const items = ranked.sort(byRank).map((r) => r.candidate);
   if (offerAll) {
     const allItem: MentionCandidate = {
       kind: 'broadcast',
