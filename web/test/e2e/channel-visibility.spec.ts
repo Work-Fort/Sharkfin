@@ -142,7 +142,7 @@ test.describe('on a phone', () => {
       root.locator('void-button', { hasText: new RegExp(`^\\s*${name}\\s*$`) });
 
     await more(page).click();
-    await expect(items(page)).toHaveText(['Rename', 'Move', 'Make public', 'Wake agents', 'Archive', 'Invite']);
+    await expect(items(page)).toHaveText(['Rename', 'Move', 'Make public', 'Wake agents', 'Invite', 'Archive']);
     await page.keyboard.press('Escape');
 
     await pick(page, 'Invite');

@@ -90,9 +90,10 @@ export function ChannelHeader(props: ChannelHeaderProps) {
     ...(canChangeVisibility() ? [{ value: 'visibility', label: props.isPublic ? 'Make private' : 'Make public' }] : []),
     ...(canChangeDefault() ? [{ value: 'default', label: props.isDefault ? 'Remove default' : 'Make default' }] : []),
     ...(canWakeAgents() ? [{ value: 'wake', label: 'Wake agents' }] : []),
-    ...(canArchive() ? [{ value: 'archive', label: 'Archive' }] : []),
     ...(canUnarchive() ? [{ value: 'unarchive', label: 'Unarchive' }] : []),
     ...(canInvite() ? [{ value: 'invite', label: 'Invite' }] : []),
+    // Destructive, so always last.
+    ...(canArchive() ? [{ value: 'archive', label: 'Archive' }] : []),
   ]);
   let actionsEl: HTMLElement | undefined;
   // The menu is only rendered while open, so the popover finds nothing to focus by itself.

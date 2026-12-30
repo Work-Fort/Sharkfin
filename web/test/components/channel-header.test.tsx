@@ -336,8 +336,10 @@ describe('ChannelHeader', () => {
       const closed = header({ isPublic: false, isDefault: true });
       expect(inline(closed)).toEqual(inlineControls);
       expect(channelActions(closed)).toEqual([
-        'Rename', 'Set team', 'Move', 'Make public', 'Remove default', 'Wake agents', 'Archive', 'Invite',
+        'Rename', 'Set team', 'Move', 'Make public', 'Remove default', 'Wake agents', 'Invite', 'Archive',
       ]);
+      // Destructive, so last even when Invite is there.
+      expect(channelActions(closed).at(-1)).toBe('Archive');
 
       for (const [label, handler] of [
         ['Rename', on.onRename],
