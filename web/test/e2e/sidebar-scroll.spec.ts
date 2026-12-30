@@ -21,7 +21,7 @@ const CHANNELS: Channel[] = Array.from({ length: COUNT }, (_, i) => ({
   member: true,
 })) as unknown as Channel[];
 /**
- * Channels sorted before and after those, half of the first ones unread. The other specs leave such channels on the
+ * Channels sorted before and after those, half of the first ones with mentions. The other specs leave such channels on the
  * shared daemon, so a run of this spec alone has them too: no test here may count on what is first or last.
  */
 const crowdName = (i: number) => `${i < 40 ? 'aa' : 'zz'}-crowd-${pad(i)}`;
@@ -130,14 +130,19 @@ async function settled(anyRow: Locator) {
   return scrollState(anyRow);
 }
 
-/** The channel rows on screen in the standalone sidebar, and where each is. */
-const rowsInView = (sidebar: Locator) =>
+/** Where each channel row of the standalone sidebar is. A channel with mentions has two, so the keys name the section. */
+const rowBoxes = (sidebar: Locator) =>
   shown(sidebar, 'void-tabs-content').evaluate((list) => {
     const view = list.getBoundingClientRect();
-    return [...list.querySelectorAll<HTMLElement>('[data-channel]')]
-      .map((el) => ({ name: el.dataset.channel!, top: el.getBoundingClientRect().top, bottom: el.getBoundingClientRect().bottom }))
-      .filter((at) => at.top >= view.top && at.bottom <= view.bottom);
+    return [...list.querySelectorAll<HTMLElement>('[data-channel]')].map((el) => {
+      const { top, bottom } = el.getBoundingClientRect();
+      const section = el.closest('[data-section="mentions"]') ? 'mentions' : 'permanent';
+      return { key: `${section} ${el.dataset.channel}`, top, inView: top >= view.top && bottom <= view.bottom };
+    });
   });
+const rowsInView = async (sidebar: Locator) => (await rowBoxes(sidebar)).filter((r) => r.inView);
+const rowTops = async (sidebar: Locator): Promise<Record<string, number>> =>
+  Object.fromEntries((await rowBoxes(sidebar)).map((r) => [r.key, r.top]));
 
 /** Where the list ends on screen: above the Stats item, which does not scroll it. */
 async function listBottom(page: Page, sidebar: Locator) {
@@ -270,7 +275,7 @@ test('a DM opened by link is scrolled into view', async ({ page }) => {
   await expect(dm).toBeInViewport({ ratio: 0.95 });
 });
 
-test('an unread channel opened by link is in view once it is read and back in its place', async ({ page }) => {
+test('a channel with mentions opened by link is in view once it is read', async ({ page }) => {
   await addLongLists(page, channelName(150));
   await openStandalone(page, `?channel=${channelName(150)}`);
   const sidebar = sidebarOf(page);
@@ -278,28 +283,34 @@ test('an unread channel opened by link is in view once it is read and back in it
   await expect(row(sidebar, channelName(150))).toBeInViewport({ ratio: 0.95 });
 });
 
-test('clicking an unread channel leaves the list where it is', async ({ page }) => {
-  await addLongLists(page, channelName(150));
-  await openStandalone(page);
-  const sidebar = sidebarOf(page);
-  const unread = row(sidebar, channelName(150));
-  await expect(unread.locator('void-badge').first()).toBeVisible();
-  await wheelTo(page, sidebar, unread);
-  await settled(unread);
-  const height = (await unread.boundingBox())!.height;
-  const before = await rowsInView(sidebar);
-  expect(before.length).toBeGreaterThan(5);
-  await unread.click();
-  await expect(unread).toHaveAttribute('aria-current', 'page');
-  await expect(unread.locator('void-badge')).toHaveCount(0);
-  await expect(unread, 'its row went back to its place, far down').not.toBeInViewport();
-  await settled(unread);
-  // The rows on one side of it close the gap it left; nothing else moves.
-  for (const { name, top } of before.filter((b) => b.name !== channelName(150))) {
-    const now = (await row(sidebar, name).boundingBox())!.y;
-    expect(Math.abs(now - top), `${name} stays where it was`).toBeLessThanOrEqual(height + 1);
-  }
-});
+for (const where of ['Mentions', 'its permanent place'] as const) {
+  test(`clicking a channel with mentions in ${where} leaves the list where it is`, async ({ page }) => {
+    await addLongLists(page, channelName(150));
+    await openStandalone(page);
+    const sidebar = sidebarOf(page);
+    const inMentions = shown(sidebar, `[data-section="mentions"] [data-channel="${channelName(150)}"]`);
+    const permanent = shown(sidebar, `[data-channel="${channelName(150)}"]:not([data-section="mentions"] *)`);
+    const clicked = where === 'Mentions' ? inMentions : permanent;
+    await expect(inMentions.locator('void-badge').first()).toBeVisible();
+    await wheelTo(page, sidebar, clicked);
+    await settled(clicked);
+    const height = (await clicked.boundingBox())!.height;
+    const before = await rowsInView(sidebar);
+    expect(before.length).toBeGreaterThan(5);
+    await clicked.click();
+    await expect(permanent).toHaveAttribute('aria-current', 'page');
+    await expect(inMentions).toHaveCount(0);
+    await expect(permanent.locator('void-badge')).toHaveCount(0);
+    if (where === 'Mentions') await expect(permanent, 'far down, and not scrolled to').not.toBeInViewport();
+    else await expect(permanent).toBeInViewport({ ratio: 0.95 });
+    await settled(permanent);
+    // The rows on one side of the one gone from Mentions close the gap it left; nothing else moves.
+    const after = await rowTops(sidebar);
+    for (const { key, top } of before.filter((b) => b.key !== `mentions ${channelName(150)}`)) {
+      expect(Math.abs(after[key]! - top), `${key} stays where it was`).toBeLessThanOrEqual(height + 1);
+    }
+  });
+}
 
 test('in Scope the list keeps the one scrollbar of its host', async ({ page }) => {
   await addLongLists(page);
