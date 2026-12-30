@@ -82,6 +82,8 @@ async function choose(page: Page, short: string, name: string) {
 
 /** Presses on one row and moves to a place in another (0 is its top, 1 its bottom), without letting go. */
 async function dragTo(page: Page, from: Locator, to: Locator, part: number) {
+  // Other specs leave channels behind, so the rows can start out of view.
+  await from.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   const a = (await from.boundingBox())!;
   const b = (await to.boundingBox())!;
   await page.mouse.move(a.x + 60, a.y + a.height / 2);
@@ -100,7 +102,7 @@ async function failedMove(page: Page, scope: Page | Locator) {
   return notice;
 }
 
-/** The notice looks the same wherever the list is scrolled to: no row shows through it. */
+/** The notice looks the same wherever the list is scrolled to: no row shows through or above it. */
 async function expectNothingShowsThrough(page: Page, notice: Locator) {
   const scrollTo = (y: number) =>
     notice.evaluate((el, top) => {
@@ -118,7 +120,11 @@ async function expectNothingShowsThrough(page: Page, notice: Locator) {
   const looks: string[] = [];
   for (const y of [end, end - 9, end - 17, end - 26]) {
     await scrollTo(y);
-    looks.push((await notice.screenshot({ animations: 'disabled' })).toString('base64'));
+    const box = (await notice.boundingBox())!;
+    // With what is right above it, where no row may show either.
+    const top = Math.max(0, Math.floor(box.y) - 24);
+    const clip = { x: box.x, y: top, width: box.width, height: Math.floor(box.y + box.height) - top };
+    looks.push((await page.screenshot({ animations: 'disabled', clip })).toString('base64'));
   }
   expect(new Set(looks).size, 'looks of the notice').toBe(1);
 }

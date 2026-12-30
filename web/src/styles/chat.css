@@ -323,13 +323,15 @@ void-list-item.sf-channel-item--child {
   position: sticky;
   top: 0;
   z-index: 2;
-  --_sf-behind: var(--void-color-bg);
+  --_sf-behind: var(--_void-under, var(--void-color-bg));
   background: var(--_sf-behind);
   /* The list can start at a fraction of a pixel, where a sliver of a row would show. */
   box-shadow: 0 -1px 0 var(--_sf-behind);
 }
+/* Right under the drawer's header: rows would show in the padding above it. */
 void-drawer .sf-sidebar__order-error {
-  --_sf-behind: var(--void-float-surface, var(--void-color-bg));
+  --_sf-behind: var(--void-float-surface, var(--void-color-bg-elevated));
+  top: calc(-1 * var(--void-container-padding));
 }
 .sf-star--on {
   color: var(--void-color-warning);
