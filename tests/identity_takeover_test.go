@@ -64,22 +64,29 @@ func forEachDSN(t *testing.T, fn func(t *testing.T, dsn string)) {
 		if !strings.HasPrefix(dsn, "postgres") {
 			t.Skip("SHARKFIN_DB not set to a postgres DSN")
 		}
-		db, err := sql.Open("pgx", dsn)
-		require.NoError(t, err)
-		schema := fmt.Sprintf("signin_%d", time.Now().UnixNano())
-		_, err = db.Exec("CREATE SCHEMA " + schema)
-		require.NoError(t, err)
-		t.Cleanup(func() {
-			_, _ = db.Exec("DROP SCHEMA " + schema + " CASCADE")
-			db.Close()
-		})
-		u, err := url.Parse(dsn)
-		require.NoError(t, err)
-		q := u.Query()
-		q.Set("search_path", schema)
-		u.RawQuery = q.Encode()
-		fn(t, u.String())
+		fn(t, freshSchema(t, dsn))
 	})
+}
+
+// freshSchema returns a DSN for an empty schema of a Postgres database, which is
+// dropped after the test.
+func freshSchema(t *testing.T, dsn string) string {
+	t.Helper()
+	db, err := sql.Open("pgx", dsn)
+	require.NoError(t, err)
+	schema := fmt.Sprintf("signin_%d", time.Now().UnixNano())
+	_, err = db.Exec("CREATE SCHEMA " + schema)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, _ = db.Exec("DROP SCHEMA " + schema + " CASCADE")
+		db.Close()
+	})
+	u, err := url.Parse(dsn)
+	require.NoError(t, err)
+	q := u.Query()
+	q.Set("search_path", schema)
+	u.RawQuery = q.Encode()
+	return u.String()
 }
 
 // configureServer prepares the store and changes the config before the server

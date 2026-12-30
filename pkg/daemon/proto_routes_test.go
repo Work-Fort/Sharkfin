@@ -73,6 +73,7 @@ var serviceCalls = map[string]protoCall{
 	"GET /api/v1/media/config":                                                            {nil, &sharkfinv1.MediaConfig{}},
 	"POST /api/v1/channels/{channel}/attachments":                                         {nil, &sharkfinv1.UploadAttachmentResponse{}}, // the body is the file
 	"POST /api/v1/attachments/urls":                                                       {&sharkfinv1.CreateAttachmentUrlsRequest{}, &sharkfinv1.CreateAttachmentUrlsResponse{}},
+	"POST /api/v1/attachments/{id}/check-access":                                          {&sharkfinv1.CheckAttachmentAccessRequest{}, &sharkfinv1.CheckAttachmentAccessResponse{}},
 	"GET /api/v1/wake/events":                                                             {nil, &sharkfinv1.WakeEvent{}},
 
 	"GET /api/v1/policy/shared":                      {nil, &policyv1.GetPolicyResponse{}},

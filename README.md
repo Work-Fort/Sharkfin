@@ -407,6 +407,25 @@ The web app has this at `/chat/storage`, the CLI under `sharkfin storage`. The t
 - **Freed space:** a file is deleted within about 10 minutes, once no message uses it. `estimated_reclaimable_bytes` is only an estimate, and only for callers who also have `sharkfin:storage:view`.
 - **Retention** is off until a policy with mode TTL is set, for the Fort or a channel. A channel's own policy wins over the Fort's; the Fort's reaches every channel that inherits it, also direct messages and private channels that whoever set it can't read. It runs every 10 minutes under the same rules as a prune. A write needs the revision that was read. Policies aren't part of `sharkfin backup`.
 
+### Checking a person's access for a service
+
+A service such as Flow can ask whether a person may read an attachment, for example before it copies the file for them (`workfort/sharkfin/v1/attachment_access.proto`):
+
+`POST /api/v1/attachments/{id}/check-access` with `{"issuer": "https://id.example.com", "subject": "1001"}`
+
+- `issuer` and `subject` are the exact `iss` and `sub` of an OIDC token that the service verified, never a username or an ID with a prefix. Sharkfin adds the prefix of an additional issuer itself. A missing, empty or unknown field gets `400`.
+- The answer is `{"allowed":true}`, or `{}` for no. It never says why, and has no filename, channel or URL. It holds for that moment only: ask again for each copy. Every response has `Cache-Control: private, no-store`.
+- **Allowed** means that the person has the `history` permission and may read the channel by the policy, and is a member if it is a private channel or a direct message, also as a super admin. An attachment that isn't sent yet is only for its uploader.
+- **Whatever isn't certain is a no:** a removed or unknown attachment, an issuer that isn't configured, an unknown or deactivated person, access that only a group in the person's login token could give, and access through a `team:` entry while the team list from Hive is missing or out of date.
+- The caller must be a service account of this server and needs the capability `sharkfin:attachments:check_access` **by name** in a `sharkfin` rule of the policy, also before the rules are activated. Everyone else gets `403`: people and agents even with the grant, and admins, super admins and wildcards without it:
+
+```jsonc
+"groups": {"services": ["flow"]}, // it must be in some group to sign in at all
+"sharkfin": [{"id": "flow-files", "principals": ["flow"], "capabilities": ["sharkfin:attachments:check_access"]}]
+```
+
+The log has a line `audit: attachment access check` for each answer, with the service, issuer, subject, attachment ID and `allowed`.
+
 ### Public links
 
 A public link lets anyone fetch one attachment without signing in, until it expires (5 minutes to 90 days) or is revoked.

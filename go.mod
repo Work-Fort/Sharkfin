@@ -6,7 +6,7 @@ require (
 	filippo.io/age v1.3.1
 	github.com/HugoSmits86/nativewebp v1.3.0
 	github.com/Work-Fort/Passport/go/service-auth v0.1.0
-	github.com/Work-Fort/Proto v0.142.0
+	github.com/Work-Fort/Proto v0.148.1-0.20261230053045-802d6beea032
 	github.com/aws/aws-sdk-go-v2 v1.41.5
 	github.com/aws/aws-sdk-go-v2/credentials v1.19.11
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.97.3
