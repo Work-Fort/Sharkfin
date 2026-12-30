@@ -90,6 +90,39 @@ async function dragTo(page: Page, from: Locator, to: Locator, part: number) {
   await page.mouse.move(b.x + 64, b.y + b.height * part, { steps: 4 });
 }
 
+/** Makes the next change fail, and returns the notice that says so. */
+async function failedMove(page: Page, scope: Page | Locator) {
+  await page.route('**/me/sidebar-order/*', (route) => route.fulfill({ status: 500, body: 'no' }));
+  await row(scope, 'music').click({ button: 'right' });
+  await item(scope, 'Move up').click();
+  const notice = scope.locator('.sf-sidebar__order-error').filter({ visible: true });
+  await expect(notice.locator('void-alert-description')).toHaveText('Could not save channel order.');
+  return notice;
+}
+
+/** The notice looks the same wherever the list is scrolled to: no row shows through it. */
+async function expectNothingShowsThrough(page: Page, notice: Locator) {
+  const scrollTo = (y: number) =>
+    notice.evaluate((el, top) => {
+      let box: HTMLElement | null = el as HTMLElement;
+      while (box && !(box.scrollHeight > box.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(box).overflowY))) {
+        box = box.parentElement ?? ((box.getRootNode() as ShadowRoot).host as HTMLElement | undefined) ?? null;
+      }
+      if (!box) throw new Error('nothing scrolls');
+      box.scrollTop = top;
+      return box.scrollTop;
+    }, y);
+  await page.mouse.move(0, 0);
+  const end = await scrollTo(100_000);
+  expect(end, 'the list scrolls').toBeGreaterThan(40);
+  const looks: string[] = [];
+  for (const y of [end, end - 9, end - 17, end - 26]) {
+    await scrollTo(y);
+    looks.push((await notice.screenshot({ animations: 'disabled' })).toString('base64'));
+  }
+  expect(new Set(looks).size, 'looks of the notice').toBe(1);
+}
+
 async function shot(page: Page, name: string) {
   if (!SHOTS) return;
   mkdirSync(SHOTS, { recursive: true });
@@ -259,6 +292,19 @@ test('unread messages, mentions, stars and new sub-channels leave the sorted one
   await expect(labels(page)).toHaveText(['music', 'budget', 'casting', 'art', 'editing', 'zoo']);
 });
 
+test('an open menu stays open when someone creates a sub-channel next to it', async ({ page }) => {
+  await open(page);
+  await row(page, 'casting').click({ button: 'right' });
+  await expect(item(page, 'Move up')).toBeFocused();
+  await addChild('art');
+  await expect(labels(page)).toHaveText(['art', 'budget', 'casting', 'editing', 'music']);
+  await expect(item(page, 'Move up')).toBeFocused();
+  const done = saved(page);
+  await page.keyboard.press('Enter');
+  await done;
+  await expect(labels(page)).toHaveText(['art', 'casting', 'budget', 'editing', 'music']);
+});
+
 test('a change on another device is kept, and a failed one is undone with a notice', async ({ page, context }) => {
   await open(page);
   const other = await context.newPage();
@@ -269,13 +315,10 @@ test('a change on another device is kept, and a failed one is undone with a noti
   const both = ['casting', 'budget', 'music', 'editing'];
   await expect(labels(page)).toHaveText(both);
 
-  await page.route('**/api/v1/me/sidebar-order/*', (route) => route.fulfill({ status: 500, body: 'no' }));
-  await row(page, 'editing').hover();
-  await row(page, 'editing').locator('.sf-channel__menu void-button').click();
-  await item(page, 'Move up').click();
-  const notice = page.locator('.sf-sidebar__order-error').filter({ visible: true });
-  await expect(notice.locator('void-alert-description')).toHaveText('Could not save channel order.');
+  await page.setViewportSize({ width: 1280, height: 560 });
+  const notice = await failedMove(page, page);
   await expect(labels(page)).toHaveText(both);
+  await expectNothingShowsThrough(page, notice);
   await shot(page, 'standalone-desktop-error');
   await notice.getByRole('button', { name: 'Dismiss' }).click();
   await expect(notice).toHaveCount(0);
@@ -311,6 +354,11 @@ test.describe('on a phone', () => {
     await expect(labels(drawer)).toHaveText(['budget', 'casting', 'music', 'editing']);
     // The drawer stays: no channel was opened.
     await expect(row(drawer, 'music')).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 520 });
+    const notice = await failedMove(page, drawer);
+    await expectNothingShowsThrough(page, notice);
+    await shot(page, 'standalone-phone-error');
   });
 });
 
@@ -333,6 +381,10 @@ for (const [name, host] of Object.entries({ 'this Voidable': {}, 'Voidable 0.48'
     await done;
     await expect(labels(sidebar)).toHaveText(['editing', 'budget', 'casting', 'music']);
     expect(errors).toEqual([]);
+
+    await page.setViewportSize({ width: 1280, height: 520 });
+    await expectNothingShowsThrough(page, await failedMove(page, sidebar));
+    if (name === 'this Voidable') await shot(page, 'scope-desktop-error');
   });
 }
 

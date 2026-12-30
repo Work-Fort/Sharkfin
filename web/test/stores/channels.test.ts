@@ -24,6 +24,34 @@ describe('createChannelStore', () => {
     ]);
   });
 
+  it('keeps the objects of channels that a refresh did not change', async () => {
+    const client = createMockClient();
+    const list = () => [
+      { name: 'dev', uuid: 'd', public: true, member: true, aliases: ['old'], team: { id: 't', slug: 'core', name: 'Core' } },
+      { name: 'dev-api', uuid: 'a', public: true, member: true, parentName: 'dev', parentUuid: 'd' },
+    ];
+    client.channels.mockImplementation(async () => list());
+    let store!: ReturnType<typeof createChannelStore>;
+    createRoot(() => {
+      store = createChannelStore(client);
+    });
+    await flushPromises();
+    const [dev, api] = store.channels();
+
+    const added = { name: 'dev-web', uuid: 'w', public: true, member: true, parentName: 'dev', parentUuid: 'd' };
+    client.channels.mockResolvedValue([list()[0], { ...list()[1], starred: true }, added]);
+    await store.refreshChannels();
+    await flushPromises();
+    expect(store.channels()[0]).toBe(dev);
+    expect(store.channels()[1]).not.toBe(api);
+    expect(store.channels()[1]).toEqual({ ...list()[1], starred: true });
+    expect(store.channels()[2]).toEqual(added);
+    client.channels.mockResolvedValue([{ ...list()[0], aliases: [] }]);
+    await store.refreshChannels();
+    await flushPromises();
+    expect(store.channels()).toEqual([{ ...list()[0], aliases: [] }]);
+  });
+
   it('defaults active channel to empty string', () => {
     const client = createMockClient();
     let store!: ReturnType<typeof createChannelStore>;

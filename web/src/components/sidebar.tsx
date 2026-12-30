@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createEffect, createSignal, createMemo, For, onSettled, Show } from 'solid-js';
+import { createEffect, createSignal, createMemo, For, onSettled, Show, untrack } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Channel, ChannelTeam, DM, UnreadCount, User } from '@workfort/sharkfin-client';
 import {
@@ -366,22 +366,24 @@ export function ChannelSidebar(props: SidebarProps) {
   };
 
   /** A top-level channel with its sub-channels, the same in the plain list and in a team's section. */
-  const renderNode = (node: ChannelTreeNode) => {
-    const ch = node.channel;
-    const hasChildren = node.children.length > 0;
+  const renderNode = (node: () => ChannelTreeNode) => {
+    // The rows are keyed by it. The sub-channels can change under the row, which stays in place then.
+    const ch = untrack(node).channel;
+    const children = () => node().children;
+    const hasChildren = createMemo(() => children().length > 0);
     const hasActiveChild = createMemo(() =>
-      node.children.some((c) => c.name === selectedChannel()),
+      children().some((c) => c.name === selectedChannel()),
     );
     const isExpanded = createMemo(
       () =>
-        hasChildren &&
-        (node.autoExpand || hasActiveChild() || !collapsedParents().has(ch.name)),
+        hasChildren() &&
+        (node().autoExpand || hasActiveChild() || !collapsedParents().has(ch.name)),
     );
-    const rankedChildren = createMemo(() => rankChildren(node.children, props.order?.childOrder), { equals: sameItems });
-    const childUnread = createMemo(() => sumUnreads(node.children, unreadMap()));
+    const rankedChildren = createMemo(() => rankChildren(children(), props.order?.childOrder), { equals: sameItems });
+    const childUnread = createMemo(() => sumUnreads(children(), unreadMap()));
 
     const chevron = (
-      <Show when={hasChildren}>
+      <Show when={hasChildren()}>
         <Chevron
           expanded={isExpanded()}
           label={`sub-channels for #${ch.name}`}
@@ -390,7 +392,7 @@ export function ChannelSidebar(props: SidebarProps) {
       </Show>
     );
     const rollup = (
-      <Show when={hasChildren && !isExpanded()}>
+      <Show when={hasChildren() && !isExpanded()}>
         <UnreadBadge count={childUnread()} where="in sub-channels" />
       </Show>
     );
@@ -400,7 +402,9 @@ export function ChannelSidebar(props: SidebarProps) {
         {/* Top-level rows show the display name or the full name, so an orphaned sub-channel keeps its context. */}
         {renderChannelRow(ch, {
           label: channelLabel(ch),
-          class: hasChildren ? 'sf-channel-item sf-channel-item--parent' : 'sf-channel-item',
+          get class() {
+            return hasChildren() ? 'sf-channel-item sf-channel-item--parent' : 'sf-channel-item';
+          },
           before: chevron,
           after: rollup,
         })}
@@ -632,12 +636,14 @@ export function ChannelSidebar(props: SidebarProps) {
           <void-tabs-content value="channels">
             <div class="sf-sidebar__panel">
               <Show when={props.order?.failed()}>
-                <void-alert class="sf-sidebar__order-error" color="error">
-                  <void-alert-description>Could not save channel order.</void-alert-description>
-                  <void-alert-close>
-                    <button type="button" aria-label="Dismiss" onClick={() => props.order?.dismissFailure()}>×</button>
-                  </void-alert-close>
-                </void-alert>
+                <div class="sf-sidebar__order-error">
+                  <void-alert color="error">
+                    <void-alert-description>Could not save channel order.</void-alert-description>
+                    <void-alert-close>
+                      <button type="button" aria-label="Dismiss" onClick={() => props.order?.dismissFailure()}>×</button>
+                    </void-alert-close>
+                  </void-alert>
+                </div>
               </Show>
               <Show when={canCreateChannel()}>
                 <div class="sf-sidebar__tab-action">
@@ -669,7 +675,7 @@ export function ChannelSidebar(props: SidebarProps) {
                         <h3>Channels</h3>
                       </div>
                       <void-list aria-label="Channels">
-                        <For each={channelTree()}>{renderNode}</For>
+                        <For each={channelTree()} keyed={(n) => n.channel}>{renderNode}</For>
                       </void-list>
                     </div>
                   }

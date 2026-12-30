@@ -78,6 +78,55 @@ describe('sorting sub-channels in the sidebar', () => {
     expect(children()).toEqual(['dev-aaa', 'dev-api', 'dev-docs', 'dev-web']);
   });
 
+  it('keeps the rows, and so an open menu, when a sub-channel is created next to them', () => {
+    const { el, row, menu, open, children, setChannels } = setup(['web', 'api', 'docs']);
+    const names = ['dev-web', 'dev-api', 'dev-docs'];
+    const before = names.map(row);
+    const parent = el.querySelector('[data-channel="dev"]');
+    open('dev-api');
+    setChannels((prev) => [...prev, sub('aaa')]);
+    flush();
+    expect(children()).toEqual([...names, 'dev-aaa']);
+    names.forEach((name, i) => expect(row(name), name).toBe(before[i]));
+    expect(el.querySelector('[data-channel="dev"]')).toBe(parent);
+    expect(menu('dev-api')!.querySelectorAll('void-dropdown-menu-item')).toHaveLength(3);
+  });
+
+  it('gives an only sub-channel its menu, and a channel its first sub-channel, in the same rows', () => {
+    const { el, row, menu, setChannels } = setup();
+    const only = row('ops-only');
+    const ops = el.querySelector('[data-channel="ops"]')!;
+    const second = { ...sub('two'), name: 'ops-two', parentName: 'ops', parentUuid: 'ops' };
+    setChannels((prev) => [...prev, second]);
+    flush();
+    expect(row('ops-only')).toBe(only);
+    expect(menu('ops-only')).not.toBeNull();
+    setChannels((prev) => prev.filter((c) => c.parentName !== 'ops'));
+    flush();
+    expect(el.querySelector('[data-channel="ops"]')).toBe(ops);
+    expect(ops.classList.contains('sf-channel-item--parent')).toBe(false);
+    expect(ops.querySelector('.sf-channel__chevron')).toBeNull();
+    setChannels((prev) => [...prev, second]);
+    flush();
+    expect(ops.classList.contains('sf-channel-item--parent')).toBe(true);
+    expect(ops.querySelector('.sf-channel__chevron')).not.toBeNull();
+    expect(row('ops-two')).not.toBeNull();
+  });
+
+  it('keeps the rows in a team section too', () => {
+    const { el, row, open, setChannels } = setup();
+    const team = { id: 't1', slug: 'core', name: 'Core' } as Channel['team'];
+    setChannels((prev) => prev.map((c) => (c.name.startsWith('dev') ? { ...c, team } : c)));
+    flush();
+    expect(el.querySelector('.sf-team [data-channel="dev-api"]')).toBe(row('dev-api'));
+    const before = row('dev-api');
+    open('dev-api');
+    setChannels((prev) => [...prev, sub('aaa', { team })]);
+    flush();
+    expect(row('dev-aaa')).not.toBeNull();
+    expect(row('dev-api')).toBe(before);
+  });
+
   it('has the exact menu, inside the row, with what is not possible disabled', () => {
     const { row, menu, open } = setup();
     expect(row('dev-api').contains(menu('dev-api'))).toBe(true);

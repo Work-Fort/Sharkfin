@@ -33,6 +33,27 @@ export interface NotifyChange {
   critical?: boolean;
 }
 
+/** Whether two values from the server say the same. A field that is undefined counts as absent. */
+function sameData(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b) return false;
+  const [x, y] = [a as Record<string, unknown>, b as Record<string, unknown>];
+  return [...new Set([...Object.keys(x), ...Object.keys(y)])].every((key) => sameData(x[key], y[key]));
+}
+
+/**
+ * The new list with the previous objects of the channels that did not change. Rows are keyed by them, so a refresh
+ * leaves a row, and what is open or focused in it, in place.
+ */
+function reuseChannels(previous: Channel[], next: Channel[]): Channel[] {
+  const keyOf = (ch: Channel) => ch.uuid || ch.name;
+  const before = new Map(previous.map((ch) => [keyOf(ch), ch]));
+  return next.map((ch) => {
+    const old = before.get(keyOf(ch));
+    return old && sameData(old, ch) ? old : ch;
+  });
+}
+
 export function createChannelStore(client: SharkfinClient) {
   const [channels, setRawChannels] = createSignal<Channel[]>([]);
   const [activeChannel, setRawActiveChannel] = createSignal('');
@@ -96,7 +117,7 @@ export function createChannelStore(client: SharkfinClient) {
   function setChannels(next: Channel[] | ((prev: Channel[]) => Channel[])) {
     // Reads lag writes, so take the list being written rather than channels().
     let updated: Channel[] = [];
-    setRawChannels((prev) => (updated = typeof next === 'function' ? next(prev) : next));
+    setRawChannels((prev) => (updated = reuseChannels(prev, typeof next === 'function' ? next(prev) : next)));
 
     const curName = activeChannel();
     if (!curName) return;

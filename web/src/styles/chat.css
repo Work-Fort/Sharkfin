@@ -318,11 +318,18 @@ void-list-item.sf-channel-item--child {
 .sf-channel-item[data-drop='after'] {
   box-shadow: inset 0 -2px 0 var(--void-color-accent);
 }
-/* In view wherever the list is scrolled to. */
+/* In view wherever the list is scrolled to. The alert's tint lets through what is behind it, so this covers the rows. */
 .sf-sidebar__order-error {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 2;
+  --_sf-behind: var(--void-color-bg);
+  background: var(--_sf-behind);
+  /* The list can start at a fraction of a pixel, where a sliver of a row would show. */
+  box-shadow: 0 -1px 0 var(--_sf-behind);
+}
+void-drawer .sf-sidebar__order-error {
+  --_sf-behind: var(--void-float-surface, var(--void-color-bg));
 }
 .sf-star--on {
   color: var(--void-color-warning);
