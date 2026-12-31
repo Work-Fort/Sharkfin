@@ -4,7 +4,9 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { channelWith, archiveChannel, postFiles, type ViewerFile } from './image-viewer';
 import { fixture } from './files';
-import { getConfig, openScopeHost } from './scope-host';
+import { BFF, getConfig, openScopeHost } from './scope-host';
+import { SESSION_COOKIE, startScopeBff } from './scope-bff';
+import { routeUntilClosed } from './route';
 
 const MARKDOWN: ViewerFile = {
   name: 'release-notes.md',
@@ -196,6 +198,19 @@ const NOTES: ViewerFile = { ...MARKDOWN, name: 'meeting-notes.md' };
 const LONG: ViewerFile = { ...MARKDOWN, name: 'a-very-long-name-for-the-minutes-of-the-quarterly-planning-meeting.md' };
 const SHOTS = process.env.DOC_CARD_SHOTS_DIR;
 
+/** Screenshots of the open viewer for the visual review, in both colour schemes, when DOC_CARD_SHOTS_DIR is set. */
+async function shoot(page: Page, name: string): Promise<void> {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((t) => {
+      document.documentElement.dataset.theme = t;
+    }, theme);
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}-${theme}.png` });
+  }
+}
+
 test.describe('document viewer', () => {
   test('View and Download are inside the card of their file', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -283,4 +298,53 @@ test.describe('document viewer', () => {
       expect(errors).toEqual([]);
     });
   }
+
+  // Scope answers 401 to a request for a file without its session cookie.
+  test('DocumentViewerLoadsMarkdownThroughCookieGatedProxy', async ({ page }) => {
+    const file: ViewerFile = { ...MARKDOWN, name: 'design-guide.md', mimeType: 'text/plain' };
+    const channel = await channelWithFiles([file]);
+    const bff = await startScopeBff(getConfig().daemonAddr);
+    try {
+      const origin = `http://${bff.addr}`;
+      const cookie = { ...SESSION_COOKIE, url: origin, httpOnly: true, sameSite: 'Lax' as const };
+      await page.context().addCookies([cookie]);
+      const errors = await openScopeHost(page, { addr: bff.addr, token: tokens().reader, channel });
+      // Past the host page's own route: the browser asks the server itself, with the cookies the fetch allows.
+      await routeUntilClosed(page, `${origin}${BFF}/media/**`, (route) => route.continue());
+
+      const dialog = await view(page, file.name);
+      await expect(dialog.getByRole('heading', { name: 'Release notes' })).toBeVisible();
+      await expect(dialog.locator('strong')).toHaveText('Faster');
+      await expect(dialog.getByRole('alert')).toHaveCount(0);
+      expect(bff.mediaStatuses).toEqual([200]);
+      await shoot(page, 'markdown');
+      await closeWithEscape(page, file.name);
+
+      // Signed out, the file is refused. Try again and Download look alike, and Try again loads it once signed in.
+      await page.context().clearCookies();
+      await view(page, file.name);
+      await expect(dialog.getByRole('alert')).toHaveText("This file couldn't be loaded.");
+      expect(bff.mediaStatuses).toEqual([200, 401, 401]);
+      const actions = dialog.locator('.sf-doc-state__actions void-button');
+      await expect(actions).toHaveText(['Try again', 'Download']);
+      const borders = await actions.evaluateAll((els) =>
+        els.map((el) => {
+          const s = getComputedStyle(el);
+          return { style: s.borderTopStyle, width: s.borderTopWidth, color: s.borderTopColor };
+        }),
+      );
+      expect(borders[0]).toEqual(borders[1]);
+      expect(borders[0]!.style).toBe('solid');
+      expect(parseFloat(borders[0]!.width)).toBeGreaterThan(0);
+      expect(borders[0]!.color).not.toBe('rgba(0, 0, 0, 0)');
+      await shoot(page, 'failed');
+      await page.context().addCookies([cookie]);
+      await dialog.getByRole('button', { name: 'Try again' }).click();
+      await expect(dialog.getByRole('heading', { name: 'Release notes' })).toBeVisible();
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+      await bff.close();
+    }
+  });
 });

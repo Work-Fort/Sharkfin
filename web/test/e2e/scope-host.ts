@@ -150,6 +150,8 @@ function hostHtml(old: boolean, muted: boolean): string {
 }
 
 export interface HostOptions {
+  /** Where the host page and the daemon behind it are served, if not at the daemon itself (see scope-bff.ts). */
+  addr?: string;
   /** Who is signed in; alice by default. */
   token?: string;
   channel?: string;
@@ -172,8 +174,8 @@ export interface HostOptions {
 /** Opens a channel in the host page, as alice in the lounge unless told otherwise. Returns the page's errors, which keep coming in. */
 export async function openScopeHost(page: Page, options: HostOptions = {}): Promise<string[]> {
   const { daemonAddr, aliceToken } = getConfig();
-  const { token = aliceToken, channel = 'lounge', seq, oldTheme = false, oldVoidable = false, scopeVoidable = false, filledGhostVoidable = false, quietGhostVoidable = false, notificationsMuted = false } = options;
-  const origin = `http://${daemonAddr}`;
+  const { addr = daemonAddr, token = aliceToken, channel = 'lounge', seq, oldTheme = false, oldVoidable = false, scopeVoidable = false, filledGhostVoidable = false, quietGhostVoidable = false, notificationsMuted = false } = options;
+  const origin = `http://${addr}`;
   const hostVersion: VoidableVersion | null = quietGhostVoidable ? QUIET_GHOST_VOIDABLE : filledGhostVoidable ? FILLED_GHOST_VOIDABLE : scopeVoidable ? SCOPE_VOIDABLE : oldVoidable ? OLD_VOIDABLE : null;
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
