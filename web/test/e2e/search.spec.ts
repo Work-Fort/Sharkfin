@@ -173,3 +173,68 @@ for (const host of ['standalone', 'scope'] as const) {
     await expect(filter).toHaveValue(channel);
   });
 }
+
+for (const host of ['standalone', 'scope'] as const) {
+  test(`SearchDialogUsesTwoColumnFiltersAndFilledSearchButton (${host})`, async ({ page }) => {
+    await page.setViewportSize(VIEWPORTS.desktop);
+    if (host === 'scope') {
+      await openScopeHost(page, { token: me(), channel: 'lounge' });
+    } else {
+      await page.setExtraHTTPHeaders({ Authorization: `Bearer ${me()}` });
+      await page.goto(`http://${getConfig().daemonAddr}/?channel=lounge`);
+    }
+    await page.locator('.sf-sidebar__search-item:visible').click();
+    const dialog = page.locator('void-dialog.sf-search');
+    const words = dialog.getByRole('searchbox', { name: 'Search messages' });
+    await expect(words).toBeFocused();
+    await words.fill('release');
+
+    const fields = dialog.locator('.sf-search__filters > void-field');
+    await expect(fields).toHaveCount(4);
+    const labels = await fields.evaluateAll((els) => els.map((el) => el.getAttribute('label') ?? (el as any).label));
+    expect(labels).toEqual(['Channel', 'From', 'After', 'Before']);
+    const boxes = () =>
+      fields.evaluateAll((els) =>
+        els.map((el) => {
+          const { x, y, width, height, right, bottom } = el.getBoundingClientRect();
+          return { x, y, width, height, right, bottom };
+        }),
+      );
+
+    // Channel and From, then After and Before: two columns of the same width, 24px (1.5rem) apart. Scope's root font
+    // is smaller, and the gap with it. The dialog grows as it opens, so wait for its full size.
+    const gap = host === 'scope' ? 1.5 * (await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))) : 24;
+    await expect
+      .poll(async () => {
+        const [left, right] = await boxes();
+        return Math.abs(right.x - left.right - gap);
+      })
+      .toBeLessThan(0.1);
+    const [channel, from, after, before] = await boxes();
+    for (const [left, right] of [[channel, from], [after, before]]) {
+      expect(Math.abs(left.y - right.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(right.x - left.right - gap)).toBeLessThanOrEqual(1);
+      expect(Math.abs(left.width - right.width)).toBeLessThanOrEqual(1);
+    }
+    expect(Math.abs(channel.x - after.x)).toBeLessThanOrEqual(1);
+    expect(after.y).toBeGreaterThanOrEqual(channel.bottom);
+
+    // Search is the filled, primary button.
+    const button = dialog.locator('.sf-search__query > void-button');
+    await expect(button).toHaveText('Search');
+    await expect(button).toHaveAttribute('variant', 'filled');
+    const background = await button.evaluate((el) => {
+      const inner = el.shadowRoot?.querySelector('button') ?? el.querySelector('button') ?? el;
+      return [inner, el].map((e) => getComputedStyle(e).backgroundColor);
+    });
+    expect(background.some((c) => c !== 'rgba(0, 0, 0, 0)' && c !== 'transparent'), background.join()).toBe(true);
+    await shots(page, `${host}-filters`);
+
+    // One column on a phone, in the same order.
+    await page.setViewportSize(VIEWPORTS.phone);
+    await expect.poll(async () => new Set((await boxes()).map((b) => Math.round(b.x))).size).toBe(1);
+    const stacked = await boxes();
+    for (let i = 1; i < stacked.length; i++) expect(stacked[i].y).toBeGreaterThanOrEqual(stacked[i - 1].bottom);
+    for (const b of stacked) expect(b.right).toBeLessThanOrEqual(VIEWPORTS.phone.width);
+  });
+}
