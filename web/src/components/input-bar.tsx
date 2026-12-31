@@ -344,9 +344,10 @@ export function InputBar(props: InputBarProps) {
   let pointerAt = '';
   const markHovered = (e: PointerEvent & { currentTarget: HTMLElement }) => {
     if (e.pointerType === 'touch' || !slashList()) return;
-    // Rows scrolling under a resting mouse also send this event: the arrow keys keep the mark then.
+    // A list opening or scrolling under a resting mouse also sends this event. The mark stays then: Enter
+    // must not run a command nobody pointed at.
     const at = `${e.clientX},${e.clientY}`;
-    if (at === pointerAt) return;
+    if (at === pointerAt || (!e.movementX && !e.movementY)) return;
     pointerAt = at;
     const row = (e.target as Element).closest('void-option');
     const ta = getTextarea();

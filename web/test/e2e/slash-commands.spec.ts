@@ -598,15 +598,40 @@ test('SlashMenuShows52pxRowsAppIconsAndSharedHighlight', async ({ page }) => {
   // The arrow keys scroll the marked row into view, and Enter takes it.
   for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowUp');
   await expectMarked('quotas');
-  await expect(options(page).nth(0)).toBeInViewport({ ratio: 1 });
+  expect(await list(page).evaluate((el) => el.scrollTop)).toBe(0);
+
+  // A list that opens under a resting mouse marks its first row, not the one under the mouse.
+  const third = (await options(page).nth(3).boundingBox())!;
+  await page.keyboard.press('Backspace');
+  await expect(list(page)).toBeHidden();
+  await page.mouse.move(third.x + 300, third.y + 26);
+  await page.keyboard.type('/');
+  await expect(list(page)).toBeVisible();
+  await page.waitForTimeout(300);
+  await expectMarked('quotas');
+  await page.mouse.move(third.x + 304, third.y + 26);
+  await expectMarked('cluster');
+  await options(page).nth(0).hover();
+  await expectMarked('quotas');
 
   if (test.info().project.name === 'chromium') {
     mkdirSync(SHOTS, { recursive: true });
     for (const theme of ['dark', 'light']) {
       await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      await page.waitForTimeout(500); // colours fade
       await page.screenshot({ path: join(SHOTS, `slash-menu-1440x900-${theme}.png`) });
     }
   }
+  // A phone keeps the same rows, inside its screen.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => {
+    const r = (await list(page).boundingBox())!;
+    return r.x >= 0 && r.x + r.width <= 390;
+  }).toBe(true);
+  expect(await list(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await shot(page, 'slash-menu-phone', 'light');
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(box(page)).toHaveValue('/roster ');

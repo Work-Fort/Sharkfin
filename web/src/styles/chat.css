@@ -3134,6 +3134,7 @@ void-compose-input-suggestions > void-option[active] {
   --sf-slash-pad: 0.375rem;
   max-block-size: calc(6 * var(--sf-slash-row) + 2 * var(--sf-slash-pad) + 2 * var(--void-float-border-width, 1px));
   padding: var(--sf-slash-pad);
+  scroll-padding-block: var(--sf-slash-pad);
   overscroll-behavior: contain;
 }
 .sf-slash > void-option {
@@ -3143,6 +3144,7 @@ void-compose-input-suggestions > void-option[active] {
   margin-inline: 0;
   padding-block: 0;
   gap: var(--void-space-3);
+  font-size: var(--void-text-base);
   transition: none;
 }
 /* One highlight for the arrow keys and the mouse: pointing at a row marks it (input-bar.tsx), so :hover draws nothing. */
@@ -3168,6 +3170,7 @@ void-compose-input-suggestions > void-option[active] {
   min-width: 0;
 }
 .sf-slash__command > .sf-autocomplete__name {
+  font-size: inherit;
   flex-shrink: 0;
   max-width: 100%;
   font-weight: var(--void-weight-semibold, 600);
@@ -3186,7 +3189,7 @@ void-compose-input-suggestions > void-option[active] {
 }
 .sf-slash__app {
   flex-shrink: 0;
-  font-size: var(--void-text-xs);
+  font-size: var(--void-text-sm);
   text-align: end;
 }
 @media (min-width: 641px) {
