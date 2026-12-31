@@ -9,6 +9,7 @@ import { holdStateLabel, holdTargetOf, isOpenHold } from '../lib/holds';
 import type { HoldStore } from '../stores/holds';
 import { AgentHold } from './agent-hold';
 import { IdentityBadge } from './identity-badge';
+import { carryHover } from '../lib/carry-hover';
 import { domEvent, voidEvents } from '../lib/void-events';
 
 interface UserCardProps {
@@ -126,12 +127,17 @@ function HoverCard(props: HoverCardProps & { children: JSX.Element }) {
   const [open, setOpen] = createSignal(false);
   // Made once: the card goes around the element already in the page.
   const trigger = props.trigger(() => (open() ? id : undefined));
+  const hover = carryHover();
+  const onCard = voidEvents('void-hover-card', { 'void-open': () => setOpen(true), 'void-close': () => setOpen(false) });
   return (
-    <Show when={props.ready ?? true} fallback={<span class="sf-lazy-trigger sf-lazy-trigger--card">{trigger}</span>}>
+    <Show when={props.ready ?? true} fallback={<span class="sf-lazy-trigger sf-lazy-trigger--card" ref={hover.bare}>{trigger}</span>}>
       <void-hover-card
         side="bottom"
         align="start"
-        ref={voidEvents('void-hover-card', { 'void-open': () => setOpen(true), 'void-close': () => setOpen(false) })}
+        ref={(el) => {
+          onCard(el);
+          hover.mounted(el);
+        }}
       >
         <void-hover-card-trigger>{trigger}</void-hover-card-trigger>
         {/* A mention can sit inside a link: clicking its card must not follow it. */}
