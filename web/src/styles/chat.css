@@ -136,9 +136,7 @@
   gap: var(--void-space-xs);
 }
 .sf-sidebar__feed-icon {
-  min-width: 15px;
-  text-align: center;
-  font-size: var(--void-text-md);
+  flex-shrink: 0;
   color: var(--void-color-text-muted);
 }
 .sf-sidebar__feed-label {
