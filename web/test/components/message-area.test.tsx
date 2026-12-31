@@ -226,6 +226,17 @@ describe('MessageArea', () => {
     expect(scrollTopVal).toBe(1400);
   });
 
+  it('mounts action bars only where the keyboard can get next: both ends, and around the focused message', () => {
+    const msgs = [1, 2, 3, 4, 5, 6, 7, 8].map((id): Msg => ({ id, seq: id, from: 'alice', body: `m${id}`, sentAt: '2026-12-12T00:00:00Z' }));
+    const el = renderInto(() => <MessageArea channel="general" messages={msgs} currentUsername="me" />);
+    flush();
+    const bars = () =>
+      [...el.querySelectorAll<HTMLElement>('.sf-msg')].filter((m) => m.querySelector('.sf-msg__actions')).map((m) => Number(m.dataset.messageId));
+    expect(bars()).toEqual([1, 8]);
+    el.querySelector('[data-message-id="5"] time')!.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    expect(bars()).toEqual([1, 4, 5, 6, 8]);
+  });
+
   describe('while a message\'s emoji picker or menu is open (#sharkfin#2496)', () => {
     function setup() {
       const msg = (id: number, from = 'alice'): Msg => ({ id, seq: id, from, body: `m${id}`, sentAt: '2026-12-12T00:00:00Z' });
@@ -240,6 +251,8 @@ describe('MessageArea', () => {
       Object.defineProperty(scroller, 'clientHeight', { value: 400 });
       Object.defineProperty(scroller, 'scrollHeight', { get: () => height });
       Object.defineProperty(scroller, 'scrollTop', { get: () => top, set: (v: number) => { top = Math.min(v, height - 400); } });
+      // The pointer is on the message whose picker or menu is opened.
+      el.querySelector('[data-message-id="2"]')!.dispatchEvent(new Event('pointerenter'));
       const popover = (kind: string) => el.querySelector(`[data-message-id="2"] .sf-msg__actions .sf-msg__${kind}-popover`)!;
       return {
         top: () => top,

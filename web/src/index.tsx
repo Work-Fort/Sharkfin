@@ -9,7 +9,7 @@ import { connectionState, getStores, loading, setCurrentUsername } from './store
 import type { Channel, ChannelTeam, UnreadCount } from '@workfort/sharkfin-client';
 import { getClient } from './client';
 import { availableTeams } from './lib/team-sections';
-import { Show, createEffect, createSignal, onSettled } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, onSettled, type Accessor } from 'solid-js';
 import { ensureSessionIdentity, sessionUsername } from './lib/session-identity';
 import { isAndroidShell, soundEnabled, toggleSound } from './lib/sound';
 import { syncMfeBusyAttribute } from './lib/rollout';
@@ -114,6 +114,11 @@ export function unmountSidebar(el: HTMLElement) {
   }
 }
 
+/** True from the first time `open` is: a dialog is mounted when it is first opened, and then stays, to close as usual. */
+function onceOpen(open: Accessor<boolean>): Accessor<boolean> {
+  return createMemo<boolean>((was) => Boolean(was || open()));
+}
+
 function SidebarLoaded() {
   const { channels, sidebarOrder, users, handles, unread, permissions, attachmentShares, customMedia, decisions } = getStores();
   const canHistory = () => permissions.can('history');
@@ -123,6 +128,10 @@ function SidebarLoaded() {
   /** Where the channel being created goes; null while the dialog is closed. */
   const [newChannel, setNewChannel] = createSignal<{ parent?: Channel; team?: ChannelTeam } | null>(null);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
+
+  const newChannelMounted = onceOpen(() => newChannel() !== null);
+  const dmDialogMounted = onceOpen(dmDialogOpen);
+  const settingsMounted = onceOpen(settingsOpen);
 
   async function handleDMSelect(username: string) {
     setDmDialogOpen(false);
@@ -172,44 +181,50 @@ function SidebarLoaded() {
         onToggleSound={isAndroidShell() ? undefined : () => toggleSound()}
         can={permissions.can}
       />
-      <CreateChannelDialog
-        open={newChannel() !== null}
-        parentChannel={newChannel()?.parent}
-        team={newChannel()?.team}
-        teams={permissions.can('set_channel_team') ? availableTeams(channels.channels(), channels.myTeams?.()) : []}
-        onCreate={handleCreateChannel}
-        onClose={() => setNewChannel(null)}
-      />
-      <DMDialog
-        users={users.users()}
-        currentUsername={username()}
-        open={dmDialogOpen()}
-        onSelect={handleDMSelect}
-        onClose={() => setDmDialogOpen(false)}
-      />
-      <SettingsDialog
-        open={settingsOpen()}
-        canAdminister={permissions.can('manage_roles')}
-        customMedia={customMedia}
-        canSetLimits={attachmentShares.canConfigure()}
-        channels={channels.channels()}
-        users={users.users()}
-        currentUsername={username()}
-        onGroupsChanged={() => void handles.refresh()}
-        onViewArchivedChannel={(ch) => {
-          channels.openArchivedChannel?.(ch);
-          setSettingsOpen(false);
-        }}
-        onChannelNotify={(ch, change) => channels.setChannelNotify(ch, change)}
-        onUsersChanged={() => {
-          getClient().users().then((u) => users.setUsers?.(u)).catch(() => {});
-        }}
-        onChannelsChanged={() => {
-          channels.refreshChannels().catch(() => {});
-        }}
-        onShareAddressSaved={() => void attachmentShares.refresh()}
-        onClose={() => setSettingsOpen(false)}
-      />
+      <Show when={newChannelMounted()}>
+        <CreateChannelDialog
+          open={newChannel() !== null}
+          parentChannel={newChannel()?.parent}
+          team={newChannel()?.team}
+          teams={permissions.can('set_channel_team') ? availableTeams(channels.channels(), channels.myTeams?.()) : []}
+          onCreate={handleCreateChannel}
+          onClose={() => setNewChannel(null)}
+        />
+      </Show>
+      <Show when={dmDialogMounted()}>
+        <DMDialog
+          users={users.users()}
+          currentUsername={username()}
+          open={dmDialogOpen()}
+          onSelect={handleDMSelect}
+          onClose={() => setDmDialogOpen(false)}
+        />
+      </Show>
+      <Show when={settingsMounted()}>
+        <SettingsDialog
+          open={settingsOpen()}
+          canAdminister={permissions.can('manage_roles')}
+          customMedia={customMedia}
+          canSetLimits={attachmentShares.canConfigure()}
+          channels={channels.channels()}
+          users={users.users()}
+          currentUsername={username()}
+          onGroupsChanged={() => void handles.refresh()}
+          onViewArchivedChannel={(ch) => {
+            channels.openArchivedChannel?.(ch);
+            setSettingsOpen(false);
+          }}
+          onChannelNotify={(ch, change) => channels.setChannelNotify(ch, change)}
+          onUsersChanged={() => {
+            getClient().users().then((u) => users.setUsers?.(u)).catch(() => {});
+          }}
+          onChannelsChanged={() => {
+            channels.refreshChannels().catch(() => {});
+          }}
+          onShareAddressSaved={() => void attachmentShares.refresh()}
+          onClose={() => setSettingsOpen(false)}
+        />
+      </Show>
     </>
   );
 }

@@ -116,40 +116,46 @@ export function UserCard(props: UserCardProps) {
 interface HoverCardProps {
   /** Builds the one element that opens the card. Gets the id describing it while open. */
   trigger: (describedBy: () => string | undefined) => JSX.Element;
+  /** False: only the trigger is in the page until this turns true. Default true. */
+  ready?: boolean;
 }
 
 /** Shows its children in the top layer on hover or focus of the trigger. */
 function HoverCard(props: HoverCardProps & { children: JSX.Element }) {
   const id = createUniqueId();
   const [open, setOpen] = createSignal(false);
+  // Made once: the card goes around the element already in the page.
+  const trigger = props.trigger(() => (open() ? id : undefined));
   return (
-    <void-hover-card
-      side="bottom"
-      align="start"
-      ref={voidEvents('void-hover-card', { 'void-open': () => setOpen(true), 'void-close': () => setOpen(false) })}
-    >
-      <void-hover-card-trigger>{props.trigger(() => (open() ? id : undefined))}</void-hover-card-trigger>
-      {/* A mention can sit inside a link: clicking its card must not follow it. */}
-      {/* Native: stopPropagation must also keep the click from a link's own native listener. */}
-      <void-hover-card-content
-        ref={domEvent('click', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-        })}
+    <Show when={props.ready ?? true} fallback={<span class="sf-lazy-trigger sf-lazy-trigger--card">{trigger}</span>}>
+      <void-hover-card
+        side="bottom"
+        align="start"
+        ref={voidEvents('void-hover-card', { 'void-open': () => setOpen(true), 'void-close': () => setOpen(false) })}
       >
-        {/* Rendered on demand: a long history holds two cards per message group, and one per mention. */}
-        <Show when={open()}>
-          <div id={id}>{props.children}</div>
-        </Show>
-      </void-hover-card-content>
-    </void-hover-card>
+        <void-hover-card-trigger>{trigger}</void-hover-card-trigger>
+        {/* A mention can sit inside a link: clicking its card must not follow it. */}
+        {/* Native: stopPropagation must also keep the click from a link's own native listener. */}
+        <void-hover-card-content
+          ref={domEvent('click', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          })}
+        >
+          {/* Rendered on demand: a long history holds two cards per message group, and one per mention. */}
+          <Show when={open()}>
+            <div id={id}>{props.children}</div>
+          </Show>
+        </void-hover-card-content>
+      </void-hover-card>
+    </Show>
   );
 }
 
 /** The sender's UserCard, on hover or focus of its trigger. */
 export function UserHoverCard(props: UserCardProps & HoverCardProps) {
   return (
-    <HoverCard trigger={props.trigger}>
+    <HoverCard trigger={props.trigger} ready={props.ready}>
       <UserCard
         username={props.username}
         type={props.type}
@@ -174,7 +180,7 @@ interface MentionHoverCardProps extends HoverCardProps {
 export function MentionHoverCard(props: MentionHoverCardProps) {
   const username = () => (props.handle ? props.handle.holder : props.name);
   return (
-    <HoverCard trigger={props.trigger}>
+    <HoverCard trigger={props.trigger} ready={props.ready}>
       <Show
         when={username()}
         fallback={

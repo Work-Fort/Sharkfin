@@ -695,15 +695,30 @@ function parseBlocks(lines: string[]): BlockNode[] {
   return blocks;
 }
 
-/** Parses a message body into structured GFM Markdown block AST nodes. */
-export function parseMarkdown(source: string): BlockNode[] {
+/** How many parsed texts are kept: a few channels' worth, so going back to one parses nothing again. */
+export const MARKDOWN_CACHE_SIZE = 500;
+/** Parsed texts by source, the least recently used first. */
+const parsedBySource = new Map<string, readonly BlockNode[]>();
+
+/**
+ * Parses a message body into structured GFM Markdown block AST nodes. The same text gives the same nodes, so they must
+ * not be changed.
+ */
+export function parseMarkdown(source: string): readonly BlockNode[] {
   if (!source) return [];
-  const normalized = source.replace(/\r\n?/g, '\n');
-  return parseBlocks(normalized.split('\n'));
+  let blocks = parsedBySource.get(source);
+  if (blocks) {
+    parsedBySource.delete(source);
+  } else {
+    blocks = parseBlocks(source.replace(/\r\n?/g, '\n').split('\n'));
+    if (parsedBySource.size >= MARKDOWN_CACHE_SIZE) parsedBySource.delete(parsedBySource.keys().next().value!);
+  }
+  parsedBySource.set(source, blocks);
+  return blocks;
 }
 
 /** The same blocks with `fix` applied to what is shown or used as it was written: code, its language and link addresses. */
-export function mapLiterals(blocks: BlockNode[], fix: (text: string) => string): BlockNode[] {
+export function mapLiterals(blocks: readonly BlockNode[], fix: (text: string) => string): BlockNode[] {
   const inlines = (nodes: InlineNode[]): InlineNode[] =>
     nodes.map((n) => {
       if (n.type === 'code') return { ...n, value: fix(n.value) };
@@ -737,7 +752,7 @@ export function mapLiterals(blocks: BlockNode[], fix: (text: string) => string):
 }
 
 /** Blocks as one run of inline nodes, a line for each, for a place that takes no blocks (a line-clamped caption). */
-export function flattenBlocks(blocks: BlockNode[]): InlineNode[] {
+export function flattenBlocks(blocks: readonly BlockNode[]): InlineNode[] {
   return joinLines(blocks.flatMap(blockLines));
 }
 
