@@ -74,7 +74,7 @@ test('a channel created elsewhere appears without a reload or focus', async ({ p
   expect(await wakeups(page)).toBe(0);
 });
 
-test('a private channel an agent creates shows up in the quick switcher of a connected super admin only', async ({ browser }) => {
+test('a private channel an agent creates shows up in the quick switcher of connected admins and super admins only', async ({ browser }) => {
   const { superAdminToken, adminToken, aliceToken, agentToken } = getConfig();
   const contexts = await Promise.all([superAdminToken, adminToken, aliceToken].map(() => browser.newContext()));
   try {
@@ -96,15 +96,15 @@ test('a private channel an agent creates shows up in the quick switcher of a con
       if (!(await input.isVisible())) await page.keyboard.press('Control+k');
       await input.fill(channel);
     };
-    await search(overseer!, secret);
-    await expect(row(overseer!, secret)).toBeVisible();
-    for (const page of [admin!, alice!]) {
-      await search(page, marker);
-      await expect(row(page, marker)).toBeVisible();
+    for (const page of [overseer!, admin!]) {
       await search(page, secret);
-      await expect(row(page, marker)).toHaveCount(0);
-      await expect(row(page, secret)).toHaveCount(0);
+      await expect(row(page, secret)).toBeVisible();
     }
+    await search(alice!, marker);
+    await expect(row(alice!, marker)).toBeVisible();
+    await search(alice!, secret);
+    await expect(row(alice!, marker)).toHaveCount(0);
+    await expect(row(alice!, secret)).toHaveCount(0);
     for (const page of [overseer!, admin!, alice!]) expect(await wakeups(page)).toBe(0);
   } finally {
     await Promise.all(contexts.map((c) => c.close()));

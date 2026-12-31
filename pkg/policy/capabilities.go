@@ -133,7 +133,7 @@ var Capabilities = []Capability{
 	{Name: CapChannelDefault, Label: "Set default channels", Description: "Choose the public channels new users join. A private channel needs an admin.", Category: "Channels", Aliases: []string{"set_default_channel"}, ScopeKey: ScopeChannel},
 	{Name: CapChannelShare, Label: "Share files publicly", Description: "Make links to a channel's files that work without signing in.", Category: "Channels", Aliases: []string{"share_media"}, Sensitive: true, ScopeKey: ScopeChannel, section: sectionChannels},
 
-	{Name: CapPolicyDelegate, Label: "Make routine policy changes", Description: "Change, roll back and activate the policy, and administer accounts, except for who is a super admin.", Category: "Administration", Aliases: []string{"manage_roles"}, Sensitive: true},
+	{Name: CapPolicyDelegate, Label: "Manage policy", Description: "Change, roll back and activate the policy, and administer accounts, except for who is a super admin.", Category: "Administration", Aliases: []string{"manage_roles"}, Sensitive: true},
 	{Name: CapPolicyAdmin, Label: "Administer the policy", Description: "Grant and revoke super admin rights, and make any other policy change.", Category: "Administration", Sensitive: true},
 	{Name: CapRoleManage, Label: "Manage roles", Description: "Create, change and delete database roles, while those still decide.", Category: "Administration", Sensitive: true},
 	{Name: CapKeyAdmin, Label: "Administer API keys", Description: "Issue and revoke API keys, except those of super admins or with their rights.", Category: "Administration", Sensitive: true},

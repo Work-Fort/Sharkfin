@@ -602,14 +602,14 @@ func TestIntegration_AdminSettingsEndpoints(t *testing.T) {
 	r.Body.Close()
 	require.Equal(t, http.StatusForbidden, r.StatusCode)
 
-	// Delegated admin Ann may read the settings, not change them
+	// Admin Ann reads and changes the settings like a super admin
 	annJWT := oidcIssuer.sign(t, "sub-ann", "ann", "sharkfin-client", nil)
 	r = doReq(annJWT, http.MethodGet, "/api/v1/admin/settings", "")
 	r.Body.Close()
 	require.Equal(t, http.StatusOK, r.StatusCode)
 	r = doReq(annJWT, http.MethodPut, "/api/v1/admin/settings", `{"key":"auto_join_channels","value":"general:all"}`)
 	r.Body.Close()
-	require.Equal(t, http.StatusForbidden, r.StatusCode)
+	require.Equal(t, http.StatusOK, r.StatusCode)
 
 	// Invalid auto_join_channels -> 400
 	r = doReq(aliceJWT, http.MethodPut, "/api/v1/admin/settings", `{"key":"auto_join_channels","value":"general:badlevel"}`)

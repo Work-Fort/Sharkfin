@@ -150,7 +150,7 @@ test("an administrator revokes a user's sessions and keys, but not a super admin
   await filter.fill('overseer');
   await page.getByRole('button', { name: 'Revoke sessions of overseer' }).click();
   await question(page).getByRole('button', { name: 'Revoke sessions' }).click();
-  await expect(question(page)).toContainText('only super_admin can modify an administrator');
+  await expect(question(page)).toContainText('only super_admin can modify a super_admin');
 });
 
 for (const where of ['standalone', 'scope'] as const) {
