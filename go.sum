@@ -8,10 +8,8 @@ github.com/HugoSmits86/nativewebp v1.3.0 h1:n1egtEzSV4KwFtealr7dzdYq1wI/uj/bOQ/Q
 github.com/HugoSmits86/nativewebp v1.3.0/go.mod h1:YNQuWenlVmSUUASVNhTDwf4d7FwYQGbGhklC8p72Vr8=
 github.com/Work-Fort/Passport/go/service-auth v0.1.0 h1:XvsHoCCr8fUvktbMlkPZAlYZosxfVbAycMZndBkmdS4=
 github.com/Work-Fort/Passport/go/service-auth v0.1.0/go.mod h1:lAXlkS7iOeRswc6ruJ+1wA7gpuBYHGQ0AElteNBIYyo=
-github.com/Work-Fort/Proto v0.181.1-0.20261231065753-640d36a315b2 h1:FgOs4448jhKgkKFoEEtjqZ9vMiaGjVdK2+z91Ldu2OU=
-github.com/Work-Fort/Proto v0.181.1-0.20261231065753-640d36a315b2/go.mod h1:1wTnVnVo1B7hNASQFwBfsbFXd09rQsmNz7JbuD/opz4=
-github.com/Work-Fort/Proto v0.182.0 h1:NvVl+8FTKleUc6DONiXt9kkFjS+HdUfKnEvuO6PVMz4=
-github.com/Work-Fort/Proto v0.182.0/go.mod h1:1wTnVnVo1B7hNASQFwBfsbFXd09rQsmNz7JbuD/opz4=
+github.com/Work-Fort/Proto v0.183.0 h1:Sfvw+ZctkAYmdHs4aWSECJzlr3d70k8I/FSreaJX4bw=
+github.com/Work-Fort/Proto v0.183.0/go.mod h1:1wTnVnVo1B7hNASQFwBfsbFXd09rQsmNz7JbuD/opz4=
 github.com/aws/aws-sdk-go-v2 v1.41.5 h1:dj5kopbwUsVUVFgO4Fi5BIT3t4WyqIDjGKCangnV/yY=
 github.com/aws/aws-sdk-go-v2 v1.41.5/go.mod h1:mwsPRE8ceUUpiTgF7QmQIJ7lgsKUPQOUl3o72QBrE1o=
 github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.8 h1:eBMB84YGghSocM7PsjmmPffTa+1FBUeNvGvFou6V/4o=

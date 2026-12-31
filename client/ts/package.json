@@ -32,7 +32,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@workfort/proto": "0.182.0"
+    "@workfort/proto": "0.183.0"
   },
   "devDependencies": {
     "tsup": "^8.0.0",
