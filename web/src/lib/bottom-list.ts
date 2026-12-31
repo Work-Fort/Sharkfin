@@ -6,7 +6,7 @@ const NEAR_BOTTOM_PX = 40;
 /** This close to the start, older rows are loaded. */
 const NEAR_TOP_PX = 200;
 /** This long after the last turn of the wheel, or the last scroll that followed it, the reader has stopped. */
-const WHEEL_MS = 200;
+const WHEEL_MS = 300;
 
 interface BottomListOptions {
   /** Matches the rows that can hold the reader's place; not those that are on their way out. */
@@ -31,7 +31,7 @@ export function watchBottomList(scroller: HTMLElement, content: HTMLElement, opt
   let held: { row: HTMLElement; top: number } | null = null;
   // Where settle left the list, until the reader scrolls.
   let settledAt: number | undefined;
-  // Where the list was when `places` and `held` were last right.
+  // Where the list was when `places` and `held` were last right, while the wheel scrolls it.
   let knownTop = scroller.scrollTop;
   // Runs while the reader turns the wheel.
   let wheeling: ReturnType<typeof setTimeout> | undefined;
@@ -48,7 +48,7 @@ export function watchBottomList(scroller: HTMLElement, content: HTMLElement, opt
 
   function rememberPlaces(): void {
     places = [];
-    if (atEnd) return;
+    if (atEnd && !(wheeling && wheelingUp)) return;
     const view = scroller.getBoundingClientRect();
     for (const row of content.querySelectorAll<HTMLElement>(opts.rows)) {
       const rect = row.getBoundingClientRect();
@@ -61,77 +61,134 @@ export function watchBottomList(scroller: HTMLElement, content: HTMLElement, opt
     if (scroller.clientHeight > 0 && scroller.scrollTop <= NEAR_TOP_PX && opts.canLoadOlder()) opts.loadOlder();
   }
 
-  /**
-   * Takes over what the wheel scrolled since `knownTop`, and returns whether it did. The list can change in the same
-   * frame, so that onScroll leaves it to settle: going back to the old place would undo the reader's scroll.
-   */
-  function followWheel(): boolean {
+  /** The row that keeps its place: the one under the mouse, or else the first in view that is still there. */
+  const anchor = () => held ?? places.find((p) => p.row.isConnected && p.row.matches(opts.rows));
+  /** How far `place` is below where it was. */
+  const offset = (place: { row: HTMLElement; top: number } | null | undefined) => (place ? topOf(place.row) - place.top : 0);
+
+  // WebKit scrolls a turn of the wheel over many frames, and setting scrollTop ends that, even to the value it has. So
+  // these two only set it when there is something to change.
+  function scrollBy(by: number): void {
+    if (Math.abs(by) >= 0.5) scroller.scrollTop += by;
+  }
+
+  function scrollToEnd(): void {
+    if (scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop >= 1) scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  /** What the list looks like now is known: the next scroll from here is the reader's. */
+  function noteSettled(): void {
+    size = currentSize();
+    settledAt = knownTop = scroller.scrollTop;
+  }
+
+  /** Takes over what the wheel scrolled since `knownTop`, as the list can change before the scroll event comes. */
+  function followWheel(): void {
     const by = scroller.scrollTop - knownTop;
-    if (!wheeling || by === 0) return false;
     knownTop = scroller.scrollTop;
+    if (by === 0) return;
     if (held) held.top -= by;
     for (const place of places) place.top -= by;
-    if (atEnd && by < -NEAR_BOTTOM_PX) remember();
-    return true;
   }
 
   function keepWheeling(): void {
     clearTimeout(wheeling);
-    wheeling = setTimeout(() => {
-      wheeling = undefined;
-      settle();
-    }, WHEEL_MS);
+    wheeling = setTimeout(stopWheeling, WHEEL_MS);
   }
 
   function onWheel(e: WheelEvent): void {
     // With Ctrl it zooms.
-    if (e.ctrlKey) return;
+    if (e.ctrlKey || e.deltaY === 0) return;
+    const started = !wheeling || wheelingUp !== e.deltaY < 0;
     wheelingUp = e.deltaY < 0;
     keepWheeling();
+    // On the way up the end no longer holds the list.
+    if (started && size === currentSize()) rememberPlaces();
+  }
+
+  /** Scrolls instead of the room that settleWheeling gave the list, which leaves the rows where they are. */
+  function scrollForRoom(): void {
+    const place = anchor();
+    const before = place && topOf(place.row);
+    if (!dropRoom(content)) return;
+    if (place) scrollBy(topOf(place.row) - before!);
+    noteSettled();
+    placeChanged();
+  }
+
+  function stopWheeling(): void {
     followWheel();
-    // The reader scrolls the list itself, not the room that held a row in place.
-    if (held && dropRoom(content)) {
-      if (!atEnd) scroller.scrollTop += topOf(held.row) - held.top;
-      held.top = topOf(held.row);
-      knownTop = scroller.scrollTop;
+    wheeling = undefined;
+    const hadRoom = Boolean(content.style.paddingBottom || content.style.marginTop);
+    // Before the room goes: the reader may have scrolled to the end of it.
+    remember();
+    if (!hadRoom) return;
+    if (atEnd) {
+      dropRoom(content);
+      scrollToEnd();
+      if (held) held.top = topOf(held.row);
+      noteSettled();
+    } else {
+      scrollForRoom();
     }
+    loadNearTop();
+  }
+
+  /** Keeps the rows in place while the wheel scrolls them: by moving the content, not by scrolling. */
+  function settleWheeling(): void {
+    followWheel();
+    if (atEnd && !wheelingUp) {
+      scrollToEnd();
+      if (held) held.top = topOf(held.row);
+    } else {
+      const by = offset(anchor());
+      if (Math.abs(by) >= 0.5) content.style.marginTop = `${(parseFloat(getComputedStyle(content).marginTop) || 0) - by}px`;
+      if (Math.abs(offset(anchor())) > 1) remember();
+    }
+    noteSettled();
+    reachTop();
+  }
+
+  /** Near the start the wheel must get to the rows that the room keeps out of reach. */
+  function reachTop(): void {
+    if (wheeling && wheelingUp && content.style.marginTop && scroller.scrollTop <= NEAR_TOP_PX) scrollForRoom();
+    loadNearTop();
   }
 
   /** Puts the list back to the reader's place after its contents or its size changed. */
   function settle(): void {
     if (scroller.clientHeight === 0) return;
     hover.check();
-    const wheeled = followWheel();
-    if (held) {
-      const { row, top } = held;
-      if (!wheeling) scrollIntoPlace(scroller, content, () => topOf(row) - top);
-      // No room for it: the wheel must be able to reach both ends.
-      else if (Math.abs(topOf(row) - top) >= 0.5) scroller.scrollTop += topOf(row) - top;
-    } else if (atEnd) {
-      if (!wheeling || !wheelingUp) scroller.scrollTop = scroller.scrollHeight;
-    } else {
-      const place = places.find((p) => p.row.isConnected && p.row.matches(opts.rows));
-      if (place) scroller.scrollTop += topOf(place.row) - place.top;
-      // Otherwise it is at an end of the list, or everything in view went.
-      if (!place || Math.abs(topOf(place.row) - place.top) > 1) remember();
+    if (wheeling) {
+      settleWheeling();
+      return;
     }
-    size = currentSize();
-    settledAt = knownTop = scroller.scrollTop;
-    if (wheeled) placeChanged();
+    if (held) {
+      const place = held;
+      scrollIntoPlace(scroller, content, () => offset(place));
+    } else if (atEnd) {
+      scrollToEnd();
+    } else {
+      const place = anchor();
+      scrollBy(offset(place));
+      // Otherwise it is at an end of the list, or everything in view went.
+      if (!place || Math.abs(offset(place)) > 1) remember();
+    }
+    noteSettled();
     loadNearTop();
   }
 
   function onScroll(): void {
     // The browser moved the list as it changed size; the observer puts it back.
     if (size !== currentSize()) return;
-    if (wheeling && scroller.scrollTop !== settledAt) keepWheeling();
     // Its own correction is not a new place: WebKit scrolls to whole pixels only, so that taking the rounded place in
     // each frame of a card's way out would add up.
     if (scroller.scrollTop === settledAt) return;
+    if (wheeling) keepWheeling();
     settledAt = undefined;
     knownTop = scroller.scrollTop;
     placeChanged();
-    loadNearTop();
+    reachTop();
   }
 
   /** After the reader scrolled. */
@@ -144,7 +201,6 @@ export function watchBottomList(scroller: HTMLElement, content: HTMLElement, opt
   }
 
   function onHover(row: HTMLElement | null): void {
-    followWheel();
     if (row) {
       if (held?.row !== row) held = { row, top: topOf(row) };
       return;
@@ -152,7 +208,12 @@ export function watchBottomList(scroller: HTMLElement, content: HTMLElement, opt
     if (!held) return;
     const last = held;
     held = null;
-    if (dropRoom(content) && !atEnd && last.row.isConnected) scroller.scrollTop += topOf(last.row) - last.top;
+    // The wheel moved it off the row, and has not come to rest.
+    if (wheeling) {
+      rememberPlaces();
+      return;
+    }
+    if (dropRoom(content) && !atEnd && last.row.isConnected) scrollBy(offset(last));
     rememberPlaces();
     settle();
   }
