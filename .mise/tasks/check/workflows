@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+#MISE description="Check that GitHub workflows are valid YAML and their run scripts parse"
+set -euo pipefail
+
+status=0
+for file in .github/workflows/*.yaml; do
+  if ! yq -e '.jobs | tag == "!!map"' "$file" >/dev/null; then
+    echo "$file: not valid workflow YAML" >&2
+    status=1
+    continue
+  fi
+  count=$(yq '[.jobs[].steps[] | select(has("run"))] | length' "$file")
+  for ((i = 0; i < count; i++)); do
+    # GitHub fills in ${{ ... }} before the shell runs, so put a plain word there.
+    if ! I=$i yq -r '[.jobs[].steps[] | select(has("run")) | .run] | .[env(I)]' "$file" |
+      sed -E 's/\$\{\{[^}]*\}\}/expr/g' | bash -n; then
+      echo "$file: run script $((i + 1)) of $count does not parse" >&2
+      status=1
+    fi
+  done
+done
+exit "$status"
