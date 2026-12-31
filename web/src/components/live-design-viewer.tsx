@@ -3,9 +3,9 @@
 // shown leaves the last one on screen and is reported to the owner, not to the reader.
 import { Match, Show, Switch, createEffect, createSignal, onCleanup } from 'solid-js';
 import type { LiveDesignSession } from '@workfort/sharkfin-client';
-import type { VoidModelViewer } from '@voidable/model-viewer';
+import type { VoidModelViewer, VoidModelViewerLoadDetail } from '@voidable/model-viewer';
 import { htmlPreviewUrl } from '../lib/documents';
-import { designIcon, designView, fileFromHeaders, hintDone, saveHintDone, type DesignFile } from '../lib/live-design';
+import { designIcon, designView, fileFromHeaders, fitAbove, hintDone, saveHintDone, type DesignFile, type ViewCamera } from '../lib/live-design';
 import { loadModelViewer } from '../lib/model-poster';
 import { domEvent } from '../lib/void-events';
 import type { LiveDesignStore } from '../stores/live-designs';
@@ -23,6 +23,9 @@ type Model = { format: string; data: ArrayBuffer };
 type Shown = 'model' | 'image' | 'page';
 
 const coarsePointer = () => typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+
+/** What stays free for the hint under a part, in pixels. */
+const HINT_ROOM = 48;
 
 export interface LiveDesignViewerProps {
   design: LiveDesignSession;
@@ -212,7 +215,37 @@ export function LiveDesignViewer(props: LiveDesignViewerProps) {
     resolve?.(error);
   }
 
+  // While the hint is on show, the part is fitted above it, until the reader moves the view.
+  let fitted: { center: ViewCamera['target']; radius: number } | undefined;
+  let sizes: ResizeObserver | undefined;
+  onCleanup(() => sizes?.disconnect());
+
+  function adopt(el: VoidModelViewer): void {
+    viewer = el;
+    fitted = undefined;
+    sizes?.disconnect();
+    sizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(fit);
+    sizes?.observe(el);
+  }
+
+  function fit(): void {
+    const camera = viewer?.camera;
+    if (!viewer || !camera || !fitted || !viewer.clientHeight) return;
+    viewer.camera = fitAbove(camera, fitted.center, fitted.radius, viewer.clientWidth, viewer.clientHeight, HINT_ROOM);
+  }
+
+  function loaded(size: { x: number; y: number; z: number }): void {
+    const camera = viewer?.camera;
+    // Later revisions keep the view.
+    if (hint() && camera && !fitted) {
+      fitted = { center: camera.target, radius: Math.hypot(size.x, size.y, size.z) / 2 };
+      fit();
+    }
+    settled(null);
+  }
+
   function touched(): void {
+    fitted = undefined;
     if (!hint()) return;
     setHint(false);
     saveHintDone();
@@ -244,8 +277,10 @@ export function LiveDesignViewer(props: LiveDesignViewerProps) {
               aria-label={`${props.design.title} in 3D`}
               prop:model={m().data}
               ref={[
-                (el: VoidModelViewer) => (viewer = el),
-                domEvent('void-load' as 'load', () => settled(null)),
+                adopt,
+                domEvent('void-load' as 'load', (e) => loaded((e as unknown as CustomEvent<VoidModelViewerLoadDetail>).detail.size)),
+                // Not fired for a camera set here: the reader moved it, with the keyboard too.
+                domEvent('void-camera-change' as 'change', () => (fitted = undefined)),
                 domEvent('void-error', (e) => {
                   // The view comes back by itself after the browser took its context away.
                   if (e.detail.code !== 'CONTEXT_LOST') settled(new DesignError(e.detail.code, e.detail.message));

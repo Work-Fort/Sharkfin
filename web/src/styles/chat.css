@@ -610,16 +610,18 @@ void-drawer .sf-sidebar__order-error {
 .sf-design-menu__list {
   inline-size: min(20rem, calc(100vw - 2rem));
   max-block-size: min(28rem, 70dvh);
+  padding: var(--void-space-1);
   overflow-y: auto;
 }
 .sf-design-menu__item {
   display: flex;
   align-items: center;
   gap: var(--void-space-3);
-  padding-block: var(--void-space-2);
+  padding: var(--void-space-2);
+  border-radius: calc(var(--void-float-radius) - var(--void-space-1));
 }
 .sf-design-menu__item[aria-current] {
-  background: var(--void-color-bg-hover);
+  background: color-mix(in srgb, var(--void-color-text) 12%, transparent);
 }
 .sf-design-menu__text,
 .sf-design-card__text {
@@ -639,10 +641,14 @@ void-drawer .sf-sidebar__order-error {
 .sf-design-menu__status,
 .sf-design-card__status {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--void-space-2);
   color: var(--void-color-text-secondary);
   font-size: var(--void-text-sm);
+}
+/* In the middle of the first line, when the words need two. */
+:is(.sf-design-menu__status, .sf-design-card__status) > .sf-design-dot {
+  margin-block-start: calc((1lh - 0.5rem) / 2);
 }
 .sf-design-menu__check {
   flex: none;

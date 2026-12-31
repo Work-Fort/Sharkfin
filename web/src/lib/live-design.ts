@@ -125,6 +125,27 @@ export const savePaneSize = (key: string, px: number): void => write(local, key,
 export const hintDone = (): boolean => read(local, HINT_KEY) === '1';
 export const saveHintDone = (): void => write(local, HINT_KEY, '1');
 
+type Point = { x: number; y: number; z: number };
+/** The camera of the 3D view: `fov` is from top to bottom, in degrees. */
+export type ViewCamera = { position: Point; target: Point; up: Point; fov: number };
+/** Room around a part, as the 3D view leaves by itself. */
+const FIT_MARGIN = 1.15;
+
+/** Looks from where `camera` does at a whole sphere, and keeps `free` pixels at the bottom of the view clear of it. */
+export function fitAbove(camera: ViewCamera, center: Point, radius: number, width: number, height: number, free: number): ViewCamera {
+  const room = Math.max(1, height - free);
+  const { position: p, target: t, up } = camera;
+  const back = { x: p.x - t.x, y: p.y - t.y, z: p.z - t.z };
+  const away = Math.hypot(back.x, back.y, back.z);
+  const tan = Math.tan((camera.fov * Math.PI) / 360);
+  const distance = ((radius * FIT_MARGIN) / Math.sin(Math.atan(tan * Math.min(1, width / room)))) * (height / room);
+  // The part goes up by half of what stays free.
+  const down = (free * distance * tan) / height;
+  const move = (from: Point, dir: Point, by: number): Point => ({ x: from.x + dir.x * by, y: from.y + dir.y * by, z: from.z + dir.z * by });
+  const target = move(center, up, -down);
+  return { target, position: move(target, back, distance / away), up, fov: camera.fov };
+}
+
 /** Which design is open in each channel (by UUID), in this tab. */
 export function loadOpenDesigns(): Map<string, string> {
   try {

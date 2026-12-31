@@ -2,13 +2,29 @@
 import { describe, expect, it } from 'vitest';
 import type { LiveDesignSession } from '@workfort/sharkfin-client';
 import {
-  announcedDesign, cardSubtitle, designIcon, designStatus, designView, fileFromHeaders, menuSubtitle, sortDesigns, supersedesDesign,
+  announcedDesign, cardSubtitle, designIcon, designStatus, designView, fileFromHeaders, fitAbove, menuSubtitle, sortDesigns, supersedesDesign,
 } from '../../src/lib/live-design';
 
 export const design = (over: Partial<LiveDesignSession> = {}): LiveDesignSession => ({
   id: 'ld_1', channelId: 'c-1', channel: 'stand', ownerIdentityId: 'o', owner: 'cad-agent', ownerType: 'agent', title: 'Phone stand',
   kind: 'artifact', status: 'live', revision: 2, messageId: 1, startedAt: '2026-12-31T09:00:00Z', updatedAt: '2026-12-31T09:05:00Z',
   attachmentId: 'att_2', ...over,
+});
+
+describe('fitAbove', () => {
+  const from = { position: { x: 0, y: -100, z: 0 }, target: { x: 0, y: 0, z: 0 }, up: { x: 0, y: 0, z: 1 }, fov: 30 };
+  const tan = Math.tan(Math.PI / 12);
+  for (const [width, height] of [[390, 387], [390, 755], [700, 800], [900, 300]] as const) {
+    it(`keeps the bottom of a ${width} x ${height} view free`, () => {
+      const c = fitAbove(from, { x: 5, y: 0, z: 10 }, 50, width, height, 48);
+      const distance = c.target.y - c.position.y;
+      expect(c).toMatchObject({ up: from.up, fov: 30, target: { x: 5, y: 0 } });
+      // The sphere's lowest edge on the screen, from the middle of the view down.
+      const middle = Math.atan((c.target.z - 10) / distance);
+      const edge = Math.tan(Math.asin(50 / Math.hypot(distance, c.target.z - 10)) + middle);
+      expect(height / 2 - (edge / tan) * (height / 2)).toBeGreaterThanOrEqual(48);
+    });
+  }
 });
 
 describe('live designs', () => {

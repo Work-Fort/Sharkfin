@@ -180,7 +180,7 @@ export function LiveDesignPane(props: LiveDesignPaneProps) {
   const status = () => designStatus(props.design, props.designs.connected());
   const several = () => props.designs.inChannel().length > 1;
   const title = () => <span class="sf-design-pane__title" title={props.design.title}>{props.design.title}</span>;
-  /** On a phone, full screen has only the design, its name and the way back. */
+  /** On a phone, full screen has only the design, its name and status, and the way back. */
   const bare = () => full() && phone();
 
   return (
@@ -261,12 +261,10 @@ export function LiveDesignPane(props: LiveDesignPaneProps) {
               </void-dropdown-menu-content>
             </void-dropdown-menu>
           </Show>
-          <Show when={!bare()}>
-            <span class="sf-design-pane__status" role="status">
-              <LiveDesignDot status={status()} />
-              {status()}
-            </span>
-          </Show>
+          <span class="sf-design-pane__status" role="status">
+            <LiveDesignDot status={status()} />
+            {status()}
+          </span>
           <void-spacer />
           <void-button
             class="sf-design-pane__button"

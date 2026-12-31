@@ -197,6 +197,11 @@ test('LiveDesignPaneOpensFromCardUpdatesLiveAndPreservesView', async ({ page }) 
     await expect(rows.locator('.sf-design-menu__status')).toHaveText([/^Live, by pcb-agent/, /^Live, by cad-agent/, /^Ended at \d/]);
     await expect(rows.nth(1).locator('.sf-design-menu__check')).toBeVisible();
     await expect(page.locator('.sf-design-menu__check')).toHaveCount(1);
+    // The selected row is a rounded box inside the menu's edge.
+    const [list, row] = [await box(page.locator('.sf-design-menu__list')), await box(rows.nth(1))];
+    expect(row.x - list.x).toBeGreaterThanOrEqual(4);
+    expect(list.x + list.width - row.x - row.width).toBeGreaterThanOrEqual(4);
+    expect(await rows.nth(1).evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius))).toBeGreaterThan(0);
     await shot(page, 'desktop-menu');
     // Pick the picture, swap it, and go back.
     await rows.nth(0).click();
@@ -242,6 +247,8 @@ test('LiveDesignPaneOpensFromCardUpdatesLiveAndPreservesView', async ({ page }) 
     await watchViewer(page);
     await pane(page).getByRole('button', { name: 'Full screen', exact: true }).click();
     await expect.poll(async () => (await box(pane(page))).width).toBe(DESKTOP.width);
+    await expect(status(page)).toHaveText('Live');
+    await expect(status(page)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect.poll(async () => (await box(pane(page))).width).toBeLessThan(DESKTOP.width);
     expect(await sameViewer(page)).toBe(true);
@@ -277,6 +284,9 @@ test('LiveDesignPaneOpensFromCardUpdatesLiveAndPreservesView', async ({ page }) 
     await pane(page).getByRole('button', { name: 'Full screen', exact: true }).click();
     await expect.poll(async () => (await box(pane(page))).height).toBe(PHONE.height);
     await expect(pane(page).getByText('Phone stand')).toBeVisible();
+    await expect(status(page)).toHaveText('Live');
+    await expect(status(page)).toBeVisible();
+    await expect(status(page).locator('.sf-design-dot[data-live]')).toBeVisible();
     await expect(pane(page).getByRole('button')).toHaveCount(1);
     await pane(page).getByRole('button', { name: 'Exit full screen' }).click();
     await page.setViewportSize(DESKTOP);
@@ -330,7 +340,7 @@ test('pictures for the design review', async ({ page, browser }) => {
   const channel = await newChannel();
   const say = (token: string, body: string) => request(getConfig(), token, 'send_message', { channel, body });
   await say(sam, 'We need a phone stand for the front desk. It should hold a phone upright.');
-  await start(cad, channel, 'Phone stand', stand(12), 'On it. I started a live design, so you can watch while I work.');
+  const id = await start(cad, channel, 'Phone stand', stand(12), 'On it. I started a live design, so you can watch while I work.');
   await say(sam, 'Nice. Can you make the lip at the front a bit higher?');
   await say(cad, 'Yes, I am raising it from 12 to 16 mm now.');
   await page.setViewportSize(DESKTOP);
@@ -339,6 +349,9 @@ test('pictures for the design review', async ({ page, browser }) => {
   await card(page, 'Phone stand').getByRole('button', { name: 'Open' }).click();
   await rendered(page);
   await shot(page, 'desktop-single');
+  await pane(page).getByRole('button', { name: 'Full screen', exact: true }).click();
+  await shot(page, 'desktop-full');
+  await page.keyboard.press('Escape');
 
   const context = await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   const phone = await context.newPage();
@@ -348,5 +361,12 @@ test('pictures for the design review', async ({ page, browser }) => {
   await shot(phone, 'phone');
   await pane(phone).getByRole('button', { name: 'Full screen', exact: true }).tap();
   await shot(phone, 'phone-full');
+  await end(cad, id);
+  await expect(status(phone)).toHaveText('Ended');
+  await shot(phone, 'phone-full-ended');
+  await pane(phone).getByRole('button', { name: 'Exit full screen' }).tap();
+  await shot(phone, 'phone-ended');
+  await expect(status(page)).toHaveText('Ended');
+  await shot(page, 'desktop-ended');
   await context.close();
 });

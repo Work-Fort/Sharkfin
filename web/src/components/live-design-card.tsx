@@ -90,7 +90,6 @@ export function LiveDesignCard(props: LiveDesignCardProps) {
           <Show when={props.designs.shown()?.id !== d().id}>
             <void-button
               class="sf-design-card__open"
-              size="sm"
               variant="outline"
               ref={voidEvents('void-button', {
                 'void-click': () => {
