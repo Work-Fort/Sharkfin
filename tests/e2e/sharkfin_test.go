@@ -382,6 +382,7 @@ func TestToolsList(t *testing.T) {
 		"mention_group_list", "mention_group_add_member", "mention_group_remove_member",
 		"handle_claim", "handle_release", "handle_list",
 		"watch_set", "watch_list",
+		"live_design_start", "live_design_update", "live_design_end", "live_design_list",
 		"register_webhook", "update_webhook", "unregister_webhook", "list_webhooks",
 		"reaction_add", "reaction_remove", "reaction_list",
 		"ask", "a2ui_respond", "a2ui_checklist_toggle", "update_card", "card_errors", "respond_card_function", "list_message_references", "a2ui_capabilities",
