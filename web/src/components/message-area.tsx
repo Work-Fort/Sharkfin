@@ -6,6 +6,7 @@ import { formatDateLabel, isSameDay } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { hasExplicitMentions } from '../lib/mentions';
 import { isBotType } from '../lib/identity-type';
+import { dropRoom, scrollIntoPlace, watchHoverTarget } from '../lib/hover-target';
 import { imageSize } from '../lib/image-size';
 import type { CustomMediaStore } from '../stores/custom-media';
 import type { AttachmentShares } from '../stores/attachment-shares';
@@ -127,6 +128,13 @@ const EDITABLE_SELECTOR = 'input, textarea, select, [contenteditable]:not([conte
 // Question cards (A2UI surfaces): their buttons and fields are answered, not scrolled.
 const CARD_SELECTOR = '.sf-question, void-a2ui-surface';
 
+/** What a click in the list would act on: a message's action bar, or a card. Not what the bar opened. */
+function clickTargetOf(el: Element): HTMLElement | null {
+  const card = el.closest<HTMLElement>('.sf-question, .sf-agent-card');
+  if (card) return card;
+  return el.closest('void-popover-content') ? null : el.closest<HTMLElement>('.sf-msg__actions');
+}
+
 /** The event comes from a field or from inside a question card, through open shadow roots too. */
 function fromFieldOrCard(ev: Event): boolean {
   const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
@@ -173,11 +181,12 @@ export function MessageArea(props: MessageAreaProps) {
   let releasedKey: string | null = null;
   // A jump whose target is loaded, but which waits for the pane to have a size.
   let unplacedJump: { key: string; targetId: number } | null = null;
-  // While a message's emoji picker or menu is open, its row stays in place and pinnedToBottom is false
-  // (#sharkfin#2496). `resume`: go back to following the tail once it is closed.
+  // While a message's emoji picker or menu is open, or the mouse is on its action bar or card, its row stays in place
+  // and pinnedToBottom is false (#sharkfin#2496, #sharkfin#5107). `resume`: go back to following the tail after that.
   let hold: { row: HTMLElement; resume: boolean } | null = null;
   let openOverlays = 0;
   let pointerPressed = false;
+  let hover: ReturnType<typeof watchHoverTarget> | undefined;
 
   /** Whether the list is detached, for code that also runs in effects. */
   const isDetached = () => untrack(() => Boolean(props.detachedFromTail));
@@ -190,6 +199,9 @@ export function MessageArea(props: MessageAreaProps) {
   onCleanup(cancelSettle);
 
   const [showJumpLatest, setShowJumpLatest] = createSignal(false);
+  // Held for the mouse alone, and back to the tail once it leaves: a button to go there would only come up over the
+  // action bar that the mouse is on.
+  const [resumesOnLeave, setResumesOnLeave] = createSignal(false);
   const [newBelowCount, setNewBelowCount] = createSignal(0);
   const [newDividerId, setNewDividerId] = createSignal<number | null>(null);
 
@@ -218,23 +230,60 @@ export function MessageArea(props: MessageAreaProps) {
   function onOverlayOpenChange(open: boolean, row: HTMLElement) {
     if (!open) {
       openOverlays--;
+      noteHold();
       releaseHold();
       return;
     }
     openOverlays++;
     if (jumpActive()) endJump();
+    holdRow(row);
+  }
+
+  function onHover(target: HTMLElement | null) {
+    if (!target) {
+      releaseHold();
+      return;
+    }
+    const row = target.closest<HTMLElement>('.sf-msg');
+    // An open overlay and a jump hold their own message.
+    if (!row || openOverlays > 0 || awaitingTail || jumpActive() || hold?.row === row) return;
+    holdRow(row);
+  }
+
+  function holdRow(row: HTMLElement) {
     hold = { row, resume: hold?.resume ?? pinnedToBottom };
     pinnedToBottom = false;
+    noteHold();
     captureScrollAnchor(messagesEl);
     recordScrollMetrics(messagesEl);
+  }
+
+  function noteHold() {
+    setResumesOnLeave(hold !== null && hold.resume && openOverlays === 0);
+  }
+
+  /** Ends the hold without moving the list, but for the room that only the hold gave it. */
+  function dropHold(): boolean {
+    hold = null;
+    noteHold();
+    return Boolean(contentEl) && dropRoom(contentEl);
   }
 
   function releaseHold() {
     // A press outside closes the overlay before its click: moving the list now would pull the click's target away.
     if (!hold || openOverlays > 0 || pointerPressed) return;
+    // Still on the action bar or card, unless the reader went on with the keyboard, such as by Escape.
+    if (hover?.current() && untrack(mouseInput)) return;
     const { resume } = hold;
-    hold = null;
-    if (!resume || isDetached()) return;
+    const moved = dropHold();
+    if (!resume || isDetached()) {
+      if (moved) {
+        restoreScrollAnchor(messagesEl);
+        recordScrollMetrics(messagesEl);
+        captureScrollAnchor(messagesEl);
+      }
+      return;
+    }
     pinnedToBottom = true;
     setShowJumpLatest(false);
     setNewBelowCount(0);
@@ -353,7 +402,8 @@ export function MessageArea(props: MessageAreaProps) {
     if (hold) {
       const rect = hold.row.getBoundingClientRect();
       if (rect.height > 0 && rect.bottom > scrollerRect.top + 1) {
-        scrollAnchor = anchorAt(hold.row, rect.top - scrollerRect.top, rect.height);
+        const relTop = rect.top - scrollerRect.top;
+        scrollAnchor = { ...anchorAt(hold.row, relTop, rect.height), topFraction: 0, relTop };
         return;
       }
     }
@@ -383,6 +433,13 @@ export function MessageArea(props: MessageAreaProps) {
     const currentRelTop = rowRect.top - scrollerRect.top;
     const delta = currentRelTop - targetRelTop;
     if (Math.abs(delta) < 0.5) return;
+    if (hold) {
+      const before = scroller.scrollTop;
+      scrollIntoPlace(scroller, contentEl, () => row.getBoundingClientRect().top - scrollerRect.top - targetRelTop);
+      if (scroller.scrollTop !== before) anchorAdjustTarget = scroller.scrollTop;
+      recordScrollMetrics(scroller);
+      return;
+    }
     const maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
     const nextTop = Math.min(maxScroll, Math.max(0, scroller.scrollTop + delta));
     anchorAdjustTarget = nextTop;
@@ -425,7 +482,7 @@ export function MessageArea(props: MessageAreaProps) {
 
   /** Goes to the end of the list, and follows it. */
   function goToEnd() {
-    hold = null;
+    dropHold();
     endJump();
     jumpGeneration++;
     pinnedToBottom = true;
@@ -469,8 +526,10 @@ export function MessageArea(props: MessageAreaProps) {
         loadingOlderInFlight = false;
         if (prepended) {
           keepPlaceAfterPrepend(prevTop, prevHeight, channelGen, jumpGen);
-        } else if (messagesEl && !hold && !props.detachedFromTail && isNearBottom(messagesEl)) {
-          pinnedToBottom = true;
+        } else if (messagesEl && !props.detachedFromTail && isNearBottom(messagesEl)) {
+          if (hold) hold.resume = true;
+          else pinnedToBottom = true;
+          noteHold();
         }
       }
     }
@@ -565,6 +624,15 @@ export function MessageArea(props: MessageAreaProps) {
     };
   });
 
+  onSettled(() => {
+    const watch = watchHoverTarget(messagesEl, { targetOf: clickTargetOf, onHover });
+    hover = watch;
+    return () => {
+      hover = undefined;
+      watch.stop();
+    };
+  });
+
   const pane = createNarrowPane();
   // Before the observer below, so that it sees the list as the new layout leaves it.
   onSettled(() => pane.watch(messagesEl));
@@ -583,6 +651,7 @@ export function MessageArea(props: MessageAreaProps) {
         // Even when nothing moved: a scroll after this is the reader's, not a correction to this size.
         recordScrollMetrics(messagesEl);
       }
+      hover?.check();
     });
     ro.observe(messagesEl);
     if (contentEl) ro.observe(contentEl);
@@ -678,7 +747,7 @@ export function MessageArea(props: MessageAreaProps) {
   function placeJump(key: string, targetId: number) {
     const targetEl = rowById(targetId);
     if (!targetEl) return;
-    hold = null;
+    dropHold();
     cancelSettle();
     if (!positionDeepLinkTarget(targetId)) {
       unplacedJump = { key, targetId };
@@ -718,7 +787,7 @@ export function MessageArea(props: MessageAreaProps) {
       pendingHighlight = null;
       releasedKey = null;
       unplacedJump = null;
-      hold = null;
+      dropHold();
       pinnedToBottom = true;
       lastTailKey = undefined;
       lastScrollTop = 0;
@@ -777,7 +846,10 @@ export function MessageArea(props: MessageAreaProps) {
         (typeof tailKey === 'number' && typeof lastTailKey === 'number' && tailKey < lastTailKey);
       const isNewTail = !paged && lastTailKey !== undefined && tailKey !== undefined && tailKey !== lastTailKey;
       const isOwnTail = Boolean(isNewTail && props.currentUsername && tailFrom === props.currentUsername);
-      if (isOwnTail && hold) hold.resume = true;
+      if (isOwnTail && hold) {
+        hold.resume = true;
+        noteHold();
+      }
       if (isOwnTail && !hold) {
         pinnedToBottom = true;
         setShowJumpLatest(false);
@@ -855,9 +927,11 @@ export function MessageArea(props: MessageAreaProps) {
               recordScrollMetrics(messagesEl);
               return;
             }
-            // The reader scrolled with the overlay open: hold the new place.
-            if (Math.abs(messagesEl.scrollTop - lastScrollTop) > 1.5) {
+            // The reader scrolled with the overlay open or the mouse on a target: hold the new place.
+            const scrolled = Math.abs(messagesEl.scrollTop - lastScrollTop) > 1.5;
+            if (scrolled) {
               hold.resume = !props.detachedFromTail && isNearBottom(messagesEl);
+              noteHold();
               if (hold.resume) setNewBelowCount(0);
               setShowJumpLatest(
                 !hold.resume && (distanceFromBottom(messagesEl) > JUMP_LATEST_THRESHOLD_PX || newBelowCount() > 0),
@@ -865,6 +939,8 @@ export function MessageArea(props: MessageAreaProps) {
             }
             recordScrollMetrics(messagesEl);
             captureScrollAnchor(messagesEl);
+            // Something else may be under the mouse now.
+            if (scrolled) hover?.recheck();
             if (messagesEl.scrollTop <= TOP_LOAD_THRESHOLD_PX && props.hasMore && !props.loadingOlder) {
               void handleLoadOlder();
             } else {
@@ -1110,7 +1186,7 @@ export function MessageArea(props: MessageAreaProps) {
           />
         </div>
       </div>
-      <Show when={showJumpLatest() || props.detachedFromTail}>
+      <Show when={(showJumpLatest() && !resumesOnLeave()) || props.detachedFromTail}>
         <div class="sf-jump-latest">
           <void-button
             size="sm"
