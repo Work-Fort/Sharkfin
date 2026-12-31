@@ -64,7 +64,8 @@ for (const { where, viewport, phone, open } of places) {
         await expect(sidebar).toHaveCount(0);
         await page.locator('.sf-standalone__menu-btn').click();
       }
-      await expect(sidebar).toBeInViewport({ ratio: 0.9 });
+      // Slid in all the way. A long list can make it taller than the screen.
+      await expect.poll(async () => (await sidebar.boundingBox())?.x ?? -1).toBeGreaterThanOrEqual(0);
     };
     const inThemes = async (row: Locator, name: string) => {
       for (const theme of ['dark', 'light'] as const) {
