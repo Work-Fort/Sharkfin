@@ -3674,9 +3674,6 @@ void-compose-input-suggestions > void-option[active] {
 
 /* Slash command results (#workfort#1416): a card only you see among the messages, or a snapshot
    shared to the channel (metadata.command_card). Same surface as alerts and question cards. */
-.sf-msg--ephemeral .sf-msg__avatar {
-  opacity: 0.8;
-}
 .sf-autocomplete__alias,
 .sf-autocomplete__arg {
   flex-shrink: 0;
@@ -3684,173 +3681,311 @@ void-compose-input-suggestions > void-option[active] {
 .sf-autocomplete__arg {
   font-family: var(--void-font-mono);
 }
+/* A slash command's answer: a message from its app, with a tile for the avatar and a box for the text. */
+.sf-command-card-tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-top: var(--void-space-1);
+  border-radius: var(--void-radius-md);
+  overflow: hidden;
+  background: var(--void-color-bg-active);
+  color: var(--void-color-text);
+  font-size: var(--void-text-xs);
+  font-weight: 600;
+}
+.sf-command-card-tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
 .sf-command-card {
-  max-width: 40rem;
-  margin-block: var(--void-space-xs);
-  border: 1px solid var(--void-color-border);
-  border-left: 3px solid var(--void-color-accent, var(--void-color-border));
-  border-radius: var(--void-radius-sm, 4px);
-  background: var(--void-color-surface-raised, var(--void-color-surface, transparent));
-  padding: var(--void-space-xs) var(--void-space-sm);
+  max-width: 54rem;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--void-space-xs);
+  gap: var(--void-space-sm);
+  font-size: var(--void-text-sm);
+  line-height: var(--void-leading-normal);
+  color: var(--void-color-text);
 }
-.sf-command-card--ephemeral {
-  border-style: dashed solid dashed solid;
-}
-.sf-command-card--error {
-  border-left-color: var(--void-color-error, #ef4444);
-}
-.sf-command-card__head,
-.sf-command-card__foot {
+.sf-command-card__head {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--void-space-sm);
+  column-gap: var(--void-space-sm);
   min-width: 0;
 }
-.sf-command-card__command {
-  font-family: var(--void-font-mono);
-  font-size: var(--void-text-xs);
-  color: var(--void-color-text-secondary);
-}
 .sf-command-card__title {
-  font-size: var(--void-text-sm);
   font-weight: 600;
-  color: var(--void-color-text);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .sf-command-card__time,
 .sf-command-card__note {
   font-size: var(--void-text-xs);
-  color: var(--void-color-text-muted);
-  white-space: nowrap;
+  color: var(--void-color-text-secondary);
 }
 .sf-command-card__time {
-  font-family: var(--void-font-mono);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.sf-command-card__route {
-  font-size: var(--void-text-xs);
-  color: var(--void-color-accent);
+.sf-command-card__note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--void-space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sf-command-card__lock {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+.sf-command-card__sharer:focus-visible {
+  outline: 2px solid var(--void-color-accent);
+  outline-offset: 2px;
+}
+.sf-command-card__body {
+  container-type: inline-size;
+  min-width: 0;
+  font-size: var(--void-text-base);
+  padding: var(--void-space-md);
+  border: var(--void-container-border-width, 1px) solid var(--void-color-border);
+  border-radius: var(--void-container-radius, var(--void-radius-lg));
+  background: var(--void-container-surface, transparent);
 }
 .sf-command-card__loading,
 .sf-command-card__error {
   display: flex;
   align-items: center;
   gap: var(--void-space-sm);
-  font-size: var(--void-text-sm);
+  overflow-wrap: anywhere;
+}
+.sf-command-card__md {
+  font-size: inherit;
+}
+.sf-command-card__empty {
+  overflow-wrap: anywhere;
 }
 .sf-command-card__share-error {
-  font-size: var(--void-text-xs);
   color: var(--void-color-error, #ef4444);
 }
-/* .sf-quotas is a /quotas snapshot, .sf-meters any command's meters: the same look. */
-.sf-quotas,
-.sf-meters {
+.sf-command-card__foot {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  flex-wrap: wrap;
   gap: var(--void-space-sm);
 }
-.sf-quotas__pool,
-.sf-meters__group {
-  display: flex;
-  flex-direction: column;
-  gap: var(--void-space-xs);
+.sf-command-card__open a {
+  color: inherit;
+  text-decoration: none;
 }
-.sf-quotas__pool + .sf-quotas__pool,
-.sf-meters__group + .sf-meters__group {
-  border-top: 1px solid var(--void-color-border);
-  padding-top: var(--void-space-sm);
+.sf-command-card__more {
+  display: none;
 }
-.sf-quotas__pool-head,
-.sf-meters__group-head,
-.sf-quotas__window-head,
-.sf-meters__meter-head {
-  display: flex;
+.sf-command-card__more-icon {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+/* Phone: who can see it on a line of its own, the box as wide as the row, and one row of thumb-sized buttons. */
+@media (max-width: 640px) {
+  .sf-command-card__note {
+    flex-basis: 100%;
+  }
+  .sf-msg:has(> .sf-msg__gutter .sf-command-card-tile) {
+    --sf-msg-gutter: 2.25rem;
+  }
+  .sf-msg__gutter:has(.sf-command-card-tile) + .sf-msg__body .sf-command-card {
+    --sf-command-card-indent: calc(var(--sf-msg-gutter) + var(--void-space-sm));
+    margin-inline-start: calc(-1 * var(--sf-command-card-indent));
+  }
+  .sf-command-card__head {
+    padding-inline-start: var(--sf-command-card-indent, 0);
+  }
+  .sf-command-card__foot void-button {
+    --void-button-height: max(2.75rem, 44px);
+  }
+  .sf-command-card__refresh,
+  .sf-command-card__share {
+    display: none;
+  }
+  .sf-command-card__more {
+    display: inline-flex;
+  }
+}
+.sf-cmd-state {
+  display: inline-flex;
   align-items: baseline;
   gap: var(--void-space-sm);
   min-width: 0;
 }
-.sf-quotas__window-head,
-.sf-meters__meter-head {
-  flex-wrap: wrap;
-  row-gap: 0;
+.sf-cmd-state__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
-.sf-quotas__provider,
+.sf-cmd-state__dot {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: var(--void-radius-full);
+  background: var(--void-color-text-muted);
+  align-self: center;
+}
+.sf-cmd-state[data-color='success'] .sf-cmd-state__dot {
+  background: var(--void-color-success);
+}
+.sf-cmd-state[data-color='warning'] .sf-cmd-state__dot {
+  background: var(--void-color-warning);
+}
+.sf-cmd-state[data-color='info'] .sf-cmd-state__dot {
+  background: var(--void-color-info);
+}
+.sf-cmd-state__warning {
+  flex: none;
+  align-self: center;
+  width: 1rem;
+  height: 1rem;
+  color: var(--void-color-error);
+}
+/* The columns belong to the card, so they line up across its groups. */
+.sf-meters {
+  display: grid;
+  grid-template-columns: fit-content(12rem) minmax(5rem, 1fr) max-content fit-content(16rem) max-content;
+  column-gap: var(--void-space-md);
+  row-gap: var(--void-space-md);
+}
+.sf-meters__group,
+.sf-meters__meter {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: center;
+  row-gap: var(--void-space-sm);
+}
+.sf-meters__group + .sf-meters__group {
+  border-top: 1px solid var(--void-color-border);
+  padding-top: var(--void-space-md);
+}
+.sf-meters__group-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: var(--void-space-sm);
+  min-width: 0;
+}
+/* Texts a service supplies can be long: they wrap inside the card. */
+.sf-meters__title,
+.sf-meters__subtitle,
+.sf-meters__label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .sf-meters__title {
-  font-size: var(--void-text-sm);
+  font-weight: 600;
+}
+.sf-meters__subtitle,
+.sf-meters__usage,
+.sf-meters__resets {
+  color: var(--void-color-text-secondary);
+}
+.sf-meters__label {
+  grid-column: 1;
+}
+.sf-meters__bar {
+  grid-column: 2;
+  padding-block: var(--void-space-1);
+}
+.sf-meters__usage {
+  grid-column: 3;
+  text-align: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sf-meters__usage strong {
   font-weight: 600;
   color: var(--void-color-text);
 }
-.sf-quotas__account,
-.sf-meters__subtitle {
-  font-size: var(--void-text-xs);
-  color: var(--void-color-text-secondary);
+.sf-meters__state {
+  grid-column: 4;
+  min-width: 0;
 }
-.sf-quotas__window,
-.sf-meters__meter {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.sf-quotas__label,
-.sf-meters__label {
-  font-size: var(--void-text-xs);
-  color: var(--void-color-text);
-  min-width: 4ch;
-}
-.sf-quotas__percent,
-.sf-quotas__delta,
-.sf-meters__detail,
-.sf-quotas__resets,
 .sf-meters__resets {
-  font-size: var(--void-text-xs);
-  font-family: var(--void-font-mono);
+  grid-column: 5;
+  text-align: end;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
-/* On a phone the reset breaks between the time left and the local time, never inside either. */
-.sf-quotas__percent,
-.sf-quotas__delta,
-.sf-quotas__resets-part,
-.sf-meters__resets-part {
-  white-space: nowrap;
+/* Narrow: label and usage, the bar under them, then state and reset. */
+@container (max-width: 38rem) {
+  .sf-meters,
+  .sf-meters__group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sf-meters__meter {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--void-space-1);
+  }
+  .sf-meters__group {
+    row-gap: var(--void-space-md);
+  }
+  .sf-meters__label {
+    grid-area: 1 / 1;
+  }
+  .sf-meters__usage {
+    grid-area: 1 / 2;
+  }
+  .sf-meters__bar {
+    grid-area: 2 / 1 / auto / -1;
+  }
+  .sf-meters__state {
+    grid-area: 3 / 1;
+  }
+  .sf-meters__resets {
+    grid-area: 3 / 2;
+  }
 }
-.sf-quotas__percent {
-  color: var(--void-color-text);
+.sf-command-card__table {
+  --void-table-rule-edge: none;
+  --void-table-tile: 6rem;
 }
-.sf-quotas__delta,
-.sf-meters__detail,
-.sf-quotas__resets,
-.sf-meters__resets {
-  color: var(--void-color-text-muted);
+.sf-command-card__table td:first-child {
+  font-weight: 600;
 }
-.sf-quotas__delta--warning,
-.sf-meters__detail--warning {
-  color: var(--void-color-warning);
+.sf-command-card__table :is(th, td)[data-align='end'] {
+  text-align: end;
 }
-.sf-quotas__delta--error,
-.sf-meters__detail--error {
-  color: var(--void-color-error);
+.sf-command-card__facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--void-space-sm) 3rem;
+  margin: 0;
 }
-.sf-quotas__delta--success,
-.sf-meters__detail--success {
-  color: var(--void-color-success);
-}
-.sf-quotas__empty {
-  padding-block: var(--void-space-xs);
-}
-/* Texts a service supplies can be long: they wrap inside the card. */
-.sf-meters__group-head {
-  flex-wrap: wrap;
-  row-gap: 0;
-}
-.sf-meters__title,
-.sf-meters__subtitle,
-.sf-meters__label,
-.sf-meters__detail {
+.sf-command-card__facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--void-space-md);
   min-width: 0;
+}
+.sf-command-card__facts dt {
+  color: var(--void-color-text-secondary);
   overflow-wrap: anywhere;
+}
+.sf-command-card__facts dd {
+  margin: 0;
+  min-width: 0;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+@container (max-width: 30rem) {
+  .sf-command-card__facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .sf-armory {
   display: flex;
