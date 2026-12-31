@@ -10,7 +10,7 @@ import { ConfirmDialog, Problem, ShowMore, type Confirmation } from './settings-
 const KEYS_SHOWN = 50;
 const COPIED_MS = 1500;
 const DAY_MS = 24 * 3600 * 1000;
-/** The server wants a scope for each key, and takes others than this one only from a super admin. */
+/** The server wants a scope for each key. */
 const DEFAULT_SCOPES = 'agent-build';
 const DEFAULT_NAME = 'API key';
 const NEVER = '0';
@@ -185,7 +185,7 @@ export function ApiKeysSettings(props: { currentUsername: string }) {
                   value={scopes()}
                   ref={voidEvents('void-input', { 'void-input': (e) => setScopes(e.detail.value) })}
                 />
-                <void-field-helper>Separated by commas. Only a super admin may give others than agent-build.</void-field-helper>
+                <void-field-helper>Separated by commas.</void-field-helper>
               </void-field>
               <void-field label="Expires after">
                 <void-select

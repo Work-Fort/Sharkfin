@@ -68,7 +68,7 @@ func TestRESTChannelVisibility(t *testing.T) {
 	mux.HandleFunc("PATCH /api/v1/channels/{channel}", rest.handleUpdateChannel)
 	patch := func(user, channel, body string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodPatch, "/api/v1/channels/"+channel, strings.NewReader(body))
-		req = req.WithContext(auth.ContextWithIdentity(req.Context(), auth.Identity{ID: "auth-" + user, Username: user, Type: "user"}))
+		req = req.WithContext(auth.ContextWithIdentity(req.Context(), auth.Identity{ID: "auth-" + user, Username: user, Type: map[bool]string{true: "agent", false: "user"}[user == "helper"]}))
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 		return rec
@@ -81,13 +81,18 @@ func TestRESTChannelVisibility(t *testing.T) {
 	dm, _, err := store.OpenDM(alice.ID, bob.ID, "bob")
 	require.NoError(t, err)
 
+	// An agent may change it by role, but no channel rule lets this one.
+	_, err = store.UpsertIdentity("auth-helper", "helper", "Helper", "agent", "agent")
+	require.NoError(t, err)
+	require.NoError(t, store.GrantPermission("agent", "change_channel_visibility"))
+
 	for _, tc := range []struct {
 		name, user, channel, body string
 		code                      int
 		contains                  string
 	}{
 		{"role without the permission", "bob", "ops", `{"public":true}`, http.StatusForbidden, "change_channel_visibility"},
-		{"policy without manage", "alice", "locked", `{"public":true}`, http.StatusForbidden, "denied by policy"},
+		{"policy without manage", "helper", "locked", `{"public":true}`, http.StatusForbidden, "by policy"},
 		{"unknown channel", "alice", "nope", `{"public":true}`, http.StatusNotFound, "not found"},
 		{"direct message", "alice", dm, `{"public":true}`, http.StatusBadRequest, "direct message"},
 		{"archived", "alice", "old", `{"public":true}`, http.StatusConflict, "archived"},

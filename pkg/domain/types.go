@@ -808,7 +808,7 @@ type NewPolicyRevision struct {
 // ErrPolicyRevisionStale means that another revision was saved meanwhile.
 var ErrPolicyRevisionStale = errors.New("the policy has changed since")
 
-// SettingPolicyUnified is "true" once a super admin activated the policy's
+// SettingPolicyUnified is "true" once an admin activated the policy's
 // rules instead of the database roles. Only activation writes it.
 const SettingPolicyUnified = "policy_unified"
 

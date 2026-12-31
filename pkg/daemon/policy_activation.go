@@ -229,7 +229,9 @@ func (c *rightsComparison) compare(ident *domain.Identity, channels []domain.Cha
 		if legacy := policy.LegacyPermission(what.Name); len(names) == 0 && legacy != "" {
 			names = []string{legacy}
 		}
-		held := super && len(names) == 0
+		// The database roles give an admin what a super admin has, except policy:admin.
+		inherent := super || (isStoredAdmin(ident) && !what.SuperAdminOnly())
+		held := inherent && len(names) == 0
 		one := func(label string, before bool) {
 			held = held || before
 			c.add(label, before, after)
@@ -238,7 +240,7 @@ func (c *rightsComparison) compare(ident *domain.Identity, channels []domain.Cha
 			}
 		}
 		if len(names) == 0 {
-			one(what.Name, super)
+			one(what.Name, inherent)
 		}
 		for _, name := range names {
 			label := what.Name

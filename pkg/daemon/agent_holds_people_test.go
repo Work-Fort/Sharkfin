@@ -354,6 +354,7 @@ func TestAgentHoldRefusesSessionsOfARemovedIssuer(t *testing.T) {
 func TestAgentHoldTargetComesFromAReadableMessage(t *testing.T) {
 	flow := newFakeFlow(t)
 	fx := newHoldsFixture(t, withFlow(flow))
+	makeOperator(t, fx.store, "kaz") // an admin reads every private channel
 	private := fx.say(t, "secret", false, testHoldTarget)
 	other := fx.say(t, "work", true, "worker:wkr_wi_2")
 	plain := fx.say(t, "work", true, "")

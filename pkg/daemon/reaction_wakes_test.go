@@ -38,6 +38,7 @@ func newReactionWakeFixture(t *testing.T) *reactionWakeFixture {
 	var err error
 	f.bot, err = store.UpsertIdentity("uuid-bot", "bot", "Bot", "agent", "agent")
 	require.NoError(t, err)
+	require.NoError(t, store.SetUserRole("bot", "agent")) // the first one becomes an admin
 	f.kaz, err = store.UpsertIdentity("uuid-kaz", "kaz", "Kaz", "user", "user")
 	require.NoError(t, err)
 	f.peer, err = store.UpsertIdentity("uuid-peer", "peer", "Peer", "agent", "agent")

@@ -627,6 +627,7 @@ func holdStates(t *testing.T, conn *websocket.Conn) []string {
 // posted where kaz can read.
 func TestFlowWebhookNeedsAReadableChannel(t *testing.T) {
 	fx := newHoldsFixture(t, withFlow(newFakeFlow(t)))
+	makeOperator(t, fx.store, "kaz") // an admin reads every private channel
 	fx.say(t, "secret", false, "worker:wkr_secret")
 	fx.say(t, "secret", false, testHoldTarget) // also posted in #work
 	fx.say(t, "joined", false, "agent:wkr_joined")

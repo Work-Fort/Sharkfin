@@ -1479,7 +1479,7 @@ export class SharkfinClient extends Emitter {
     };
   }
 
-  /** How long attachments are kept in a scope. For super admins and policy admins. */
+  /** How long attachments are kept in a scope. For admins and super admins. */
   async attachmentRetention(scope: AttachmentStorageScope): Promise<AttachmentRetention> {
     const { kind, channel_uuid } = toWireScope(scope);
     const q = new URLSearchParams({ scope_kind: kind, ...(channel_uuid ? { channel_uuid } : {}) });
@@ -1716,7 +1716,7 @@ export class SharkfinClient extends Emitter {
     return data.snapshot?.hujson ?? "";
   }
 
-  // --- Setup grants for newly created teams (sharkfin:policy:admin) ---
+  // --- Setup grants for newly created teams (admins and super admins) ---
 
   /** Which services get grants for newly created teams by themselves. */
   async setupGrantRules(): Promise<SetupGrantRules> {

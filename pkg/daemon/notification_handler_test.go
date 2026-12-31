@@ -423,6 +423,7 @@ func TestClassifyNotification_Levels(t *testing.T) {
 
 	alice, err := store.UpsertIdentity("uuid-alice", "alice", "Alice", "agent", "agent")
 	require.NoError(t, err)
+	require.NoError(t, store.SetUserRole("alice", "agent")) // the first one becomes an admin
 	bob, err := store.UpsertIdentity("uuid-bob", "bob", "Bob", "user", "user")
 	require.NoError(t, err)
 

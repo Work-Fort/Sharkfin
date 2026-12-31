@@ -275,7 +275,7 @@ func (e *cwEnv) apply(change json.RawMessage) {
 		e.exec("UPDATE identities SET username = ? WHERE id = ?", "tmp-"+id, id)
 	}
 	e.exec("DELETE FROM channel_members")
-	var admins, everyone []string
+	var operators, everyone []string
 	mates := e.channel("mates").ID
 	for id, i := range e.state.Identities {
 		everyone = append(everyone, id)
@@ -288,8 +288,7 @@ func (e *cwEnv) apply(change json.RawMessage) {
 		}
 		role := domain.RoleForIdentityType(i.Type)
 		if len(i.Capabilities) > 0 {
-			role = domain.RoleAdmin
-			admins = append(admins, id)
+			operators = append(operators, id)
 		}
 		e.exec("UPDATE identities SET username = ?, type = ?, external = ?, deactivated_at = ?, metadata = ?, role = ? WHERE id = ?",
 			i.Username, i.Type, i.External, gone, meta, role, id)
@@ -322,10 +321,15 @@ func (e *cwEnv) apply(change json.RawMessage) {
 	}
 	if !e.state.Policy.Active {
 		e.rel.SetPolicy(nil, nil)
+		e.rel.SetUnified(false)
 		return
 	}
 	raw, err := json.Marshal(map[string]any{
-		"groups":          map[string]any{"admin": subs(admins)},
+		// Operators make policy changes but aren't admins, who read every channel.
+		"sharkfin": []map[string]any{
+			{"id": "everyone", "principals": []string{"*"}, "capabilities": []string{"sharkfin:channel:read"}},
+			{"id": "operators", "principals": subs(operators), "capabilities": []string{policy.CapPolicyDelegate}},
+		},
 		"public_channels": map[string]any{"read": subs(everyone)},
 		"directory":       map[string]any{"read": []string{"sub-nobody"}},
 		"channels":        rules,
@@ -335,6 +339,7 @@ func (e *cwEnv) apply(change json.RawMessage) {
 	pol, err := policy.Parse(raw)
 	require.NoError(t, err)
 	e.rel.SetPolicy(pol, raw)
+	e.rel.SetUnified(true)
 }
 
 func (e *cwEnv) call(caller, method, target, body string) *httptest.ResponseRecorder {

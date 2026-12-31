@@ -504,7 +504,7 @@ func newRevisionsCmd() *cobra.Command {
 }
 
 func newRollbackCmd() *cobra.Command {
-	return editCmd("rollback <revision>", "Save an earlier revision again as the newest one (super admin)", cobra.ExactArgs(1),
+	return editCmd("rollback <revision>", "Save an earlier revision again as the newest one", cobra.ExactArgs(1),
 		func(r *remote, cmd *cobra.Command, f *writeFlags, args []string) error {
 			revision, err := strconv.ParseInt(args[0], 10, 64)
 			if err != nil {
@@ -586,7 +586,7 @@ func (a *activationReport) print(w io.Writer) {
 		if len(a.Differences)+len(a.DatabaseOnly) > 0 {
 			accept = " --accept-differences"
 		}
-		fmt.Fprintf(w, "\nTo activate as a super admin:\n  sharkfin policy activation activate --base-revision %d --report-sha256 %s%s\n", a.Revision, a.ReportSHA256, accept)
+		fmt.Fprintf(w, "\nTo activate as an admin:\n  sharkfin policy activation activate --base-revision %d --report-sha256 %s%s\n", a.Revision, a.ReportSHA256, accept)
 	}
 }
 
@@ -613,7 +613,7 @@ func newActivationCmd() *cobra.Command {
 	var base int64
 	var sum string
 	var accept bool
-	activate := remoteCmd("activate", "Let the policy's rules decide instead of the database roles (super admin)", cobra.NoArgs, func(r *remote, cmd *cobra.Command, _ []string) error {
+	activate := remoteCmd("activate", "Let the policy's rules decide instead of the database roles (admin)", cobra.NoArgs, func(r *remote, cmd *cobra.Command, _ []string) error {
 		_, err := restcall.Do(cmd.Context(), &r.opts, http.MethodPost, activationPath, map[string]any{
 			"base_revision": base, "report_sha256": sum, "accept_differences": accept,
 		})
@@ -630,7 +630,7 @@ func newActivationCmd() *cobra.Command {
 	_ = activate.MarkFlagRequired("report-sha256")
 
 	cmd.AddCommand(preview, activate,
-		remoteCmd("deactivate", "Let the database roles decide again (super admin)", cobra.NoArgs, func(r *remote, cmd *cobra.Command, _ []string) error {
+		remoteCmd("deactivate", "Let the database roles decide again (admin)", cobra.NoArgs, func(r *remote, cmd *cobra.Command, _ []string) error {
 			if _, err := restcall.Do(cmd.Context(), &r.opts, http.MethodDelete, activationPath, nil); err != nil {
 				return err
 			}

@@ -97,6 +97,19 @@ func newGuardFixture(t *testing.T) guardFixture {
 	}
 }
 
+// makeOperator gives username a role with every stored permission of the admin
+// role, without making them an admin.
+func makeOperator(t *testing.T, store domain.Store, username string) {
+	t.Helper()
+	perms, err := store.GetRolePermissions(domain.RoleAdmin)
+	require.NoError(t, err)
+	require.NoError(t, store.CreateRole("operator"))
+	for _, p := range perms {
+		require.NoError(t, store.GrantPermission("operator", p))
+	}
+	require.NoError(t, store.SetUserRole(username, "operator"))
+}
+
 func TestAdminManagesRoles(t *testing.T) {
 	calls := []struct {
 		tool string
@@ -113,7 +126,7 @@ func TestAdminManagesRoles(t *testing.T) {
 		for _, c := range calls {
 			res := f.tool("bob", c.tool, c.args)
 			require.True(t, res.IsError, "%s %v", c.tool, c.args)
-			require.Contains(t, res.Content[0].(mcp.TextContent).Text, "only an admin", c.tool)
+			require.Contains(t, res.Content[0].(mcp.TextContent).Text, "permission denied", c.tool)
 			res = f.tool(who, c.tool, c.args)
 			require.False(t, res.IsError, "%s: %s %v: %v", who, c.tool, c.args, res.Content)
 		}

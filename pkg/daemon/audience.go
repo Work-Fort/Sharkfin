@@ -28,7 +28,7 @@ func audienceAllows(polRel *policy.Reloader, caller auth.Identity, access domain
 	if pol.DeniesAll() {
 		return false, true
 	}
-	admin := !caller.External && slices.ContainsFunc(caller.Granted, func(g string) bool { return g == domain.RoleSuperAdmin || g == domain.RoleAdmin })
+	admin := !caller.External && (caller.StoredAdmin || slices.Contains(caller.Granted, domain.RoleSuperAdmin))
 	if pol != nil {
 		admin = pol.HoldsEverything(caller.Principal())
 	}

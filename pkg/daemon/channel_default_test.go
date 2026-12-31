@@ -219,9 +219,9 @@ func TestMigrateDefaultChannelsIsAtomic(t *testing.T) {
 }
 
 // Writing auto_join_channels sets the same flags as channel_set_default and
-// sends the same events. Rights to manage every channel are not enough: only a
-// super_admin may write settings.
-func TestSetAutoJoinNeedsSuperAdmin(t *testing.T) {
+// sends the same events. Rights to manage every channel are not enough: only
+// an admin or super_admin may write settings.
+func TestSetAutoJoinNeedsAdmin(t *testing.T) {
 	env := newWSTestEnv(t)
 	for _, name := range []string{"ops", "extra", "locked"} {
 		_, err := env.store.CreateChannel(name, true, nil, "channel")
@@ -230,11 +230,12 @@ func TestSetAutoJoinNeedsSuperAdmin(t *testing.T) {
 	require.NoError(t, env.store.ReplaceDefaultChannels(map[int64]string{}))
 	watcher := connectUser(t, env, "watcher")
 	adele, root := connectUser(t, env, "adele"), connectUser(t, env, "root")
-	grantAdmin(t, env, "adele")
+	connectUser(t, env, "boss")
+	grantAdmin(t, env, "boss")
 	grantSuperAdmin(t, env, "root")
 
 	path := filepath.Join(t.TempDir(), "policy.hujson")
-	require.NoError(t, os.WriteFile(path, []byte(`{"groups": {"super_admin": ["root"], "admin": ["adele"]}, "channels": [
+	require.NoError(t, os.WriteFile(path, []byte(`{"groups": {"super_admin": ["root"], "admin": ["boss"]}, "channels": [
 		{"channel": "*", "read": ["*"], "manage": ["adele"]},
 	]}`), 0o600))
 	pol, err := policy.NewReloader(t.Context(), path, 0)
@@ -278,7 +279,7 @@ func TestSetAutoJoinNeedsSuperAdmin(t *testing.T) {
 	locked, err := env.store.GetChannelByName("locked")
 	require.NoError(t, err)
 	require.NoError(t, env.store.SetChannelDefault(locked.ID, domain.NotifyAll))
-	require.Equal(t, http.StatusOK, put("root", "locked,ops").Code)
+	require.Equal(t, http.StatusOK, put("boss", "locked,ops").Code)
 	allowed := wsReq(t, root, "set_setting", set("locked,extra"), "s2")
 	require.True(t, allowed.OK != nil && *allowed.OK, "%+v", allowed)
 	require.Equal(t, "extra:all,locked:all", defaults())

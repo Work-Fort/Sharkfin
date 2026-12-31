@@ -40,7 +40,7 @@ type Policy struct {
 	StrictSenders []string       `json:"strict_senders,omitempty"`
 	Directory     *DirectoryRule `json:"directory,omitempty"`
 	// Rules and Tests are those of the shared contract (workfort.policy.v1).
-	// Rules decide only once a super admin activated them.
+	// Rules decide only once an admin activated them.
 	Rules []Rule          `json:"sharkfin,omitempty"`
 	Tests []AssertionTest `json:"sharkfin_tests,omitempty"`
 

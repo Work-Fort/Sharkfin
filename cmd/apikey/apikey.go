@@ -179,7 +179,7 @@ With --json, standard output has the whole key, including the secret. The secret
 can't be shown again.
 
 Scopes add policy groups to the key; they don't limit it. Only a super admin may
-give scopes other than agent-build.`,
+give a scope that makes the key a super admin's.`,
 		Example: `  sharkfin api-key create laptop
   sharkfin api-key create ci --principal ci-bot --expires never > ci.key`,
 		Args: cobra.ExactArgs(1),

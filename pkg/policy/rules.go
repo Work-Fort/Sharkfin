@@ -464,7 +464,7 @@ func RulesFromRoles(roles []RolePermissions) []Rule {
 }
 
 // LegacyPermission returns the database permission that decides about a
-// capability until the policy is activated, or "" when the super_admin role or
+// capability until the policy is activated, or "" when the admin roles or
 // another section does.
 func LegacyPermission(capability string) string {
 	c := FindCapability(capability)

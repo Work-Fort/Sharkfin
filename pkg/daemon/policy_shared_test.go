@@ -255,7 +255,7 @@ func TestSharedPolicyAdminBoundary(t *testing.T) {
 	}
 	section := func(json string) string { return draft(`"sharkfin_tests"`, json+`, "sharkfin_tests"`) }
 	rule := func(perm string) string {
-		return section(`"sharkfin": [{"id": "x", "principals": ["service-flow"], "capabilities": ["` + perm + `"]}]`)
+		return section(`"sharkfin": [{"id": "read", "principals": ["*"], "capabilities": ["sharkfin:channel:read"]}, {"id": "x", "principals": ["service-flow"], "capabilities": ["` + perm + `"]}]`)
 	}
 	routes := map[string]func(e *policyEnv, raw string) *httptest.ResponseRecorder{
 		"shared": func(e *policyEnv, raw string) *httptest.ResponseRecorder {
@@ -325,7 +325,7 @@ func TestSharedPolicyAdminBoundary(t *testing.T) {
 // Rolling back is a change like any other: an admin may not undo or redo what a
 // super admin changed about super admins.
 func TestSharedPolicyAdminRollsBackExceptSuperAdmins(t *testing.T) {
-	const superRule = `"sharkfin": [{"id": "root", "principals": ["group:devs"], "capabilities": ["sharkfin:policy:admin"]}], "sharkfin_tests"`
+	const superRule = `"sharkfin": [{"id": "read", "principals": ["*"], "capabilities": ["sharkfin:channel:read"]}, {"id": "root", "principals": ["group:devs"], "capabilities": ["sharkfin:policy:admin"]}], "sharkfin_tests"`
 	for name, changed := range map[string]string{
 		"group": strings.Replace(sharedTestPolicy, `["owner"]`, `["owner", "dbsuper"]`, 1),
 		"rule":  strings.Replace(sharedTestPolicy, `"sharkfin_tests"`, superRule, 1),
@@ -629,7 +629,7 @@ func TestPolicyActivation(t *testing.T) {
 	rec := e.activate("infra", r, true)
 	require.Equal(t, 403, rec.Code, "dbsuper would stop being a super admin")
 	require.Contains(t, rec.Body.String(), "dbsuper")
-	require.Equal(t, 409, e.activate("dbadmin", r, true).Code, "the actor would lose policy:delegate")
+	require.Equal(t, 403, e.activate("dbadmin", r, true).Code, "nor may an admin of the database only")
 	require.Equal(t, 409, e.activate("owner", r, false).Code, "differences must be accepted")
 	stale := *r
 	stale.ReportSHA256 = "0"
@@ -729,6 +729,7 @@ func TestPolicyPreviewComparesEveryPermission(t *testing.T) {
 func TestPolicyActivationByAdmin(t *testing.T) {
 	e := newPolicyEnv(t, sharedTestPolicy)
 	require.NoError(t, e.store.SetUserRole("dbsuper", domain.RoleUser))
+	require.Equal(t, 409, e.activate("dbadmin", e.preview(), true).Code, "the actor would lose policy:delegate")
 	off := func(who string) *httptest.ResponseRecorder {
 		return e.do(who, "DELETE", "/api/v1/admin/policy/activation", "")
 	}

@@ -74,6 +74,7 @@ func (s *cleanupServer) usePolicy(text string) {
 func TestStorageCleanupPermissions(t *testing.T) {
 	storageBackends(t, func(t *testing.T, f *storageFixture) {
 		s := cleanupFixture(t, f)
+		require.NoError(t, s.store.SetUserRole("alice", domain.RoleUser)) // the first one becomes an admin
 		f.file("open", "", 100, false)
 		f.file("secret", "", 200, false)
 		f.file("dm-alice-bob", "", 300, false)
@@ -85,6 +86,13 @@ func TestStorageCleanupPermissions(t *testing.T) {
 		s.preview("root", channelScope(dm), http.StatusNotFound)
 		s.preview("root", channelScope("nope"), http.StatusNotFound)
 		require.Equal(t, int64(2), s.preview("root", fortScope, http.StatusOK).MatchingCount, "not the direct message of others")
+
+		// An admin cleans up everywhere, like a super admin.
+		require.NoError(t, s.store.SetUserRole("eve", domain.RoleAdmin))
+		s.preview("eve", channelScope(secret), http.StatusOK)
+		s.preview("eve", channelScope(dm), http.StatusNotFound)
+		require.Equal(t, int64(2), s.preview("eve", fortScope, http.StatusOK).MatchingCount)
+		require.NoError(t, s.store.SetUserRole("eve", domain.RoleUser))
 
 		s.usePolicy(`{
 			"groups": {"super_admin": ["root"]},
@@ -119,7 +127,9 @@ func TestStorageCleanupPermissions(t *testing.T) {
 		require.Equal(t, http.StatusForbidden, code)
 		require.Contains(t, body, "PERMISSION_DENIED")
 
-		for user, want := range map[string]int{"root": http.StatusOK, "alice": http.StatusForbidden} {
+		s.usePolicy(`{"groups": {"super_admin": ["root"], "admin": ["eve"]}, "channels": [{"channel": "*", "read": ["alice", "bob"]}]}`)
+		s.preview("eve", channelScope(secret), http.StatusOK)
+		for user, want := range map[string]int{"root": http.StatusOK, "eve": http.StatusOK, "alice": http.StatusForbidden} {
 			rec := s.call(s.rest.handleGetAttachmentRetention, user, http.MethodGet, "/?scope_kind=ATTACHMENT_STORAGE_SCOPE_KIND_FORT", "", "")
 			require.Equal(t, want, rec.Code, rec.Body)
 		}
