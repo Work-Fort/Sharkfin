@@ -71,6 +71,9 @@ const remount = (page: Page) =>
     return performance.now() - start;
   });
 
+const fromEnd = (page: Page) =>
+  page.locator('#chat .sf-messages').evaluate((list) => Math.round(list.scrollHeight - list.scrollTop - list.clientHeight));
+
 /** Hovering and focusing a message brings up all it had before. */
 async function expectMessageWorks(page: Page, n: number): Promise<void> {
   const msg = rows(page).filter({ hasText: `Message ${n}.` });
@@ -78,6 +81,7 @@ async function expectMessageWorks(page: Page, n: number): Promise<void> {
   await page.mouse.move(1, 1);
   await expect(msg.locator('.sf-msg__actions')).toHaveCount(0);
   const before = (await msg.boundingBox())!;
+  const atEnd = (await fromEnd(page)) === 0;
 
   await msg.locator('.sf-msg__text li').first().hover();
   const bar = msg.getByRole('toolbar', { name: 'Message actions' });
@@ -95,6 +99,9 @@ async function expectMessageWorks(page: Page, n: number): Promise<void> {
   await bar.getByRole('button', { name: 'Add reaction' }).click();
   await page.locator('void-emoji-picker').getByRole('button').first().click();
   await expect(msg.locator('void-reaction[pressed]')).toHaveCount(1);
+  // The first reaction makes the message taller, and the list goes back to its end only once the picker has closed, which
+  // can be later: what the mouse is put on before that moves away from under it.
+  if (atEnd) await expect.poll(() => fromEnd(page)).toBe(0);
 
   for (const [what, text] of [['.sf-msg__time', /20\d\d/], ['.sf-msg__text time.sf-timestamp', /2026-01-20T09:00:00Z/], ['void-reaction >> nth=0', /doc-/]] as const) {
     const tip = page.locator('void-tooltip-content').filter({ visible: true });
