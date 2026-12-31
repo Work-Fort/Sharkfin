@@ -43,6 +43,7 @@ import {
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { voidEvents } from '../lib/void-events';
 import { flattenInlines, type BlockNode, type InlineNode } from '../lib/markdown';
+import { LockIcon } from './lock-icon';
 import { InlineNodes, MarkdownContent, type RenderBlock, type RenderCode, type RenderText } from './markdown-content';
 
 export interface CommandCardProps {
@@ -99,14 +100,6 @@ function WarningIcon() {
   return (
     <svg class="sf-cmd-state__warning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="M12 3.5 22 20.5H2Z M12 10v5 M12 17.6v.4" />
-    </svg>
-  );
-}
-
-function LockIcon() {
-  return (
-    <svg class="sf-command-card__lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M5 11h14v10H5Z M8 11V7a4 4 0 0 1 8 0v4" />
     </svg>
   );
 }
@@ -610,7 +603,7 @@ export function CommandCard(props: CommandCardProps) {
           when={props.snapshot}
           fallback={
             <span class="sf-command-card__note">
-              <LockIcon />
+              <LockIcon class="sf-command-card__lock" />
               Only you can see this
             </span>
           }

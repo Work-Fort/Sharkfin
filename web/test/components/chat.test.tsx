@@ -77,7 +77,7 @@ vi.mock('../../src/client', () => ({
     markRead: mocks.markRead,
     listHandles: mocks.listHandles,
     inviteToChannel: vi.fn().mockResolvedValue(undefined),
-    setState: vi.fn().mockResolvedValue(undefined),
+    uiActivity: vi.fn(() => true),
     on: mocks.on,
     off: mocks.off,
   }),

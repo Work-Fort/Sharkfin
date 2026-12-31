@@ -6,7 +6,9 @@ import { identityTypeLabel } from '../lib/identity-type';
 import { IMAGE_SIZES, imageSize, parseImageSize, setImageSize } from '../lib/image-size';
 import { liveSearch, setLiveSearch } from '../lib/live-search';
 import type { CustomMediaStore } from '../stores/custom-media';
+import { isFortAdmin } from '../lib/auto-away';
 import { ApiKeysSettings } from './api-keys-settings';
+import { AutoAwayPolicyRows, MarkMeAwayRow } from './auto-away-settings';
 import { ChannelNotifySettings } from './channel-notify-settings';
 import { CustomMediaSettings } from './custom-media-settings';
 import { IdentityBadge } from './identity-badge';
@@ -185,6 +187,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const managedMedia = createMemo(() => (props.customMedia?.canUpload() ? props.customMedia : undefined));
   /** The server let the caller read the setup grant rules: a delegated administrator may not. */
   const [policyAdmin, setPolicyAdmin] = createSignal(false);
+  /** The caller may change the auto-away policy, for which an administrator needs no other right. */
+  const [fortAdmin, setFortAdmin] = createSignal(false);
   const activeTab = () => {
     const tab = chosenTab();
     const allowed =
@@ -192,7 +196,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
         ? Boolean(managedMedia())
         : tab === 'setup-grants'
           ? canAdminister() && policyAdmin()
-          : canAdminister() || EVERYONES_TABS.has(tab);
+          : tab === 'general'
+            ? canAdminister() || fortAdmin()
+            : canAdminister() || EVERYONES_TABS.has(tab);
     return allowed ? tab : 'preferences';
   };
   // The list of channels can be long: it is drawn once its tab was opened.
@@ -574,11 +580,13 @@ export function SettingsDialog(props: SettingsDialogProps) {
     }
   }
 
-  // Reload the caller's notification preferences each time the dialog opens.
+  // Reload the caller's notification preferences and role each time the dialog opens.
   createEffect(
     () => props.open,
     (isOpen) => {
-      if (isOpen) loadNotificationPreferences();
+      if (!isOpen) return;
+      loadNotificationPreferences();
+      isFortAdmin().then(setFortAdmin, () => setFortAdmin(false));
     },
   );
 
@@ -814,7 +822,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
             <void-tabs-trigger value="webhooks">Webhooks</void-tabs-trigger>
             <Show when={canAdminister()}>
               <void-tabs-trigger value="keys">API Keys</void-tabs-trigger>
+            </Show>
+            <Show when={canAdminister() || fortAdmin()}>
               <void-tabs-trigger value="general">Server</void-tabs-trigger>
+            </Show>
+            <Show when={canAdminister()}>
               <void-tabs-trigger value="archived">Archived</void-tabs-trigger>
               <void-tabs-trigger value="users">Users</void-tabs-trigger>
               <void-tabs-trigger value="policy">Policy</void-tabs-trigger>
@@ -826,10 +838,14 @@ export function SettingsDialog(props: SettingsDialogProps) {
           </void-tabs-list>
 
           <void-tabs-content value="preferences">
-            <void-stack gap="inside">
-              <void-field label="Image size">
+            <void-rows class="sf-settings__rows">
+              <void-row>
+                <void-row-text>
+                  <span>Image size</span>
+                  <span data-void-type="caption">How large images are in messages, on this device.</span>
+                </void-row-text>
                 <void-segmented-control
-                  class="sf-settings__choice"
+                  aria-label="Image size"
                   value={imageSize()}
                   ref={voidEvents('void-segmented-control', {
                     'void-change': (e) => setImageSize(parseImageSize(e.detail.value)),
@@ -841,19 +857,23 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     )}
                   </For>
                 </void-segmented-control>
-                <void-field-helper>How large images are in messages, on this device.</void-field-helper>
-              </void-field>
-              <void-field>
+              </void-row>
+              <Show when={props.open && activeTab() === 'preferences'}>
+                <MarkMeAwayRow />
+              </Show>
+              <void-row>
+                <void-row-text>
+                  <span>Live search while typing in cards</span>
+                  <span data-void-type="caption">Sends text you type in card search fields to the card's agent before you press Enter or Submit.</span>
+                </void-row-text>
                 <void-switch
+                  aria-label="Live search while typing in cards"
                   checked={liveSearch() || undefined}
                   data-testid="live-search-setting"
                   ref={voidEvents('void-switch', { 'void-change': (e) => setLiveSearch(e.detail.checked) })}
-                >
-                  Live search while typing in cards
-                </void-switch>
-                <void-field-helper>Sends text you type in card search fields to the card's agent before you press Enter or Submit.</void-field-helper>
-              </void-field>
-            </void-stack>
+                />
+              </void-row>
+            </void-rows>
           </void-tabs-content>
 
           <void-tabs-content value="notifications">
@@ -951,8 +971,15 @@ export function SettingsDialog(props: SettingsDialogProps) {
               </Show>
             </void-tabs-content>
 
+          </Show>
+
+          <Show when={canAdminister() || fortAdmin()}>
             <void-tabs-content value="general">
               <void-stack gap="inside">
+                <Show when={props.open && activeTab() === 'general' && fortAdmin()}>
+                  <AutoAwayPolicyRows />
+                </Show>
+
                 <Show when={error()}>
                   <void-alert color="error">
                     <void-alert-description>{error()}</void-alert-description>
@@ -966,7 +993,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   </void-stack>
                 </Show>
 
-                <Show when={!loading()}>
+                <Show when={canAdminister() && !loading()}>
                   <h4 class="sf-settings__section-title">Default Channels</h4>
                   <div class="sf-settings__desc">
                     Public channels a new user or agent joins when first connecting, and their initial watch level. Nobody already here is added.
@@ -1114,6 +1141,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
               </void-stack>
             </void-tabs-content>
 
+          </Show>
+
+          <Show when={canAdminister()}>
             <void-tabs-content value="policy">
               <void-stack gap="inside">
                 <PolicyActivation open={props.open} policyLoads={policyLoads()} onChanged={() => void loadPolicyState()} />
@@ -1455,7 +1485,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       </void-dialog-body>
       <void-dialog-actions>
         <Show
-          when={!SAVED_AT_ONCE.has(activeTab())}
+          when={canAdminister() && !SAVED_AT_ONCE.has(activeTab())}
           fallback={
             <void-button variant="ghost" ref={voidEvents('void-button', { 'void-click': () => props.onClose() })}>
               Close
