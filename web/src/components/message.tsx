@@ -640,7 +640,9 @@ export function Message(props: MessageProps) {
                         agentControl={props.agentControl}
                         messageId={props.messageId}
                         trigger={(describedBy) => (
-                          <span class="sf-command-card__sharer" tabindex={0} aria-describedby={describedBy()}>{props.from}</span>
+                          <span class="sf-command-card__sharer" tabindex={0} aria-describedby={describedBy()}>
+                            {props.sender?.displayName || props.from}
+                          </span>
                         )}
                       />
                     }

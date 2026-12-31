@@ -333,10 +333,12 @@ function parseFacts(block: BlockNode): Fact[] | undefined {
   return facts.every((f) => f !== undefined) ? (facts as Fact[]) : undefined;
 }
 
+/** Two columns, filled left to right, or one that keeps each column's facts together: they are in the page column by column. */
 function FactsGrid(props: InlineProps & { facts: Fact[] }) {
+  const byColumn = () => [0, 1].flatMap((column) => props.facts.filter((_, i) => i % 2 === column));
   return (
-    <dl class="sf-command-card__facts">
-      <For each={props.facts}>
+    <dl class="sf-command-card__facts" style={{ '--sf-facts-rows': String(Math.ceil(props.facts.length / 2)) }}>
+      <For each={byColumn()}>
         {(fact) => {
           const value = () => (
             <InlineNodes nodes={fact.value} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />
@@ -357,7 +359,7 @@ function FactsGrid(props: InlineProps & { facts: Fact[] }) {
   );
 }
 
-/** The app's icon, or its monogram, as a rounded tile in the place of a sender's avatar. */
+/** An app's icon, or its monogram, as a rounded tile: in the place of a sender's avatar, or in an Armory row. */
 export function CommandCardTile(props: { icon?: string; name: string; snapshot?: boolean }) {
   const [failed, setFailed] = createSignal<string>();
   const src = () => {
@@ -368,7 +370,7 @@ export function CommandCardTile(props: { icon?: string; name: string; snapshot?:
   return (
     <span class="sf-command-card-tile" aria-hidden="true">
       <Show when={src()} fallback={appInitials(props.name)}>
-        {(url) => <img src={url()} alt="" referrerpolicy="no-referrer" onError={() => setFailed(url())} />}
+        {(url) => <img src={url()} alt="" loading="lazy" referrerpolicy="no-referrer" onError={() => setFailed(url())} />}
       </Show>
     </span>
   );
@@ -386,31 +388,6 @@ function navigateClick(route: string) {
 
 const ARMORY_TITLE = 'Equip your Fort';
 
-function ArmoryIcon(props: { app: ArmoryApp }) {
-  const [failed, setFailed] = createSignal(false);
-  const name = () => armoryAppName(props.app);
-  const src = () => (!failed() && isSafeIconUrl(props.app.iconUrl) ? props.app.iconUrl : undefined);
-  return (
-    <Show
-      when={src()}
-      fallback={<void-avatar class="sf-armory__avatar" size="sm" initials={appInitials(name())} alt={name()} />}
-    >
-      {(url) => (
-        <img
-          class="sf-armory__icon"
-          src={url()}
-          alt={name()}
-          width={32}
-          height={32}
-          loading="lazy"
-          referrerpolicy="no-referrer"
-          onError={() => setFailed(true)}
-        />
-      )}
-    </Show>
-  );
-}
-
 function ArmoryAction(props: { app: ArmoryApp }) {
   const go = (route: string) => getEntityBridge()?.navigate(route);
   return (
@@ -418,7 +395,6 @@ function ArmoryAction(props: { app: ArmoryApp }) {
       <Match when={props.app.status === 'installed' && isSafeEntityRoute(props.app.openRoute) && props.app.openRoute}>
         {(route) => (
           <void-button
-            size="sm"
             variant="outline"
             class="sf-armory__action"
             aria-label={`Open ${armoryAppName(props.app)}`}
@@ -430,7 +406,6 @@ function ArmoryAction(props: { app: ArmoryApp }) {
       </Match>
       <Match when={props.app.status === 'available' && !props.app.compatible}>
         <void-button
-          size="sm"
           variant="outline"
           class="sf-armory__action"
           disabled
@@ -443,7 +418,6 @@ function ArmoryAction(props: { app: ArmoryApp }) {
       <Match when={props.app.status === 'available' && isSafeEntityRoute(props.app.installRoute) && props.app.installRoute}>
         {(route) => (
           <void-button
-            size="sm"
             variant="filled"
             class="sf-armory__action"
             aria-label={`Equip ${armoryAppName(props.app)}`}
@@ -459,54 +433,28 @@ function ArmoryAction(props: { app: ArmoryApp }) {
 
 function ArmoryRow(props: { app: ArmoryApp }) {
   const app = () => props.app;
-  const installed = () => app().status === 'installed';
-  const meta = () => [app().author, app().license].filter(Boolean).join(' · ');
-  const commands = () => (Array.isArray(app().commands) ? app().commands!.filter((c) => c && c.name) : []);
+  const meta = () => [formatVersion(app().version), app().author && `by ${app().author}`].filter(Boolean).join(' ');
   return (
     <li class="sf-armory__app" data-app={app().id} data-status={app().status}>
-      <div class="sf-armory__figure">
-        <ArmoryIcon app={app()} />
-      </div>
+      <CommandCardTile icon={app().iconUrl} name={armoryAppName(app())} />
       <div class="sf-armory__main">
-        <div class="sf-armory__identity">
-          <span class="sf-armory__name">{armoryAppName(app())}</span>
-          <Show when={formatVersion(app().version)}>
-            <span class="sf-armory__version">{formatVersion(app().version)}</span>
-          </Show>
-          <Show when={app().category}>
-            <void-badge class="sf-armory__category" size="sm" variant="outline">{app().category}</void-badge>
-          </Show>
-          <void-badge class="sf-armory__status" size="sm" variant="outline" color={installed() ? 'success' : 'default'}>
-            {installed() ? 'Installed' : 'Available'}
-          </void-badge>
-        </div>
+        <span class="sf-armory__name">{armoryAppName(app())}</span>
         <Show when={app().tagline}>
-          <div class="sf-armory__tagline">{app().tagline}</div>
+          <span class="sf-armory__tagline">{app().tagline}</span>
         </Show>
         <Show when={meta()}>
-          <div class="sf-armory__meta">{meta()}</div>
-        </Show>
-        <Show when={commands().length > 0}>
-          <div class="sf-armory__cmds">
-            <For each={commands()}>
-              {(cmd) => (
-                <void-badge
-                  class="sf-armory__cmd"
-                  size="sm"
-                  variant="outline"
-                  title={cmd.usage ? `${cmd.usage} — ${cmd.description}` : cmd.description}
-                >
-                  /{cmd.name}
-                </void-badge>
-              )}
-            </For>
-          </div>
+          <span class="sf-armory__meta">{meta()}</span>
         </Show>
         <Show when={app().status === 'available' && !app().compatible && app().incompatibleReason}>
-          <div class="sf-armory__reason">{app().incompatibleReason}</div>
+          <span class="sf-armory__reason">{app().incompatibleReason}</span>
         </Show>
       </div>
       <div class="sf-armory__side">
+        <Show when={app().status === 'installed'}>
+          <span class="sf-armory__status">
+            <StateMark color="success">Installed</StateMark>
+          </span>
+        </Show>
         <ArmoryAction app={app()} />
       </div>
     </li>
@@ -514,45 +462,39 @@ function ArmoryRow(props: { app: ArmoryApp }) {
 }
 
 function ArmoryBody(props: { result: ArmoryResult; query: string; onQuery: (q: string) => void }) {
-  const [category, setCategory] = createSignal('');
+  const [picked, setPicked] = createSignal('');
   const apps = () => (Array.isArray(props.result.apps) ? props.result.apps : []);
   const categories = () =>
     Array.isArray(props.result.categories) ? props.result.categories.filter((c) => typeof c === 'string' && c) : [];
+  /** All of them once a new result no longer has the picked one. */
+  const category = () => (categories().includes(picked()) ? picked() : '');
   const shown = createMemo(() => filterArmoryApps(apps(), props.query, category() || undefined));
-  const chip = (label: string, value: string) => {
-    const pressed = () => category() === value;
-    return (
-      <void-button
-        size="sm"
-        variant={pressed() ? 'outline' : 'ghost'}
-        class="sf-armory__chip"
-        aria-pressed={pressed() ? 'true' : 'false'}
-        ref={voidEvents('void-button', { 'void-click': () => setCategory(value) })}
-      >
-        {label}
-      </void-button>
-    );
-  };
   return (
     <div class="sf-armory">
       <div class="sf-armory__controls">
         <void-input
           class="sf-armory__search"
-          size="sm"
           type="search"
           placeholder="Search apps and commands"
-          aria-label="Search the Armory"
+          aria-label="Search apps and commands"
           prop:value={props.query}
           ref={voidEvents('void-input', { 'void-input': (e) => props.onQuery(e.detail.value ?? '') })}
         />
         <Show when={categories().length > 0}>
-          <div class="sf-armory__chips" role="group" aria-label="Categories">
-            {chip('All', '')}
-            <For each={categories()}>{(c) => chip(c, c)}</For>
-          </div>
+          <void-select
+            class="sf-armory__category"
+            aria-label="Categories"
+            value={category()}
+            ref={voidEvents('void-select', { 'void-change': (e) => setPicked(e.detail.value) })}
+          >
+            <select value={category()}>
+              <option value="">All categories</option>
+              <For each={categories()}>{(c) => <option value={c}>{c}</option>}</For>
+            </select>
+          </void-select>
         </Show>
       </div>
-      <Show when={shown().length > 0} fallback={<div class="sf-muted sf-armory__empty">No matching apps.</div>}>
+      <Show when={shown().length > 0} fallback={<div class="sf-armory__empty">No matching apps.</div>}>
         <ul class="sf-armory__apps">
           <For each={shown()}>{(app) => <ArmoryRow app={app} />}</For>
         </ul>
