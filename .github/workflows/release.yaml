@@ -400,6 +400,12 @@ jobs:
           export GIT_SSH_COMMAND="ssh -i ~/.ssh/aur_key"
 
           git clone ssh://aur@aur.archlinux.org/sharkfin.git aur-repo
+          # The clone can end up on a detached HEAD, so select master explicitly.
+          if git -C aur-repo rev-parse --verify --quiet refs/remotes/origin/master >/dev/null; then
+            git -C aur-repo checkout -B master origin/master
+          else
+            git -C aur-repo checkout -B master
+          fi
           cp aur/PKGBUILD aur/.SRCINFO aur-repo/
 
           cd aur-repo
@@ -409,7 +415,7 @@ jobs:
           if ! git diff --cached --quiet; then
             VERSION=$(echo "$TAG" | sed 's/^v//')
             git commit -m "Update to v${VERSION}"
-            git push
+            git push origin HEAD:master
           fi
 
   container:

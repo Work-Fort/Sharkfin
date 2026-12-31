@@ -54,6 +54,7 @@ jobs:
           key: ${{ runner.os }}-go-lint-${{ hashFiles('go.sum') }}
           restore-keys: |
             ${{ runner.os }}-go-lint-
+      - run: bash .mise/tasks/check/workflows
       - run: mise run lint
 
   unit:
