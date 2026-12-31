@@ -33,7 +33,10 @@ function setup() {
 }
 
 describe('createDecisionsStore', () => {
-  beforeEach(() => vi.useFakeTimers());
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+  });
   afterEach(() => vi.useRealTimers());
 
   it('reads only the count until the view is shown', async () => {
@@ -152,6 +155,62 @@ describe('createDecisionsStore', () => {
     expect(ids()).toEqual(open);
     expect(first).toBeGreaterThan(1);
     expect(store.hasMore()).toBe(false);
+  });
+
+  it('DecisionsNewestFirstToggleReversesOrder: the oldest card stays at the bottom, also after a reload', async () => {
+    const { client, store, setActive, ids } = setup();
+    // As the server does: the cursor is the last ID of the page, in either order.
+    let open = Array.from({ length: 60 }, (_, i) => i + 1);
+    const serve = async ({ limit, cursor, order }: { limit: number; cursor?: string; order?: string }) => {
+      const sign = order === 'desc' ? -1 : 1;
+      const rest = open.filter((id) => !cursor || sign * (id - Number(cursor)) > 0).sort((a, b) => sign * (a - b));
+      const list = rest.slice(0, limit);
+      return { decisions: list.map(item), openCount: open.length, ...(rest.length > limit ? { nextCursor: String(list.at(-1)) } : {}) };
+    };
+    client.listMyDecisions.mockImplementation(serve);
+    setActive(true);
+    await settle();
+    expect(store.newestFirst()).toBe(true);
+    expect(client.listMyDecisions).toHaveBeenLastCalledWith({ scope: 'for_me', order: 'desc', limit: 50 });
+    expect(ids().at(-1)).toBe(60);
+
+    store.setNewestFirst(false);
+    await settle();
+    expect(store.newestFirst()).toBe(false);
+    expect(client.listMyDecisions).toHaveBeenLastCalledWith({ scope: 'for_me', order: 'asc', limit: 50 });
+    expect(ids()).toEqual(open.slice(0, 50).reverse());
+
+    // Newer ones load above.
+    await store.loadMore();
+    await settle();
+    expect(client.listMyDecisions).toHaveBeenLastCalledWith({ scope: 'for_me', order: 'asc', limit: 50, cursor: '50' });
+    expect(ids()).toEqual([...open].reverse());
+    expect(store.hasMore()).toBe(false);
+
+    // One arrives at the top, and one that closes fades out in its place.
+    open = [...open.filter((id) => id !== 30), 61];
+    (client as any)._emit('decisions.changed', {});
+    await settle();
+    expect(ids()).toEqual(Array.from({ length: 61 }, (_, i) => 61 - i));
+    expect([...store.leaving()]).toEqual([30]);
+    vi.advanceTimersByTime(LEAVE_MS);
+    flush();
+    expect(ids()).toEqual([...open].reverse());
+
+    store.setScope('sent');
+    await settle();
+    expect(client.listMyDecisions).toHaveBeenLastCalledWith({ scope: 'sent', order: 'asc', limit: 50 });
+
+    const reloaded = setup();
+    reloaded.client.listMyDecisions.mockImplementation(serve);
+    reloaded.setActive(true);
+    await settle();
+    expect(reloaded.store.newestFirst()).toBe(false);
+    expect(reloaded.ids().at(-1)).toBe(1);
+    reloaded.store.setNewestFirst(true);
+    await settle();
+    expect(reloaded.ids().at(-1)).toBe(61);
+    expect(setup().store.newestFirst()).toBe(true);
   });
 
   it('withdraws a sent card without changing the count', async () => {

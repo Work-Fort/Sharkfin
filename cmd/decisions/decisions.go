@@ -29,6 +29,9 @@ const (
 	scopeForMe      = "for_me"
 	scopeUntargeted = "untargeted"
 	scopeSent       = "sent"
+
+	orderAsc  = "asc"
+	orderDesc = "desc"
 )
 
 type options struct {
@@ -37,6 +40,7 @@ type options struct {
 	untargeted bool
 	sent       bool
 	limit      int
+	order      string
 	json       bool
 }
 
@@ -46,13 +50,14 @@ func NewDecisionsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "decisions",
 		Short: "List the open questions and checklists that wait for you",
-		Long: `Lists open questions and checklists, oldest first. By default those that name
+		Long: `Lists open questions and checklists, oldest first unless --order is desc. By default those that name
 you, in every channel and direct message you can read. Nothing is marked as read.
 
   sharkfin decisions                # cards for you
   sharkfin decisions --untargeted   # cards that name nobody, in your channels
   sharkfin decisions --all          # both
   sharkfin decisions --sent         # cards you sent, whomever they are for
+  sharkfin decisions --order desc   # the newest first
 
 Close one you sent with: sharkfin ask withdraw <channel>#<seq> --reason "..."`,
 		Args: cobra.NoArgs,
@@ -64,6 +69,7 @@ Close one you sent with: sharkfin ask withdraw <channel>#<seq> --reason "..."`,
 	f.BoolVar(&o.untargeted, "untargeted", false, "List the cards that name nobody, in your channels")
 	f.BoolVar(&o.sent, "sent", false, "List the cards you sent, whomever they are for")
 	f.IntVar(&o.limit, "limit", 50, "The most cards to list, of each kind with --all")
+	f.StringVar(&o.order, "order", orderAsc, "Order of the cards by when they were sent: asc (oldest first) or desc (newest first)")
 	f.BoolVar(&o.json, "json", false, "Output JSON; with --all an object with for_me and untargeted")
 	cmd.MarkFlagsMutuallyExclusive("all", "untargeted", "sent")
 	return cmd
@@ -72,6 +78,9 @@ Close one you sent with: sharkfin ask withdraw <channel>#<seq> --reason "..."`,
 func (o *options) run(cmd *cobra.Command) error {
 	if o.limit < 1 {
 		return errors.New("--limit must be at least 1")
+	}
+	if o.order != orderAsc && o.order != orderDesc {
+		return fmt.Errorf("--order must be %s or %s", orderAsc, orderDesc)
 	}
 	o.rest.Resolve(cmd)
 	scopes := []string{scopeForMe}
@@ -108,6 +117,9 @@ func (o *options) list(cmd *cobra.Command, scope string) (*sharkfinv1.ListMyDeci
 	all := &sharkfinv1.ListMyDecisionsResponse{}
 	for {
 		q := url.Values{"scope": {scope}, "limit": {strconv.Itoa(min(o.limit-len(all.Decisions), maxPage))}}
+		if o.order != orderAsc { // asc is the server's default
+			q.Set("order", o.order)
+		}
 		if all.NextCursor != "" {
 			q.Set("cursor", all.NextCursor)
 		}

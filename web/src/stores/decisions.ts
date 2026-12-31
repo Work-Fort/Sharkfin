@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createEffect, createSignal, onCleanup, type Accessor } from 'solid-js';
+import { createEffect, createSignal, onCleanup, untrack, type Accessor } from 'solid-js';
 import type {
   ChecklistItemState,
   ChecklistUpdate,
@@ -12,6 +12,7 @@ import type {
 } from '@workfort/sharkfin-client';
 import { withAttachmentUrls, type AttachmentUrls } from '../lib/attachments';
 import { withCustomAsset } from '../lib/custom-media';
+import { readDecisionsNewestFirst, storeDecisionsNewestFirst } from '../lib/decisions-order';
 import { sendAnswer, sendChecklistToggle, withChecklistState, type AnswerOutcome } from '../lib/question';
 
 const PAGE_SIZE = 50;
@@ -26,7 +27,7 @@ interface DecisionsStoreOptions {
 
 const messageId = (d: DecisionItem) => d.message.id!;
 
-/** Oldest first, as they are shown; the server lists the newest first. */
+/** Oldest first. */
 function bySentAt(a: DecisionItem, b: DecisionItem): number {
   return Date.parse(a.message.sentAt) - Date.parse(b.message.sentAt) || messageId(a) - messageId(b);
 }
@@ -37,6 +38,7 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
   const [leaving, setLeaving] = createSignal<ReadonlySet<number>>(new Set());
   const [openCount, setOpenCount] = createSignal(0);
   const [scope, setScopeSignal] = createSignal<DecisionsScope>('for_me');
+  const [newestFirst, setNewestFirstSignal] = createSignal(readDecisionsNewestFirst());
   const [hasMore, setHasMore] = createSignal(false);
   const [loading, setLoading] = createSignal(false);
   const [loadingMore, setLoadingMore] = createSignal(false);
@@ -46,6 +48,7 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
   let list: DecisionItem[] = [];
   let gone = new Set<number>();
   let current: DecisionsScope = 'for_me';
+  let newest = untrack(newestFirst);
   let next: string | undefined;
   let shown: boolean | undefined;
   // Bumped per (re)load, so that the answer to an older request is dropped.
@@ -54,6 +57,11 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
   let again = false;
   let disposed = false;
   const timers = new Set<ReturnType<typeof setTimeout>>();
+
+  const order = () => (newest ? 'desc' : 'asc');
+
+  /** As the cards are shown, from the top: the first one that the server lists is at the bottom. */
+  const byPlace = (a: DecisionItem, b: DecisionItem) => (newest ? bySentAt(a, b) : bySentAt(b, a));
 
   function publish(): void {
     setItems(list);
@@ -92,7 +100,7 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
     for (const id of open) gone.delete(id);
     const closed = list.filter((d) => !open.has(messageId(d)));
     leave(closed.map(messageId));
-    list = closed.length > 0 ? [...fresh, ...closed].sort(bySentAt) : fresh;
+    list = closed.length > 0 ? [...fresh, ...closed].sort(byPlace) : fresh;
     publish();
   }
 
@@ -111,17 +119,19 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
     setLoading(true);
     try {
       // As many cards as are on screen, so that a live update doesn't fold later pages away.
-      const want = Math.max(PAGE_SIZE, list.length - gone.size);
+      // With the oldest first, new cards come after all others: when all are on screen, there must be room for them.
+      const room = !newest && !next ? PAGE_SIZE : 0;
+      const want = Math.max(PAGE_SIZE, list.length - gone.size + room);
       const fresh: DecisionItem[] = [];
-      // Cards on screen that aren't in the pages so far. New cards push the oldest ones to a later page: they are only
-      // closed if the pages go back beyond them.
+      // Cards on screen that aren't in the pages so far. New cards can push the topmost ones to a later page: they are
+      // only closed if the pages go beyond them.
       let missing: DecisionItem[] = [];
       let cursor: string | undefined;
       let count = 0;
       do {
         const page = await client.listMyDecisions({
           scope: current,
-          order: 'desc',
+          order: order(),
           limit: Math.min(MAX_PAGE_SIZE, Math.max(want - fresh.length, missing.length)),
           ...(cursor ? { cursor } : {}),
         });
@@ -131,7 +141,7 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
         missing = list.filter((d) => !read.has(messageId(d)) && !gone.has(messageId(d)));
         count = page.openCount;
         cursor = page.decisions.length > 0 ? page.nextCursor : undefined;
-      } while (cursor && (fresh.length < want || (missing.length > 0 && bySentAt(missing[0]!, fresh[0]!) < 0)));
+      } while (cursor && (fresh.length < want || (missing.length > 0 && byPlace(missing[0]!, fresh[0]!) < 0)));
       next = cursor;
       setOpenCount(count);
       setHasMore(Boolean(cursor));
@@ -161,19 +171,19 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
     }
   }
 
-  /** Drops what is loading: it was asked for another scope, or before the reader closed a card. */
+  /** Drops what is loading: it was asked for another scope or order, or before the reader closed a card. */
   function restart(): void {
     generation++;
     void refresh();
   }
 
-  /** Loads the page of cards before the oldest one shown. */
+  /** Loads the page of cards that go above those shown. */
   async function loadMore(): Promise<void> {
     if (!next || loadingMore() || running) return;
     const gen = generation;
     setLoadingMore(true);
     try {
-      const page = await client.listMyDecisions({ scope: current, order: 'desc', limit: PAGE_SIZE, cursor: next });
+      const page = await client.listMyDecisions({ scope: current, order: order(), limit: PAGE_SIZE, cursor: next });
       if (gen !== generation) return;
       const known = new Set(list.map(messageId));
       list = [...page.decisions.filter((d) => !known.has(messageId(d))).reverse(), ...list];
@@ -193,6 +203,18 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
     if (value === current) return;
     current = value;
     setScopeSignal(value);
+    reset();
+    setLoading(true);
+    restart();
+  }
+
+  /** Whether the newest card is at the bottom, or the oldest one. Kept on this device, for all scopes. */
+  function setNewestFirst(value: boolean): void {
+    if (value === newest) return;
+    newest = value;
+    setNewestFirstSignal(value);
+    storeDecisionsNewestFirst(value);
+    if (!shown) return;
     reset();
     setLoading(true);
     restart();
@@ -284,6 +306,8 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
     openCount,
     scope,
     setScope,
+    newestFirst,
+    setNewestFirst,
     hasMore,
     loading,
     loadingMore,

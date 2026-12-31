@@ -316,3 +316,90 @@ for (const host of ['standalone', 'scope'] as const) {
     await page.waitForLoadState('networkidle');
   });
 }
+
+for (const host of ['standalone', 'scope'] as const) {
+  test(`DecisionsNewestFirstToggleReversesOrder (${host})`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await closeAll();
+    const channel = `order-${host}-${Date.now().toString(36)}`;
+    await request('channel_create', { name: channel, public: true }, me());
+    await request('channel_join', { channel }, asker());
+    const ask = (question: string, more: object = {}, token = asker()) =>
+      request('ask', { channel, question, options: [{ label: 'Yes' }, { label: 'No' }], for: ['overseer'], ...more }, token);
+    const name = (n: number) => `Decision ${String(n).padStart(2, '0')}?`;
+    // One page is 50.
+    for (let n = 1; n <= 53; n++) await ask(name(n));
+    for (const n of [1, 2]) await ask(`Anyone ${n}?`, { for: undefined });
+    for (const n of [1, 2]) await ask(`Mine ${n}?`, { for: ['alice'] }, me());
+
+    const orders: (string | null)[] = [];
+    page.on('request', (r) => {
+      const url = new URL(r.url());
+      if (url.pathname.endsWith('/me/decisions') && url.searchParams.has('scope')) orders.push(url.searchParams.get('order'));
+    });
+    if (host === 'scope') {
+      await openScopeHost(page, { token: me(), channel });
+    } else {
+      await page.setExtraHTTPHeaders({ Authorization: `Bearer ${me()}` });
+      await page.goto(`http://${getConfig().daemonAddr}/?channel=${channel}`);
+    }
+    await entry(page).click();
+    const toggle = page.getByRole('switch', { name: 'Newest first', exact: true });
+    await expect(toggle).toBeChecked();
+    await expect(items(page)).toHaveCount(50);
+    await expect(items(page).last()).toContainText(name(53));
+    await expect(item(page, name(53))).toBeInViewport({ ratio: 1 });
+    expect(new Set(orders)).toEqual(new Set(['desc']));
+    await shots(page, `${host}-11-newest-first`);
+
+    // Also from further up: the other order starts at its bottom.
+    await page.mouse.move(640, 500);
+    await page.mouse.wheel(0, -600);
+    await expect.poll(() => fromBottom(page)).toBeGreaterThan(100);
+    orders.length = 0;
+    await toggle.click();
+    await expect(toggle).not.toBeChecked();
+    await expect(items(page).last()).toContainText(name(1));
+    await expect(items(page)).toHaveCount(50);
+    await expect(item(page, name(1))).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => fromBottom(page)).toBe(0);
+    expect(new Set(orders)).toEqual(new Set(['asc']));
+    await shots(page, `${host}-12-oldest-first`);
+
+    // Newer cards load above.
+    await scroller(page).hover();
+    await page.mouse.wheel(0, -1_000_000);
+    await expect(items(page)).toHaveCount(53);
+    await expect(items(page).first()).toContainText(name(53));
+    await page.mouse.wheel(0, 1_000_000);
+    await expect.poll(() => fromBottom(page)).toBe(0);
+
+    // A new card goes to the top; the oldest one stays where it is.
+    const place = await topOf(page, name(1));
+    await ask('Just in?');
+    await expect(items(page)).toHaveCount(54);
+    await expect(items(page).first()).toContainText('Just in?');
+    await expect(items(page).last()).toContainText(name(1));
+    await expect(item(page, name(1))).toBeInViewport({ ratio: 1 });
+    expect(Math.abs((await topOf(page, name(1))) - place)).toBeLessThanOrEqual(2);
+
+    // The other tabs have the same order.
+    for (const [tab, text] of [['Open in your channels', 'Anyone'], ['Sent by you', 'Mine']] as const) {
+      await page.locator('void-tabs-trigger', { hasText: tab }).click();
+      await expect(items(page).filter({ hasText: text })).toHaveCount(2);
+      await expect(toggle).not.toBeChecked();
+      await expect(items(page).last()).toContainText(`${text} 1?`);
+    }
+
+    await page.waitForLoadState('networkidle');
+    await page.reload();
+    await expect(toggle).not.toBeChecked();
+    await expect(items(page).last()).toContainText(name(1));
+    await expect(item(page, name(1))).toBeInViewport({ ratio: 1 });
+    await toggle.click();
+    await expect(toggle).toBeChecked();
+    await expect(items(page).last()).toContainText('Just in?');
+    await closeAll();
+    await page.waitForLoadState('networkidle');
+  });
+}

@@ -25,7 +25,7 @@ function cleanup() {
 
 function show(over: Partial<Record<keyof DecisionsStore, unknown>> = {}, props: Partial<Parameters<typeof DecisionsPage>[0]> = {}) {
   const store = {
-    items: () => [], leaving: () => new Set(), openCount: () => 0, scope: () => 'for_me', setScope: vi.fn(), hasMore: () => false,
+    items: () => [], leaving: () => new Set(), openCount: () => 0, scope: () => 'for_me', setScope: vi.fn(), newestFirst: () => true, setNewestFirst: vi.fn(), hasMore: () => false,
     loading: () => false, loadingMore: () => false, failed: () => false, refresh: vi.fn(), loadMore: vi.fn(),
     answerQuestion: vi.fn(), toggleChecklist: vi.fn(), withdraw: vi.fn(), applyAttachmentUrls: vi.fn(), ...over,
   } as unknown as DecisionsStore;
@@ -111,6 +111,19 @@ describe('DecisionsPage', () => {
     expect([...scroller.querySelectorAll('.sf-decisions__item')].map((el) => el.getAttribute('data-message-id'))).toEqual(['8', '9']);
     expect(button('Load older')!.compareDocumentPosition(scroller.querySelector('.sf-decisions__list')!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(scroller.querySelector('void-tabs-list, h2')).toBeNull();
+  });
+
+  it('has a Newest first switch, and offers newer cards when it is off', () => {
+    const on = show({ items: () => [decision], hasMore: () => true });
+    const sw = on.container.querySelector<HTMLElement & { checked: boolean }>('.sf-main__header void-switch')!;
+    expect(sw.textContent!.trim()).toBe('Newest first');
+    expect(sw.checked || sw.hasAttribute('checked')).toBe(true);
+    sw.dispatchEvent(new CustomEvent('void-change', { detail: { checked: false } }));
+    expect(on.store.setNewestFirst).toHaveBeenCalledWith(false);
+    cleanup();
+    const off = show({ items: () => [decision], hasMore: () => true, newestFirst: () => false });
+    expect(off.button('Load newer')).toBeDefined();
+    expect(off.button('Load older')).toBeUndefined();
   });
 
   it('offers to try again, and more', () => {
