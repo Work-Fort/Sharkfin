@@ -68,12 +68,12 @@ export function DocumentFailed(props: { text: string; onDownload: () => void; on
       <div class="sf-doc-state__actions">
         <Show when={props.onRetry}>
           {(retry) => (
-            <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => retry()() })}>
+            <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => retry()() })}>
               Try again
             </void-button>
           )}
         </Show>
-        <void-button size="sm" ref={voidEvents('void-button', { 'void-click': () => props.onDownload() })}>
+        <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => props.onDownload() })}>
           Download
         </void-button>
       </div>
@@ -380,7 +380,8 @@ export async function fetchBytes(
     signal?.throwIfAborted();
     if (!link?.url) break;
     try {
-      const res = await fetch(link.url, { credentials: 'omit', signal });
+      // Scope serves the link from its own origin and needs its session cookie; another origin gets none.
+      const res = await fetch(link.url, { credentials: 'same-origin', signal });
       if (res.ok) return await res.arrayBuffer();
     } catch {
       signal?.throwIfAborted();

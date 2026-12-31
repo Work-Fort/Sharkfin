@@ -2,7 +2,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render } from '@solidjs/web';
 import type { Attachment } from '@workfort/sharkfin-client';
-import DocumentViewer, { MarkdownDocument } from '../../src/components/document-viewer';
+import DocumentViewer, { DocumentFailed, MarkdownDocument, fetchBytes } from '../../src/components/document-viewer';
 import type { RefreshLink } from '../../src/components/attachments';
 import { flushPromises } from '../helpers';
 
@@ -121,5 +121,33 @@ describe('DocumentViewer', () => {
     await flushPromises();
     // Written and followed in one go: the anchor has to have the new link before it is clicked.
     expect(followed).toEqual(['http://h/save?n=2']);
+  });
+});
+
+describe('fetchBytes', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  // Scope serves the file from its own origin and answers 401 without the session cookie.
+  it('DocumentViewerFetchBytesUsesSameOriginCredentials', async () => {
+    const bytes = new TextEncoder().encode('# Notes').buffer;
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => ({ ok: true, arrayBuffer: async () => bytes }));
+    vi.stubGlobal('fetch', fetchMock);
+    const url = '/forts/home/api/sharkfin/media/d1';
+    const refreshLink = vi.fn<RefreshLink>(async () => ({ url }));
+
+    await expect(fetchBytes({ id: 'd1' } as Attachment, refreshLink)).resolves.toBe(bytes);
+
+    expect(refreshLink).toHaveBeenCalledWith('d1', 'attachment', { proxy: true });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(url, expect.objectContaining({ credentials: 'same-origin' }));
+  });
+});
+
+describe('DocumentFailed', () => {
+  it('draws Try again and Download as the same bordered button', () => {
+    const el = renderInto(() => <DocumentFailed text="Failed" onRetry={() => {}} onDownload={() => {}} />);
+    const buttons = [...el.querySelectorAll('void-button')];
+    expect(buttons.map((b) => b.textContent?.trim())).toEqual(['Try again', 'Download']);
+    expect(buttons.map((b) => b.getAttribute('variant'))).toEqual(['outline', 'outline']);
   });
 });
