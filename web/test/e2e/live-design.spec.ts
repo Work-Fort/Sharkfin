@@ -205,6 +205,16 @@ test('LiveDesignPaneOpensFromCardUpdatesLiveAndPreservesView', async ({ page }) 
     const src = await image.getAttribute('src');
     await publish(pcb, channel, board, await drawnPng(page, 'board2.png', 800, 500, 200));
     await expect(image).not.toHaveAttribute('src', src!);
+    // A model that can't be read does not take the picture away.
+    const good = await image.getAttribute('src');
+    const report = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`/api/v1/live-designs/${board}/errors`));
+    await publish(pcb, channel, board, BROKEN);
+    await report;
+    await expect(image).toBeVisible();
+    await expect(image).toHaveAttribute('src', good!);
+    await expect(viewer(page)).toHaveCount(0);
+    await publish(pcb, channel, board, await drawnPng(page, 'board3.png', 800, 500, 260));
+    await expect(image).not.toHaveAttribute('src', good!);
     await card(page, 'Order page').getByRole('button', { name: 'Open' }).click();
     await expect(pane(page).frameLocator('iframe').getByRole('heading', { name: 'Order page' })).toBeVisible();
     await expect(status(page)).toHaveText('Ended');

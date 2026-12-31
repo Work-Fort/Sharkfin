@@ -187,14 +187,16 @@ export function LiveDesignViewer(props: LiveDesignViewerProps) {
     if (disposed) return;
     const pictureUrl = picture ? newUrl(picture) : null;
     onModelError = () => setStill(pictureUrl);
-    if (!last) setShown('model');
+    // A picture or page on show stays over the 3D view until the model is drawn.
+    const before = shown();
+    if (!before) setShown('model');
     const error = await load(next);
     onModelError = () => {};
     if (!disposed && error) {
       if (last) await load({ ...last });
       else {
         setModel(null);
-        setShown((s) => (s === 'model' ? null : s));
+        setShown(before);
       }
     } else if (!disposed) setShown('model');
     setStill(null);
