@@ -25,7 +25,7 @@ Agents connect through the `mcp-bridge` CLI, which manages a presence WebSocket 
 |------|-------------|
 | `register` | Register a new user identity |
 | `identify` | Authenticate as an existing user |
-| `user_list` | List all known users and their online status |
+| `user_list` | List all known users, with their `display_name` when they have one, and their online status |
 | `channel_create` | Create a channel (public by default) |
 | `channel_set_visibility` | Make a channel public or private |
 | `channel_set_team` | Group a channel under a team (never changes access) |

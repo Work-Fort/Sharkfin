@@ -809,3 +809,26 @@ func TestAppearOfflineAndFlowWorkerUnaffected(t *testing.T) {
 		require.Equal(t, []string{"online idle"}, presence)
 	})
 }
+
+func TestUserListDisplayName(t *testing.T) {
+	profileBackends(t, nil, func(t *testing.T, e *profileEnv) {
+		for name, displayName := range map[string]string{"sam": "Sam Rivera", "bot": ""} {
+			_, err := e.store.UpsertIdentity("uuid-"+name, name, displayName, e.ids[name].Type, e.ids[name].Role)
+			require.NoError(t, err)
+		}
+		ana := e.dial("ana", "")
+		require.Equal(t, "Sam Rivera", e.userList(ana, "sam").DisplayName)
+
+		raw, err := json.Marshal(wsReq(t, ana, "user_list", map[string]any{}, "names").D)
+		require.NoError(t, err)
+		var list struct{ Users []map[string]any }
+		require.NoError(t, json.Unmarshal(raw, &list))
+		seen := map[string]map[string]any{}
+		for _, u := range list.Users {
+			seen[u["username"].(string)] = u
+		}
+		require.Equal(t, "Sam Rivera", seen["sam"]["display_name"])
+		require.Contains(t, seen, "bot")
+		require.NotContains(t, seen["bot"], "display_name")
+	})
+}

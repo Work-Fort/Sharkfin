@@ -63,14 +63,15 @@ func buildUserList(hub *Hub, presence listenChecker, profiles *profiles, identit
 		}
 		e := profiles.presence(hub, presence, ident)
 		u := userListEntry{ChatUser: &sharkfinv1.ChatUser{
-			Username:  e.Username,
-			Online:    e.Online,
-			Type:      e.Type,
-			State:     e.State,
-			WorkItem:  e.WorkItem,
-			LastSeen:  e.LastSeen,
-			AvatarRef: e.AvatarRef,
-			Status:    e.Status,
+			Username:    e.Username,
+			Online:      e.Online,
+			Type:        e.Type,
+			State:       e.State,
+			WorkItem:    e.WorkItem,
+			LastSeen:    e.LastSeen,
+			AvatarRef:   e.AvatarRef,
+			Status:      e.Status,
+			DisplayName: ident.DisplayName,
 		}}
 		if ident.Metadata != nil {
 			u.metadata = json.RawMessage(*ident.Metadata)
