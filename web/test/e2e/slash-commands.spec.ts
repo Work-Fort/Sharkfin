@@ -388,11 +388,12 @@ for (const theme of ['dark', 'light']) {
     const spacing = () => card.evaluate((el) => {
       const rect = (s: string) => el.querySelector(s)!.getBoundingClientRect();
       const first = el.querySelector('.sf-armory__app')!;
+      const px = (n: number) => Math.round(n * 10) / 10;
       return {
-        gap: rect('.sf-armory__app').top - rect('.sf-armory__controls').bottom,
+        gap: px(rect('.sf-armory__app').top - rect('.sf-armory__controls').bottom),
         inset: parseFloat(getComputedStyle(first).paddingTop),
-        search: [rect('.sf-armory__search').height, rect('.sf-armory__search input').height],
-        category: [rect('.sf-armory__category').height, rect('.sf-armory__category select').height],
+        search: [px(rect('.sf-armory__search').height), px(rect('.sf-armory__search input').height)],
+        category: [px(rect('.sf-armory__category').height), px(rect('.sf-armory__category select').height)],
       };
     });
     const desktop = await spacing();
