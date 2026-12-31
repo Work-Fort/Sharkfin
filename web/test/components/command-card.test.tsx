@@ -261,6 +261,18 @@ describe('Message with metadata.command_card', () => {
     expect(card!.querySelector('.sf-command-card__note')?.textContent).toContain('Shared by kazw');
   });
 
+  it('mounts the card of who shared it once the pointer reaches the message, around the same name', () => {
+    const metadata = buildCommandCardMetadata('quotas', QUOTAS, quotasSummary(QUOTAS));
+    const el = renderInto(() => <Message from="kazw" body="x" sentAt="2026-12-18T10:01:00Z" metadata={metadata} />);
+    const sharer = el.querySelector('.sf-command-card__sharer')!;
+    expect(el.querySelector('void-hover-card')).toBeNull();
+
+    el.querySelector('.sf-msg')!.dispatchEvent(new Event('pointerenter'));
+    flush();
+    expect(el.querySelectorAll('void-hover-card')).toHaveLength(1);
+    expect(sharer.closest('void-hover-card')).toBeTruthy();
+  });
+
   it('falls back to the body when command_card is malformed', () => {
     const el = renderInto(() => (
       <Message from="kazw" body="fallback body" sentAt="2026-12-18T10:01:00Z" metadata={{ command_card: { version: 1, command: 'quotas', kind: 'quotas', data: 'x' } }} />
