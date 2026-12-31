@@ -94,23 +94,23 @@ async function expectMeters(card: Locator) {
   await expect(card.locator('.sf-meters__title')).toHaveText(['team-max', 'solo']);
   await expect(card.locator('.sf-meters__group').first().locator('void-badge')).toHaveText('stale');
   await expect(card.locator('.sf-meters__group').nth(1).locator('void-badge')).toHaveCount(0);
-  await expect(card.locator('.sf-meters__detail')).toHaveText([
-    '62% used, 14 points over pace', '31% used, 9 points under pace', '0%', 'limit reached', '12k tokens used',
-  ]);
+  await expect(card.locator('.sf-meters__usage')).toHaveText(['62% used', '31% used', '0% used', '100% used']);
+  await expect(card.locator('.sf-meters__state')).toHaveText(['Over pace', 'Under pace', 'Limit reached', '12k tokens used']);
+  await expect(card.locator('.sf-meters__bar').first()).toHaveAttribute('title', '62% used, 14 points over pace');
   const bars = card.locator('void-progress');
   await expect(bars).toHaveCount(4);
   expect(await bars.evaluateAll((els) => els.map((e) => [e.getAttribute('color'), (e as any).target ?? null]))).toEqual([
     ['warning', 48], ['success', 40], ['default', null], ['error', null],
   ]);
   await expect(card.locator('.sf-meters__resets')).toHaveText([
-    /^resets in 3 hours 1[12] minutes · .*\d/, /^resets in (3 days|2 days 23 hours) · .*\d/, /^resets in [34] minutes · .*\d/,
+    'Resets in 3 hours', /^Resets in [23] days$/, /^Resets in [34] minutes$/,
   ]);
   await expect(card.locator('.sf-meters__resets').first()).toHaveAttribute('title', /\d/);
   await expect(card.locator('.sf-command-card__md')).toHaveCount(0);
   await expect(card.locator('a.sf-command-card__route')).toHaveAttribute('href', '/forts/home/usage');
   // Nothing sticks out of the card.
   const frame = (await card.boundingBox())!;
-  for (const el of await card.locator('.sf-meters__label, .sf-meters__detail, .sf-meters__resets, void-progress').all()) {
+  for (const el of await card.locator('.sf-meters__label, .sf-meters__usage, .sf-meters__state, .sf-meters__resets, void-progress').all()) {
     const b = (await el.boundingBox())!;
     expect(b.x).toBeGreaterThanOrEqual(frame.x);
     expect(b.x + b.width).toBeLessThanOrEqual(frame.x + frame.width);
@@ -119,7 +119,7 @@ async function expectMeters(card: Locator) {
 
 for (const mount of ['standalone', 'scope'] as const) {
   for (const theme of ['dark', 'light']) {
-    test(`draws meters; Open, Refresh, Share to channel and Dismiss work (${mount}, ${theme})`, async ({ page }) => {
+    test(`draws meters; Open, Refresh, Share to channel and Close work (${mount}, ${theme})`, async ({ page }) => {
       const config = getConfig();
       const channel = await channelWith(config, 'meters', [config.aliceToken]);
       await installBridge(page);
@@ -127,7 +127,7 @@ for (const mount of ['standalone', 'scope'] as const) {
       await run(page, 'usage');
       const card = ephemeral(page).first();
       await expectMeters(card);
-      await expect(card.locator('.sf-command-card__note')).toHaveText('Only visible to you');
+      await expect(card.locator('.sf-command-card__note')).toHaveText('Only you can see this');
       await shot(card, `h-summary-${mount}-${theme}`);
 
       await card.locator('a.sf-command-card__route').click();
@@ -143,12 +143,12 @@ for (const mount of ['standalone', 'scope'] as const) {
       await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
       const shared = snapshots(page).first();
       await expectMeters(shared);
-      await expect(shared.locator('.sf-command-card__time')).toContainText('Snapshot');
-      await expect(shared.locator('void-button')).toHaveCount(0);
+      await expect(shared.locator('.sf-command-card__time')).toHaveText(/\d/);
+      await expect(shared.locator('void-button')).toHaveText(['Open Usage']);
       await shot(shared, `i-summary-shared-${mount}-${theme}`);
 
       await run(page, 'usage');
-      await ephemeral(page).first().locator('.sf-command-card__dismiss').click();
+      await ephemeral(page).first().locator('.sf-command-card__close').click();
       await expect(ephemeral(page)).toHaveCount(0);
     });
 
@@ -195,16 +195,16 @@ for (const mount of ['standalone', 'scope'] as const) {
       await open(page, mount, channel, theme);
       const card = snapshots(page).first();
       await expect(card.locator('.sf-command-card__title')).toHaveText('LLM quotas');
-      await expect(card.locator('.sf-quotas__provider')).toHaveText('anthropic');
+      await expect(card.locator('.sf-meters__title')).toHaveText('team-max');
+      await expect(card.locator('.sf-meters__subtitle')).toHaveText('Anthropic');
       await expect(card.locator('void-badge')).toHaveText('stale');
-      await expect(card.locator('.sf-quotas__label')).toHaveText(['5h', 'Weekly']);
-      await expect(card.locator('.sf-quotas__percent')).toHaveText(['62%', '10%']);
-      await expect(card.locator('.sf-quotas__delta')).toHaveText(['+14% vs pace']);
-      await expect(card.locator('.sf-quotas__resets')).toHaveText([/^reset .*\d/]);
+      await expect(card.locator('.sf-meters__label')).toHaveText(['5h', 'Weekly']);
+      await expect(card.locator('.sf-meters__usage')).toHaveText(['62% used', '10% used']);
+      await expect(card.locator('.sf-meters__state')).toHaveText(['Over pace']);
+      await expect(card.locator('.sf-meters__resets')).toHaveText([/^Reset(s in)? .*\d/]);
       expect(await card.locator('void-progress').evaluateAll((els) => els.map((e) => [e.getAttribute('color'), (e as any).target ?? null]))).toEqual([
         ['warning', 48], ['default', null],
       ]);
-      await expect(card.locator('.sf-meters')).toHaveCount(0);
       await shot(card, `k-quotas-legacy-${mount}-${theme}`);
     });
   }
