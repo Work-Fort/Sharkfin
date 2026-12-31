@@ -24,6 +24,12 @@ interface ChannelHeaderProps {
   /** Both resolve to whether the change was saved. */
   onNotifyChange?: (level: NotifyLevel) => Promise<boolean>;
   onCriticalChange?: (critical: boolean) => Promise<boolean>;
+  /** Absent for a sub-channel, which can't have sub-channels of its own. */
+  onNewSubChannel?: () => void;
+  /** Sorting a sub-channel among its siblings. Each is absent when it would change nothing. */
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  onResetOrder?: () => void;
   onInvite?: () => void;
   onRename?: () => void;
   /** Absent when the channel can't have a team of its own, or there is no team to choose. */
@@ -81,7 +87,18 @@ export function ChannelHeader(props: ChannelHeaderProps) {
   const canUnarchive = createMemo(
     () => Boolean(props.archived) && !props.isDM && !!props.onUnarchive && Boolean(props.can?.('archive_channel')),
   );
+  const canCreateSubChannel = createMemo(
+    () => !props.archived && !props.isDM && !!props.onNewSubChannel && Boolean(props.can?.('create_channel')),
+  );
+  const canSort = createMemo(() => !props.archived && !props.isDM);
   const [menuOpen, setMenuOpen] = createSignal(false);
+  // What the sidebar's rows offer on hover, for people who can't hover.
+  const structureActions = createMemo(() => [
+    ...(canCreateSubChannel() ? [{ value: 'new-sub-channel', label: 'New sub-channel' }] : []),
+    ...(canSort() && props.onMoveUp ? [{ value: 'up', label: 'Move up' }] : []),
+    ...(canSort() && props.onMoveDown ? [{ value: 'down', label: 'Move down' }] : []),
+    ...(canSort() && props.onResetOrder ? [{ value: 'reset', label: 'Reset order' }] : []),
+  ]);
   // At every width the actions are in one menu, so that the header never has more than a few controls.
   const menuActions = createMemo(() => [
     ...(canRename() ? [{ value: 'rename', label: 'Rename' }] : []),
@@ -111,6 +128,10 @@ export function ChannelHeader(props: ChannelHeaderProps) {
     else if (action === 'archive') props.onArchive?.();
     else if (action === 'unarchive') props.onUnarchive?.();
     else if (action === 'invite') props.onInvite?.();
+    else if (action === 'new-sub-channel') props.onNewSubChannel?.();
+    else if (action === 'up') props.onMoveUp?.();
+    else if (action === 'down') props.onMoveDown?.();
+    else if (action === 'reset') props.onResetOrder?.();
   };
   const titleLabel = () => props.displayName || props.name;
   const effectiveNotify = (): NotifyLevel => props.notifyLevel || (props.isDM ? 'all' : 'none');
@@ -167,7 +188,7 @@ export function ChannelHeader(props: ChannelHeaderProps) {
             onCriticalChange={props.onCriticalChange}
           />
         </Show>
-        <Show when={menuActions().length > 0}>
+        <Show when={structureActions().length + menuActions().length > 0}>
           <void-popover
             class="sf-main__actions"
             side="bottom"
@@ -203,6 +224,17 @@ export function ChannelHeader(props: ChannelHeaderProps) {
                   ]}
                 >
                   <void-menu-content>
+                    <Show when={structureActions().length > 0}>
+                      {/* A menu takes only items and groups, so the line is part of the group. */}
+                      <void-menu-group class="sf-main__structure-actions">
+                        <For each={structureActions()}>
+                          {(action) => <void-menu-item value={action.value}>{action.label}</void-menu-item>}
+                        </For>
+                        <Show when={menuActions().length > 0}>
+                          <void-divider />
+                        </Show>
+                      </void-menu-group>
+                    </Show>
                     <For each={menuActions()}>
                       {(action) => <void-menu-item value={action.value}>{action.label}</void-menu-item>}
                     </For>
