@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 export { SharkfinClient, resolveUrl } from "./client.js";
-export { SharkfinError, attachmentStorageErrorCode, customMediaErrorCode } from "./errors.js";
+export { CardFunctionError, SharkfinError, attachmentStorageErrorCode, customMediaErrorCode } from "./errors.js";
 export type {
   Hold,
   HoldActor,
@@ -51,7 +51,11 @@ export type {
   AskResult,
   PromptResponse,
   AnswerResult,
+  AgentFunctionResponseMessage,
+  CallAgentFunctionMessage,
   CardActionResult,
+  CardFunctionCall,
+  CardFunctionHandler,
   CardRevisionView,
   CardUpdated,
   ChecklistItemState,

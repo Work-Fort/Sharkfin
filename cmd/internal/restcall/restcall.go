@@ -19,13 +19,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Work-Fort/Proto/wire"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/Work-Fort/sharkfin/pkg/config"
 )
 
 const (
+	// requestTimeout bounds one request, or one socket connection with all its requests.
 	requestTimeout = 15 * time.Second
 	uploadTimeout  = 3 * time.Minute
 )
@@ -88,26 +91,9 @@ func Upload(ctx context.Context, o *Options, method, apiPath, contentType string
 
 // send performs a request; no contentType means no body.
 func send(ctx context.Context, o *Options, method, apiPath, contentType string, reqBody []byte, timeout time.Duration) ([]byte, error) {
-	if (o.ClientCert != "") != (o.ClientKey != "") {
-		return nil, errors.New("--client-cert and --client-key must be set together")
-	}
-	var token string
-	if o.ClientCert == "" {
-		tok, _, err := config.ResolveCredentials(config.CredentialsOptions{
-			CredentialsFile: o.CredentialsFile,
-			Identity:        viper.GetString("identity"),
-		})
-		if err != nil {
-			return nil, err
-		}
-		if tok == "" {
-			tok = strings.TrimSpace(os.Getenv("SHARKFIN_TOKEN"))
-		}
-		token = tok
-		if token == "" {
-			return nil, fmt.Errorf("no credentials found; provide --credentials-file, .sharkfin/identities/<identity>, %s, or mTLS --client-cert/--client-key",
-				config.DefaultCredentialsPath())
-		}
+	token, err := resolveToken(o)
+	if err != nil {
+		return nil, err
 	}
 	httpClient, useTLS, err := buildHTTPClient(o)
 	if err != nil {
@@ -148,37 +134,71 @@ func send(ctx context.Context, o *Options, method, apiPath, contentType string, 
 	return out, nil
 }
 
+// resolveToken returns the Bearer token, or "" when a client certificate signs in.
+func resolveToken(o *Options) (string, error) {
+	if (o.ClientCert != "") != (o.ClientKey != "") {
+		return "", errors.New("--client-cert and --client-key must be set together")
+	}
+	if o.ClientCert != "" {
+		return "", nil
+	}
+	token, _, err := config.ResolveCredentials(config.CredentialsOptions{
+		CredentialsFile: o.CredentialsFile,
+		Identity:        viper.GetString("identity"),
+	})
+	if err != nil {
+		return "", err
+	}
+	if token == "" {
+		token = strings.TrimSpace(os.Getenv("SHARKFIN_TOKEN"))
+	}
+	if token == "" {
+		return "", fmt.Errorf("no credentials found; provide --credentials-file, .sharkfin/identities/<identity>, %s, or mTLS --client-cert/--client-key",
+			config.DefaultCredentialsPath())
+	}
+	return token, nil
+}
+
 func buildHTTPClient(o *Options) (*http.Client, bool, error) {
+	tlsCfg, err := buildTLSConfig(o)
+	if err != nil {
+		return nil, false, err
+	}
 	transport := http.DefaultTransport.(*http.Transport).Clone()
-	useTLS := false
-	if o.ClientCert != "" || o.CACert != "" {
-		tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
-		if o.ClientCert != "" {
-			cert, err := tls.LoadX509KeyPair(o.ClientCert, o.ClientKey)
-			if err != nil {
-				return nil, false, fmt.Errorf("load client cert/key: %w", err)
-			}
-			tlsCfg.Certificates = []tls.Certificate{cert}
-			useTLS = true
-		}
-		if o.CACert != "" {
-			pool, err := x509.SystemCertPool()
-			if err != nil || pool == nil {
-				pool = x509.NewCertPool()
-			}
-			caPEM, err := os.ReadFile(o.CACert)
-			if err != nil {
-				return nil, false, fmt.Errorf("read ca cert: %w", err)
-			}
-			if !pool.AppendCertsFromPEM(caPEM) {
-				return nil, false, fmt.Errorf("no valid CA certs in %s", o.CACert)
-			}
-			tlsCfg.RootCAs = pool
-			useTLS = true
-		}
+	if tlsCfg != nil {
 		transport.TLSClientConfig = tlsCfg
 	}
-	return &http.Client{Transport: transport}, useTLS, nil
+	return &http.Client{Transport: transport}, tlsCfg != nil, nil
+}
+
+// buildTLSConfig returns nil when neither a client certificate nor a CA is set.
+func buildTLSConfig(o *Options) (*tls.Config, error) {
+	if o.ClientCert == "" && o.CACert == "" {
+		return nil, nil
+	}
+	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if o.ClientCert != "" {
+		cert, err := tls.LoadX509KeyPair(o.ClientCert, o.ClientKey)
+		if err != nil {
+			return nil, fmt.Errorf("load client cert/key: %w", err)
+		}
+		tlsCfg.Certificates = []tls.Certificate{cert}
+	}
+	if o.CACert != "" {
+		pool, err := x509.SystemCertPool()
+		if err != nil || pool == nil {
+			pool = x509.NewCertPool()
+		}
+		caPEM, err := os.ReadFile(o.CACert)
+		if err != nil {
+			return nil, fmt.Errorf("read ca cert: %w", err)
+		}
+		if !pool.AppendCertsFromPEM(caPEM) {
+			return nil, fmt.Errorf("no valid CA certs in %s", o.CACert)
+		}
+		tlsCfg.RootCAs = pool
+	}
+	return tlsCfg, nil
 }
 
 func buildURL(addr string, useTLS bool, apiPath string) (string, error) {
@@ -219,4 +239,30 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+// DecodeList decodes a JSON array into its items and their messages.
+func DecodeList[T any, M interface {
+	*T
+	proto.Message
+}](raw []byte) ([]json.RawMessage, []M, error) {
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil, nil, fmt.Errorf("decode response: %w", err)
+	}
+	msgs := make([]M, len(items))
+	for i, item := range items {
+		msgs[i] = new(T)
+		if err := wire.Unmarshal(item, msgs[i]); err != nil {
+			return nil, nil, fmt.Errorf("decode response: %w", err)
+		}
+	}
+	return items, msgs, nil
+}
+
+// PrintJSON writes v, such as the daemon's own JSON, as one line.
+func PrintJSON(out io.Writer, v any) error {
+	enc := json.NewEncoder(out)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(v)
 }

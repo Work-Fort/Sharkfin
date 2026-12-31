@@ -372,6 +372,32 @@ func (c *RESTClient) ListWebhooks(ctx context.Context) ([]Webhook, error) {
 	return out, nil
 }
 
+// CreateWebhook registers a webhook URL like RegisterWebhook, with a payload
+// format, and returns the webhook. With an empty format, a URL that is
+// registered already keeps the one it has, and a new one is legacy.
+func (c *RESTClient) CreateWebhook(ctx context.Context, hookURL, format string) (*Webhook, error) {
+	body := map[string]string{"url": hookURL}
+	if format != "" {
+		body["format"] = format
+	}
+	var out Webhook
+	if _, err := c.transport.do(ctx, http.MethodPost, "/api/v1/webhooks", body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// SetWebhookFormat changes the payload format of one of the caller's webhooks.
+// Returns an error wrapping ErrNotFound when the caller has no such webhook.
+func (c *RESTClient) SetWebhookFormat(ctx context.Context, id, format string) (*Webhook, error) {
+	var out Webhook
+	path := "/api/v1/webhooks/" + url.PathEscape(id)
+	if _, err := c.transport.do(ctx, http.MethodPatch, path, map[string]string{"format": format}, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // UnregisterWebhook removes a registered webhook by ID.
 func (c *RESTClient) UnregisterWebhook(ctx context.Context, id string) error {
 	path := "/api/v1/webhooks/" + url.PathEscape(id)

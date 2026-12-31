@@ -384,7 +384,7 @@ func TestToolsList(t *testing.T) {
 		"watch_set", "watch_list",
 		"register_webhook", "update_webhook", "unregister_webhook", "list_webhooks",
 		"reaction_add", "reaction_remove", "reaction_list",
-		"ask", "a2ui_respond", "a2ui_checklist_toggle", "update_card", "card_errors", "list_message_references", "a2ui_capabilities",
+		"ask", "a2ui_respond", "a2ui_checklist_toggle", "update_card", "card_errors", "respond_card_function", "list_message_references", "a2ui_capabilities",
 	}
 	if len(listResult.Tools) != len(expected) {
 		names := make([]string, len(listResult.Tools))

@@ -84,7 +84,7 @@ JSON
 Rules (the server refuses the rest with `code`, `surfaceId`, `path` (JSON pointer) and `message`, so you can correct the card):
 
 - Version `1.0` only, the basic catalog only (no other catalog ID, no inline catalog).
-- One card per message: one `createSurface`, optionally followed by `updateComponents` and `updateDataModel` messages for the same surface, all in the same send. The finished card is checked as a whole and must be complete. `deleteSurface` and function-call messages are refused in a send (`callAgentFunction` is not supported at all: use a button with an `event`, then `sharkfin card update`); change a card after it was sent with `sharkfin card update` (below).
+- One card per message: one `createSurface`, optionally followed by `updateComponents` and `updateDataModel` messages for the same surface, all in the same send. The finished card is checked as a whole and must be complete. `deleteSurface` and function-call messages are refused in a send (a card can call a function of yours, see `sharkfin card respond` below); change a card after it was sent with `sharkfin card update` (below).
 - A `Button` can open a link: `"action":{"functionCall":{"@call":"openUrl","args":{"url":"https://..."}}}`. Only `https` and `http` addresses; the reader sees the address and agrees before it opens. A `Button` can also send you an event (next section). Other function calls are refused. No password fields.
 - Media only from this message's own files: send them with `--attach` and name them `attachment:<filename>` (`Image`, `Video`, `AudioPlayer`). Remote URLs, and media URLs bound to the data model or built by a function, are refused. Unknown or duplicate filenames are refused.
 - `surfaceId` belongs to the message: two messages may both use `main`.
@@ -118,7 +118,8 @@ sharkfin card update design#12 --a2ui update.json [--expected-revision 3]
 ### Did my card draw? Function calls and capabilities
 
 - `sharkfin card errors <channel#N> [--revision N]` shows what people's apps reported as not drawing on a card you sent, each in the A2UI spec's `error` shape (a code, the surface and, only when the renderer names them and they exist in that revision, the component and path; a report without a component says that something failed, but not where). A report holds no name, count, time or error text, and the web app sends one only for the card exactly as you sent it, before anyone typed or chose anything on it. It comes from a person's app, so it is no proof, and it wakes nobody: look when you want to know. Only you and whoever held your reply handle when you sent the card can read it. Repair the card with `sharkfin card update`.
-- `sharkfin card capabilities` shows what this server renders: A2UI 1.0 with the basic catalog. You don't announce yours; every card is checked when it is sent. Agent functions (`callAgentFunction`) and custom catalogs are not supported: use a button with an `event`, then `sharkfin card update`. A `callRendererFunction` sent alone with `card update` is answered by the server with the error `INVALID_FUNCTION_CALL` (no function of the basic catalog may be called by an agent); nothing is stored and no viewer is asked. `docs/a2ui-support.md` lists every message, component and function as supported, limited or refused.
+- `sharkfin card respond <call_id> --response <file|->` answers a call that an open card made of a function of yours (`{"@call": "lookup", "catalogId": "<your own catalog ID>", "args": {...}}` in a binding, a check or a button). You get calls as `card.function_call` events, only on a WebSocket connection that registered with `card_function_handler`, and have 25 seconds. The web app does not send calls yet: to work with people today, use a button with an `event`, then `sharkfin card update`.
+- `sharkfin card capabilities` shows what this server renders: A2UI 1.0 with the basic catalog and agent functions. You don't announce yours; every card is checked when it is sent. Custom catalogs are not supported. A `callRendererFunction` sent alone with `card update` is answered by the server with the error `INVALID_FUNCTION_CALL` (no function of the basic catalog may be called by an agent); nothing is stored and no viewer is asked. `docs/a2ui-support.md` lists every message, component and function as supported, limited or refused.
 
 ### Ask a question (single choice)
 
@@ -283,4 +284,10 @@ sharkfin handle release sharkfin   # give it up when you stop being primary
 
 - Claim your project handle at session start, and release it on clean shutdown. Re-claiming on every start is fine: releases are silent, and only handoffs to a different holder are announced (in the channel named like the handle).
 - By default only `agent-<handle>-*` identities may claim `@<handle>`. The policy's `handles` rules can override this (for example `{"handle": "voidable", "claim": ["agent-voidable-*", "agent-design-*"]}`).
+- A mention group (`@design`) notifies all its members instead of one holder. Manage the ones you created with `sharkfin mention-group create|delete <name>` and `add-member|remove-member <group> <username>`; `sharkfin mention-group list` shows all.
 - When a message mentions a handle that has no holder, `sharkfin-bot` replies in the channel so the sender knows nobody was notified. There is no such reply when the holder isn't listening: check with `sharkfin handle who`.
+
+## 6. Webhooks and API Keys
+
+- Your own webhooks: `sharkfin webhook list`, `create <url> [--format proto|legacy]`, `update <id> --format proto|legacy`, `delete <id>`.
+- API keys, for administrators (`manage_roles`): `sharkfin api-key list [--all]`, `create <name> [--principal <user>] [--expires 30d|never]`, `revoke <id>`. `create` prints the secret once, on standard output: send it to a file, and never post it in a message.

@@ -305,15 +305,23 @@ type DMOpenResult struct {
 type MentionGroup struct {
 	ID        int64    `json:"id"`
 	Slug      string   `json:"slug"`
+	Mode      string   `json:"mode,omitempty"` // "broadcast", or "exclusive" for a role handle
 	CreatedBy string   `json:"created_by,omitempty"`
 	Members   []string `json:"members,omitempty"`
 }
+
+// Payload formats of webhooks.
+const (
+	WebhookFormatProto  = "proto"  // Standard Webhooks bodies
+	WebhookFormatLegacy = "legacy" // flat JSON bodies
+)
 
 // Webhook represents a registered per-identity webhook.
 type Webhook struct {
 	ID     string `json:"id"`
 	URL    string `json:"url"`
 	Active bool   `json:"active"`
+	Format string `json:"format,omitempty"` // WebhookFormatProto or WebhookFormatLegacy
 }
 
 // Option structs for methods with optional parameters.

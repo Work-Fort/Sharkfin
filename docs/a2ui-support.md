@@ -1,6 +1,6 @@
 # A2UI support in Sharkfin
 
-**A2UI 1.0 with the basic catalog; agent functions and custom catalogs are not supported.**
+**A2UI 1.0 with the basic catalog and agent functions; custom catalogs are not supported.**
 
 This is not a claim of full compliance. The table says, for every message, component and function of the A2UI v1.0
 specification (pinned at the commit in `pkg/a2uicard/vendor/VENDORED.md`), whether a card may use it:
@@ -32,19 +32,19 @@ A test (`TestSupportTableMatchesTheCode` in `pkg/a2uicard`) fails when this tabl
 | `updateDataModel` | agent to renderer | supported | Sent with the card, or later with `card update`. |
 | `deleteSurface` | agent to renderer | limited | Only with `card update`, alone: it closes the card, which then shows its plain text and refuses actions. |
 | `callRendererFunction` | agent to renderer | limited | Only with `card update`, alone, from the card's sender. The server answers it with a `rendererFunctionResponse` holding the error INVALID_FUNCTION_CALL (no function of the basic catalog may be called by an agent), stores no revision and asks no viewer. It counts towards the 60 updates a minute. Refused when a card is sent. |
-| `callAgentFunction` | agent to renderer | refused | Not offered: see the renderer-to-agent row. Refused with an error that says to use a button with an `event`, then `card update`. |
-| `agentFunctionResponse` | agent to renderer | refused | There is never a call to answer. Use a button with an `event`, then `card update`. |
+| `callAgentFunction` | agent to renderer | refused | It is a message of the renderer: see the renderer-to-agent row. A card only holds the call itself, in a binding, a check or a button. |
+| `agentFunctionResponse` | agent to renderer | limited | Only as the answer to a call, with `card respond` (not in a card or a `card update`). It must repeat the `functionCallId` exactly and hold one of `value` (`null` is a value) and `error`. |
 | `action` | renderer to agent | supported | A button with an `event` posts a reply under the person's name that wakes the agent; what was typed goes only to the agent and its saved readers (`docs/a2ui-card-actions.md`). |
 | `error` | renderer to agent | limited | The web app reports an error of the card exactly as the agent sent it, before the person entered anything: only the code (as the renderer reports it, from the spec's list) and the component and path if the renderer names them and they exist in that revision (for a failing expression it names the component when it is certain which one failed), never the error text, a name, a count or a time. Read with `sharkfin card errors`. It comes from a person's app, is no proof and wakes nobody. |
 | `rendererFunctionResponse` | renderer to agent | limited | Never sent by a viewer: no viewer is asked to run a function for an agent. The server sends it as the answer to `callRendererFunction` (INVALID_FUNCTION_CALL). |
-| `callAgentFunction` | renderer to agent | refused | Not offered: the web app gives up after 30 seconds and most agents have to wake up first; a call can go out without a press (in a binding or a check); and a button with an `event`, then `card update`, does the same job. The web app leaves such a call unclaimed, so it fails at once. |
+| `callAgentFunction` | renderer to agent | limited | The server passes a call on only if the stored revision makes it (same surface, function, `catalogId` and arguments that fit), and only to a connection of the card's sender that registered for calls; without one the answer is the error AGENT_OFFLINE at once. In the card, the call must name a `catalogId` of the agent's own. The web app does not send calls yet, so there such a call fails at once. See `docs/a2ui-card-actions.md`. |
 
 ## Components
 
 | Component | Kind | Status | Notes |
 |---|---|---|---|
 | `AudioPlayer` | component | limited | Only an attached file (`attachment:<filename>`). |
-| `Button` | component | limited | The action is an `event` (a person presses it; the agent is woken by a reply) or `openUrl` (shown in full to the person first). No other function call. |
+| `Button` | component | limited | The action is an `event` (a person presses it; the agent is woken by a reply), `openUrl` (shown in full to the person first) or a function of the agent's own catalog. No other function call. |
 | `Card` | component | supported | As the basic catalog describes it. |
 | `CheckBox` | component | supported | As the basic catalog describes it. |
 | `ChoicePicker` | component | supported | As the basic catalog describes it. |
@@ -86,5 +86,5 @@ A test (`TestSupportTableMatchesTheCode` in `pkg/a2uicard`) fails when this tabl
 - **Capability exchange.** `GET /api/v1/a2ui/capabilities`, `sharkfin card capabilities` and the MCP tool
   `a2ui_capabilities` return the renderer capabilities (version 1.0, the basic catalog, no inline catalogs), checked
   against the official `renderer_capabilities.json`. Agents do not announce theirs: the server checks every card when it
-  is sent. The specification's separate MCP and A2A extensions are not claimed.
+  is sent. A function of an agent needs no declaration beyond the card that calls it. The specification's separate MCP and A2A extensions are not claimed.
 - **Limits.** At most 1000 components, 32 levels deep, 256 KiB a card, 200 revisions.
