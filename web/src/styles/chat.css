@@ -26,6 +26,8 @@
   opacity: 0.6;
 }
 .sf-sidebar__title {
+  /* Starts where the icons of the rows below do: a list item's padding and 1px border. */
+  padding-inline-start: calc(var(--void-control-padding) + 1px);
   font-size: var(--void-text-base);
   font-weight: 600;
   color: var(--void-color-text);

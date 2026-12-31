@@ -1,4 +1,5 @@
 // "+ New channel" and "+ New DM" start where the list below them does, with even room above and below (#scope#3951).
+// So does the "Sharkfin" title, with the rows right below it (#sharkfin#5063).
 //
 // `ALIGN_SHOTS=<dir>` saves review screenshots, dark and light.
 import { test, expect, type Locator, type Page } from '@playwright/test';
@@ -104,5 +105,49 @@ for (const [where, open] of Object.entries(mounts)) {
     await expectFullWidth(newDm);
     await rest(page);
     await shoot(page, sidebar, `${where}-dms`);
+  });
+}
+
+// Only Scope shows the title: the standalone app has it in its own header.
+for (const width of [180, 240, 480]) {
+  test(`SidebarTitleAlignsWithSidebarContent, Scope at ${width}px`, async ({ page }) => {
+    await mounts.Scope!(page);
+    await page.addStyleTag({ content: `#app { grid-template-columns: ${width}px minmax(0, 1fr) !important; }` });
+    const sidebar = shown(page, '#sidebar .sf-sidebar');
+    const title = shown(sidebar, '.sf-sidebar__title');
+    await expect(title).toHaveText('Sharkfin');
+    const icons = shown(sidebar, '.sf-sidebar__feed .sf-sidebar__feed-icon');
+    await expect(icons).toHaveCount(3);
+
+    const titleX = await textX(title);
+    for (const icon of await icons.all()) {
+      const { x } = await box(icon);
+      expect.soft(Math.abs(titleX - x), `title at ${titleX}, row icon at ${x}`).toBeLessThanOrEqual(1);
+    }
+    const filterX = (await box(shown(sidebar, '.sf-sidebar__top > void-input'))).x;
+    expect.soft(titleX - filterX, 'title is inset from the filter box edge').toBeGreaterThanOrEqual(6);
+
+    // One line, whole, and clear of the buttons beside it, which stay inside the sidebar.
+    const fit = await title.evaluate((n) => {
+      const text = document.createRange();
+      text.selectNodeContents(n);
+      const head = n.parentElement!;
+      const buttons = [...head.querySelectorAll('void-button')].map((b) => b.getBoundingClientRect());
+      return {
+        lines: text.getClientRects().length,
+        textRight: text.getBoundingClientRect().right,
+        firstButton: Math.min(...buttons.map((b) => b.left)),
+        lastButton: Math.max(...buttons.map((b) => b.right)),
+        headRight: head.getBoundingClientRect().right,
+        overflow: head.scrollWidth - head.clientWidth,
+      };
+    });
+    expect.soft(fit.lines, 'title is on one line').toBe(1);
+    expect.soft(fit.textRight, 'title ends before the buttons').toBeLessThanOrEqual(fit.firstButton);
+    expect.soft(fit.lastButton, 'buttons stay in the header').toBeLessThanOrEqual(fit.headRight);
+    expect.soft(fit.overflow, 'header overflow').toBeLessThanOrEqual(0);
+
+    await rest(page);
+    await shoot(page, sidebar, `title-Scope-${width}`);
   });
 }
