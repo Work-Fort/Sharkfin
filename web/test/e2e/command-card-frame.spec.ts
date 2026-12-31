@@ -66,7 +66,7 @@ async function installBridge(page: Page) {
     const color = new URL(route.request().url()).searchParams.get('color');
     return route.fulfill({
       contentType: 'image/svg+xml',
-      body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36"><rect width="36" height="36" fill="${color}"/><circle cx="18" cy="18" r="7" fill="none" stroke="#fff" stroke-width="2"/></svg>`,
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 36 36"><rect width="36" height="36" fill="${color}"/><circle cx="18" cy="18" r="7" fill="none" stroke="#fff" stroke-width="2"/></svg>`,
     });
   });
 }
@@ -106,10 +106,13 @@ async function shot(page: Page, name: string) {
 const xOf = (rows: Locator, sel: string, edge: 'left' | 'right') =>
   rows.locator(sel).evaluateAll((els, e) => els.map((el) => Math.round(el.getBoundingClientRect()[e as 'left'])), edge);
 
-const fits = (card: Locator) =>
+/** What sticks out of the card's right edge. */
+const outside = (card: Locator) =>
   card.evaluate((el) => {
     const right = el.getBoundingClientRect().right + 1;
-    return [...el.querySelectorAll('*')].every((c) => c.getBoundingClientRect().right <= right);
+    return [...el.querySelectorAll('*')]
+      .filter((c) => c.getBoundingClientRect().right > right)
+      .map((c) => `${c.tagName}.${c.className} ${c.getBoundingClientRect().right} > ${right}`);
   });
 
 for (const [name, viewport, theme] of [
@@ -142,7 +145,7 @@ for (const [name, viewport, theme] of [
     for (const [sel, edge] of [['.sf-meters__usage', 'right'], ['.sf-meters__state', 'left'], ['.sf-meters__resets', 'right'], ['void-progress', 'left']] as const) {
       expect(new Set(await xOf(rows, sel, edge)).size, sel).toBe(1);
     }
-    expect(await fits(quotas)).toBe(true);
+    expect(await outside(quotas)).toEqual([]);
     // Close is filled with the text's colour, at the right end of the card, level with ×.
     const close = quotas.locator('.sf-command-card__close');
     const body = (await quotas.locator('.sf-command-card__body').boundingBox())!;
@@ -170,11 +173,11 @@ for (const [name, viewport, theme] of [
     await expect(roster.locator('.sf-command-card__table tbody tr')).toHaveCount(3);
     await expect(roster.locator('.sf-cmd-state')).toHaveText(['Online', 'Offline', 'Failed']);
     await expect(roster.locator('.sf-cmd-state__warning')).toHaveCount(1);
-    expect(await fits(roster)).toBe(true);
+    expect(await outside(roster)).toEqual([]);
     const cluster = await run(page, 'cluster');
     await expect(cluster.locator('.sf-command-card__facts dd')).toHaveText(['3 of 3 online', '7', 'node-1', '2']);
     await expect(cluster.locator('.sf-command-card-tile')).toHaveText('N');
-    expect(await fits(cluster)).toBe(true);
+    expect(await outside(cluster)).toEqual([]);
     const empty = await run(page, 'workitem');
     await expect(empty.locator('.sf-command-card__body')).toHaveText('No work item matches your search.');
     await expect(empty.locator('[role="alert"]')).toHaveCount(0);

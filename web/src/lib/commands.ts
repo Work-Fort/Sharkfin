@@ -356,9 +356,13 @@ export function stateColor(text: string): VoidColor | undefined {
   return Object.hasOwn(STATE_WORDS, t) ? STATE_WORDS[t] : undefined;
 }
 
+const COMMAND_TITLES: Record<string, string> = { roster: 'Agents', workitem: 'Work item', workitems: 'Work items' };
+
 /** A command's name as a title, without its namespace: `hive:team_docs` is `Team docs`. */
 export function commandTitle(command: string): string {
-  const words = command.slice(command.lastIndexOf(':') + 1).replace(/[-_.]+/g, ' ').trim() || command;
+  const name = command.slice(command.lastIndexOf(':') + 1);
+  if (Object.hasOwn(COMMAND_TITLES, name)) return COMMAND_TITLES[name];
+  const words = name.replace(/[-_.]+/g, ' ').trim() || command;
   return words[0].toUpperCase() + words.slice(1);
 }
 

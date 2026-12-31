@@ -614,13 +614,13 @@ describe('SlashCommandCardsUseMessageFrameAndAlignedQuotas', () => {
 
   it('shows a monogram without an icon, for a broken one and for an unsafe one', () => {
     const tile = (icon?: string) =>
-      renderInto(() => <CommandCardRow id="c" command="hive:roster" serviceIcon={icon} result={md('x')} />).querySelector('.sf-command-card-tile')!;
-    expect(tile().textContent).toBe('R');
-    expect(tile('javascript:alert(1)').textContent).toBe('R');
+      renderInto(() => <CommandCardRow id="c" command="hive:docs" serviceIcon={icon} result={md('x')} />).querySelector('.sf-command-card-tile')!;
+    expect(tile().textContent).toBe('D');
+    expect(tile('javascript:alert(1)').textContent).toBe('D');
     const broken = tile('/icons/none.svg');
     broken.querySelector('img')!.dispatchEvent(new Event('error'));
     flush();
-    expect([broken.querySelector('img'), broken.textContent]).toEqual([null, 'R']);
+    expect([broken.querySelector('img'), broken.textContent]).toEqual([null, 'D']);
   });
 
   it('names who shared a shared card, keeps its link, and has no other control', () => {
@@ -701,6 +701,7 @@ describe('SlashCommandCardsUseMessageFrameAndAlignedQuotas', () => {
       renderInto(() => <CommandCard command="workitem" result={{ ok: false, code, message }} onRefresh={onRefresh} onDismiss={() => {}} />);
     const buttons = (el: Element) => [...el.querySelectorAll('.sf-command-card__foot void-button')].map((b) => b.textContent?.trim());
     const empty = card('not_found', 'No work item matches your search.');
+    expect(text(empty, '.sf-command-card__title')).toBe('Work item');
     expect(text(empty, '.sf-command-card__body')).toBe('No work item matches your search.');
     expect(empty.querySelector('[role="alert"], .sf-cmd-state__warning, .sf-command-card--error')).toBeNull();
     expect(buttons(empty)).toEqual(['Close']);

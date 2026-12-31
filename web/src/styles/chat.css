@@ -3707,7 +3707,7 @@ void-compose-input-suggestions > void-option[active] {
   position: absolute;
   inset-block-start: 0;
   inset-inline-end: 0;
-  font-size: var(--void-text-md);
+  font-size: var(--void-text-lg);
 }
 .sf-command-card__title {
   font-weight: 600;
@@ -3742,6 +3742,7 @@ void-compose-input-suggestions > void-option[active] {
 .sf-command-card__body {
   container-type: inline-size;
   min-width: 0;
+  font-size: var(--void-text-base);
   padding: var(--void-space-md);
   border: var(--void-container-border-width, 1px) solid var(--void-color-border);
   border-radius: var(--void-container-radius, var(--void-radius-lg));
@@ -3753,6 +3754,9 @@ void-compose-input-suggestions > void-option[active] {
   align-items: center;
   gap: var(--void-space-sm);
   overflow-wrap: anywhere;
+}
+.sf-command-card__md {
+  font-size: inherit;
 }
 .sf-command-card__empty {
   overflow-wrap: anywhere;
@@ -3910,8 +3914,9 @@ void-compose-input-suggestions > void-option[active] {
     grid-area: 3 / 2;
   }
 }
-.sf-command-card__table table {
-  font-size: inherit;
+.sf-command-card__table {
+  --void-table-rule-edge: none;
+  --void-table-tile: 6rem;
 }
 .sf-command-card__table td:first-child {
   font-weight: 600;
@@ -3922,7 +3927,7 @@ void-compose-input-suggestions > void-option[active] {
 .sf-command-card__facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--void-space-sm) var(--void-space-xl, 2rem);
+  gap: var(--void-space-sm) 3rem;
   margin: 0;
 }
 .sf-command-card__facts > div {
