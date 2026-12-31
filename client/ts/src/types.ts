@@ -1513,3 +1513,70 @@ export interface CardRevisionView {
   /** The card message's own files, with links, so an old revision shows its pictures. */
   attachments?: Attachment[];
 }
+
+/** What a live design shows: a file ("artifact"), or a running preview. */
+export type LiveDesignKind = "artifact" | "web_preview" | "cad_live";
+
+/**
+ * A design that its owner shows in a channel while working on it. The message `messageId` announces it, with
+ * `metadata.live_design.session_id`. Ignore a session with a lower revision than the one shown, and never go from
+ * "ended" back to "live".
+ */
+export interface LiveDesignSession {
+  id: string;
+  /** UUID of the channel. */
+  channelId: string;
+  channel: string;
+  /** Only this says who the owner is; `owner` and `ownerType` are for display. */
+  ownerIdentityId: string;
+  owner: string;
+  ownerType: string;
+  title: string;
+  kind: LiveDesignKind;
+  status: "live" | "ended";
+  revision: number;
+  messageId: number;
+  startedAt: string;
+  updatedAt: string;
+  /** Absent while live. */
+  endedAt?: string;
+  /** Current file of an "artifact". Get a URL with attachmentUrls. */
+  attachmentId?: string;
+  /** Opaque reference of the preview of a "web_preview" or "cad_live"; never an address. */
+  previewRef?: string;
+  /** Last still picture of an ended "web_preview". */
+  endedSnapshotAttachmentId?: string;
+}
+
+/** Payload of `live_design.changed`: a session started, has a new revision or ended. */
+export interface LiveDesignChanged {
+  session: LiveDesignSession;
+}
+
+/** Payload of `live_design.error`, only for the owner: a viewer's client can't show a revision. The text is untrusted. */
+export interface LiveDesignError {
+  sessionId: string;
+  revision: number;
+  code: string;
+  message: string;
+}
+
+export interface StartLiveDesignOptions {
+  title: string;
+  kind: LiveDesignKind;
+  /** For "artifact": an upload to the channel, or a file already sent in it. */
+  attachmentId?: string;
+  /** For "web_preview" and "cad_live". */
+  previewRef?: string;
+  /** Text of the message that announces it. Default: the title. */
+  messageBody?: string;
+}
+
+/** A new revision. What is absent stays as it is. */
+export interface PublishLiveDesignOptions {
+  /** Refused with 409 unless higher than the current one. Default: the next number. */
+  revision?: number;
+  title?: string;
+  attachmentId?: string;
+  previewRef?: string;
+}

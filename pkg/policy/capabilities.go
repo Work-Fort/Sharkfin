@@ -58,6 +58,7 @@ const (
 	CapStoragePrune = "sharkfin:storage:prune"
 
 	CapAttachmentCheckAccess = "sharkfin:attachments:check_access"
+	CapLiveDesignCheckAccess = "sharkfin:live_designs:check_access"
 )
 
 // Scope keys.
@@ -145,6 +146,7 @@ var Capabilities = []Capability{
 	{Name: CapProvisionChannelCreate, Label: "Create channels for people", Description: "Create a channel for a person, within that person's own rights. Can be limited to one team. For services such as Flow. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true, ScopeKey: ScopeTeam},
 	{Name: CapProvisionChannelArchive, Label: "Clean up channels for people", Description: "Archive an unused channel created for a person, within that person's own rights. Can be limited to one team. For services such as Flow. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true, ScopeKey: ScopeTeam},
 	{Name: CapAttachmentCheckAccess, Label: "Check who may read a file", Description: "Ask whether a person may read an attachment. Only for services such as Flow. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true},
+	{Name: CapLiveDesignCheckAccess, Label: "Check who may see a live preview", Description: "Ask whether a person may see the preview of a live design. Only for services such as Pylon. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true},
 }
 
 var capabilityByName = func() map[string]*Capability {

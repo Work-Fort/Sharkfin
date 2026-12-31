@@ -317,6 +317,7 @@ func (s *Store) WipeAll() error {
 		"mention_group_members",
 		"mention_groups",
 		"media_share_links",
+		"live_designs",
 		"attachments",
 		"attachment_prune_previews",
 		"attachment_prune_runs",

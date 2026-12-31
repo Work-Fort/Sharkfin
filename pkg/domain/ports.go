@@ -565,6 +565,7 @@ type Store interface {
 	AttachmentStore
 	StorageUsageStore
 	AttachmentCleanupStore
+	LiveDesignStore
 	MediaShareStore
 	WebhookStore
 	SessionStore

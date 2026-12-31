@@ -24,6 +24,7 @@ import (
 	"github.com/Work-Fort/sharkfin/cmd/emoji"
 	"github.com/Work-Fort/sharkfin/cmd/handle"
 	"github.com/Work-Fort/sharkfin/cmd/history"
+	"github.com/Work-Fort/sharkfin/cmd/livedesign"
 	"github.com/Work-Fort/sharkfin/cmd/mcpbridge"
 	"github.com/Work-Fort/sharkfin/cmd/mentiongroup"
 	"github.com/Work-Fort/sharkfin/cmd/metadata"
@@ -179,6 +180,7 @@ func init() {
 	rootCmd.AddCommand(emoji.NewEmojiCmd())
 	rootCmd.AddCommand(references.NewReferencesCmd())
 	rootCmd.AddCommand(search.NewSearchCmd())
+	rootCmd.AddCommand(livedesign.NewLiveDesignCmd())
 	rootCmd.AddCommand(wakechannel.NewWakeChannelCmd())
 	rootCmd.AddCommand(handle.NewHandleCmd())
 	rootCmd.AddCommand(history.NewHistoryCmd())

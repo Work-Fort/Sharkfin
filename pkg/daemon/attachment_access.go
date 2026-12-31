@@ -38,6 +38,15 @@ func withCacheControl(value string, next http.Handler) http.Handler {
 	})
 }
 
+// mayCheckAccess reports whether caller is a service of this server that holds
+// capability, one that asks about the access of others.
+func (h *RESTHandler) mayCheckAccess(caller auth.Identity, identity *domain.Identity, capability string) bool {
+	// The type is checked apart from the grant, so that a rule which names a
+	// person or an agent by mistake gives them nothing.
+	isService := identity.Type == domain.IdentityTypeService && !identity.External && !caller.External
+	return isService && h.policy.Current().Holds(policy.Subject{Person: caller.Principal()}, capability, nil)
+}
+
 // --- POST /api/v1/attachments/{id}/check-access ---
 
 func (h *RESTHandler) handleCheckAttachmentAccess(w http.ResponseWriter, r *http.Request) {
@@ -45,10 +54,7 @@ func (h *RESTHandler) handleCheckAttachmentAccess(w http.ResponseWriter, r *http
 	if identity == nil {
 		return
 	}
-	// The type is checked apart from the grant, so that a rule which names a
-	// person or an agent by mistake gives them nothing.
-	isService := identity.Type == domain.IdentityTypeService && !identity.External && !caller.External
-	if !isService || !h.policy.Current().Holds(policy.Subject{Person: caller.Principal()}, policy.CapAttachmentCheckAccess, nil) {
+	if !h.mayCheckAccess(caller, identity, policy.CapAttachmentCheckAccess) {
 		http.Error(w, "permission denied: "+policy.CapAttachmentCheckAccess, http.StatusForbidden)
 		return
 	}
@@ -94,21 +100,8 @@ func (h *RESTHandler) absentPersonMayRead(issuer, subject, attachmentID string) 
 	if !media.ValidAttachmentID(attachmentID) {
 		return false, nil
 	}
-	ident, err := h.absentPerson(issuer, subject)
+	person, ident, err := h.absentReader(issuer, subject)
 	if err != nil || ident == nil {
-		return false, err
-	}
-	person := auth.Identity{
-		ID: ident.AuthID, Username: ident.Username, DisplayName: ident.DisplayName, Type: ident.Type,
-		Issuer: issuer, External: ident.External,
-	}
-	// The bootstrap list is configuration. The stored role isn't used: it may be
-	// left over from an earlier sign-in.
-	bootstrap := h.bootstrap.MatchesStored(ident)
-	if bootstrap {
-		person = ensureSuperAdminGroups(person)
-	}
-	if ok, err := h.absentPersonHasHistory(person, ident, bootstrap); err != nil || !ok {
 		return false, err
 	}
 
@@ -133,6 +126,29 @@ func (h *RESTHandler) absentPersonMayRead(issuer, subject, attachmentID string) 
 		return h.absentPersonReadsChannel(person, ident, ch)
 	}
 	return false, nil // removed, or a status of a newer version
+}
+
+// absentReader returns the person that issuer knows as subject, or nil unless
+// they could certainly sign in now and would have the "history" permission.
+func (h *RESTHandler) absentReader(issuer, subject string) (auth.Identity, *domain.Identity, error) {
+	ident, err := h.absentPerson(issuer, subject)
+	if err != nil || ident == nil {
+		return auth.Identity{}, nil, err
+	}
+	person := auth.Identity{
+		ID: ident.AuthID, Username: ident.Username, DisplayName: ident.DisplayName, Type: ident.Type,
+		Issuer: issuer, External: ident.External,
+	}
+	// The bootstrap list is configuration. The stored role isn't used: it may be
+	// left over from an earlier sign-in.
+	bootstrap := h.bootstrap.MatchesStored(ident)
+	if bootstrap {
+		person = ensureSuperAdminGroups(person)
+	}
+	if ok, err := h.absentPersonHasHistory(person, ident, bootstrap); err != nil || !ok {
+		return auth.Identity{}, nil, err
+	}
+	return person, ident, nil
 }
 
 // absentPerson returns the active person that signs in as subject at issuer, or

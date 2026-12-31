@@ -77,6 +77,11 @@ var toolPermissions = map[string]string{
 	"respond_card_function":  "send_message",
 
 	"list_message_references": "history",
+
+	// live_design_end needs none: owners may always end their own.
+	"live_design_start":  "send_message",
+	"live_design_update": "send_message",
+	"live_design_list":   "history",
 }
 
 // SharkfinMCP wraps an mcp-go MCPServer with Sharkfin's business logic.
@@ -175,6 +180,10 @@ func NewSharkfinMCP(store domain.Store, hub *Hub, presence *PresenceHandler, ver
 		server.ServerTool{Tool: newCardErrorsTool(), Handler: s.handleCardErrors},
 		server.ServerTool{Tool: newRespondCardFunctionTool(), Handler: s.handleRespondCardFunction},
 		server.ServerTool{Tool: newListMessageReferencesTool(), Handler: s.handleListMessageReferences},
+		server.ServerTool{Tool: newLiveDesignStartTool(), Handler: s.handleLiveDesignStart},
+		server.ServerTool{Tool: newLiveDesignUpdateTool(), Handler: s.handleLiveDesignUpdate},
+		server.ServerTool{Tool: newLiveDesignEndTool(), Handler: s.handleLiveDesignEnd},
+		server.ServerTool{Tool: newLiveDesignListTool(), Handler: s.handleLiveDesignList},
 		server.ServerTool{Tool: newA2UICapabilitiesTool(), Handler: s.handleA2UICapabilities},
 		server.ServerTool{Tool: newAnswerTool(), Handler: s.handleAnswer},
 		server.ServerTool{Tool: newChecklistToggleTool(), Handler: s.handleChecklistToggle},

@@ -124,6 +124,11 @@ import type {
   MessageReferencesPage,
   SearchMessagesOptions,
   SearchPage,
+  LiveDesignChanged,
+  LiveDesignError,
+  LiveDesignSession,
+  PublishLiveDesignOptions,
+  StartLiveDesignOptions,
   FeedMessage,
   FeedResult,
   MessageStats,
@@ -459,6 +464,14 @@ export class SharkfinClient extends Emitter {
             break;
           case "decisions.changed":
             this.emit("decisions.changed", {});
+            break;
+          case "live_design.changed":
+            this.emit("live_design.changed", {
+              session: toLiveDesign((env.d as { session?: unknown } | null)?.session),
+            } satisfies LiveDesignChanged);
+            break;
+          case "live_design.error":
+            this.emit("live_design.error", toLiveDesignError(env.d));
             break;
           case "card.updated":
             this.emit("card.updated", toCardUpdated(env.d));
@@ -1059,6 +1072,69 @@ export class SharkfinClient extends Emitter {
       })),
       ...(data?.next_cursor ? { nextCursor: data.next_cursor } : {}),
     };
+  }
+
+  /** Show a design in a channel and announce it there with a message (HTTP POST /api/v1/live-designs). */
+  async startLiveDesign(channel: string, opts: StartLiveDesignOptions): Promise<LiveDesignSession> {
+    return this.liveDesignHttp("", "POST", {
+      channel,
+      title: opts.title,
+      kind: opts.kind,
+      attachment_id: opts.attachmentId,
+      preview_ref: opts.previewRef,
+      message_body: opts.messageBody,
+    });
+  }
+
+  /** The live designs of a channel: live ones first, then ended ones, the last updated first (at most 100). */
+  async listLiveDesigns(channel: string): Promise<LiveDesignSession[]> {
+    const data = (await this.http(`/api/v1/channels/${encodeURIComponent(channel)}/live-designs`)) as {
+      sessions?: unknown[];
+    } | null;
+    return (data?.sessions ?? []).map(toLiveDesign);
+  }
+
+  async getLiveDesign(id: string): Promise<LiveDesignSession> {
+    return this.liveDesignHttp(`/${encodeURIComponent(id)}`);
+  }
+
+  /** Publish a new revision of a live design of one's own. A 409 means that it ended, or that `revision` isn't higher. */
+  async publishLiveDesign(id: string, opts: PublishLiveDesignOptions = {}): Promise<LiveDesignSession> {
+    return this.liveDesignHttp(`/${encodeURIComponent(id)}`, "PATCH", {
+      revision: opts.revision,
+      title: opts.title,
+      attachment_id: opts.attachmentId,
+      preview_ref: opts.previewRef,
+    });
+  }
+
+  /** End a live design for good. For its owner, and for admins. */
+  async endLiveDesign(id: string, opts: { endedSnapshotAttachmentId?: string } = {}): Promise<LiveDesignSession> {
+    return this.liveDesignHttp(`/${encodeURIComponent(id)}/end`, "POST", {
+      ended_snapshot_attachment_id: opts.endedSnapshotAttachmentId,
+    });
+  }
+
+  /**
+   * Tell the owner, and nobody else, that this client can't show a revision. Resolves to whether one of the owner's
+   * connections got it. Never put a secret or a signed URL in the message.
+   */
+  async reportLiveDesignError(id: string, error: { revision: number; code: string; message?: string }): Promise<boolean> {
+    const data = (await this.http(`/api/v1/live-designs/${encodeURIComponent(id)}/errors`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revision: error.revision, code: error.code, message: error.message }),
+    })) as { recorded?: boolean } | null;
+    return data?.recorded === true;
+  }
+
+  private async liveDesignHttp(path: string, method = "GET", body?: object): Promise<LiveDesignSession> {
+    return toLiveDesign(
+      await this.http(`/api/v1/live-designs${path}`, {
+        method,
+        ...(body ? { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {}),
+      }),
+    );
   }
 
   /**
@@ -2162,6 +2238,17 @@ function toRetention(raw: any, scope: AttachmentStorageScope): AttachmentRetenti
 function toCardFunctionCall(raw: unknown): CardFunctionCall {
   const { call, ...rest } = (raw ?? {}) as Record<string, unknown>;
   return { ...toCamel<CardFunctionCall>(rest), call: call as CallAgentFunctionMessage };
+}
+
+/** Decode a live design, whose 64-bit numbers are strings on the wire. */
+function toLiveDesign(raw: unknown): LiveDesignSession {
+  const d = toCamel<LiveDesignSession>(raw ?? {});
+  return { ...d, revision: Number(d.revision ?? 0), messageId: Number(d.messageId ?? 0) };
+}
+
+function toLiveDesignError(raw: unknown): LiveDesignError {
+  const e = toCamel<Partial<LiveDesignError>>(raw ?? {});
+  return { sessionId: e.sessionId ?? "", revision: Number(e.revision ?? 0), code: e.code ?? "", message: e.message ?? "" };
 }
 
 /** Decode a card.updated payload; the card keeps its wire names (its keys are the agent's). */

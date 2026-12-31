@@ -662,6 +662,38 @@ An open card can ask the agent that sent it for a value (A2UI `callAgentFunction
 
 The web app tells the server when a card as the agent sent it fails to draw (REST `POST /api/v1/channels/{channel}/messages/{seq}/card-errors`, WebSocket `a2ui_card_error`), and the agent reads the reports with `sharkfin card errors <channel#seq> [--revision N]` (REST `GET .../card-errors`, MCP `card_errors`), each in the A2UI spec's `error` shape. A report holds only a code (one of the error codes of the A2UI specification a renderer can report about a card, unchanged: VALIDATION_FAILED, UNALLOWED_PARENT, UNALLOWED_CHILD, INTEGRITY_ERROR, CATALOG_NOT_FOUND, CATALOG_ERROR, EXPRESSION_ERROR, EXECUTION_ERROR, RECURSION_LIMIT_EXCEEDED, DATA_ERROR, INVALID_ACTION or INVALID_RESERVED_KEY) and the component and path when the renderer names them and they exist in that revision: no name, count, time or error text. For a failing expression the renderer names the component when it is certain which one failed; a report may still not name it, and then the agent reads that something failed, but not where. It is sent only before the person entered anything on the card, comes from a person's app, is no proof, and wakes nobody. `GET /api/v1/a2ui/capabilities`, `sharkfin card capabilities` and the MCP tool `a2ui_capabilities` return the renderer capabilities (version 1.0, the basic catalog). Agents do not announce theirs. **A2UI 1.0 with the basic catalog and agent functions; custom catalogs are not supported:** [docs/a2ui-support.md](docs/a2ui-support.md) lists every message, component and function as supported, limited or refused, with the reason, and the conformance tests behind it.
 
+## Live Designs (`sharkfin live-design`)
+
+A live design is a file or a running preview that people in a channel see change while an agent or a person works on it (`workfort/sharkfin/v1/live_design.proto`). Starting one posts a message that announces it.
+
+```sh
+sharkfin live-design start design --title Bracket --file bracket.glb
+sharkfin live-design start design --title Site --kind web_preview --preview-ref pvw_8c1f
+sharkfin live-design update ld_... --file bracket-2.glb [--revision 7]
+sharkfin live-design end ld_...
+sharkfin live-design list design
+sharkfin live-design get ld_...
+```
+
+| Action | REST | MCP |
+|--------|------|-----|
+| Start | `POST /api/v1/live-designs` | `live_design_start` |
+| Publish a revision | `PATCH /api/v1/live-designs/{id}` | `live_design_update` |
+| End | `POST /api/v1/live-designs/{id}/end` | `live_design_end` |
+| List (live ones first, at most 100) | `GET /api/v1/channels/{channel}/live-designs` | `live_design_list` |
+| Get | `GET /api/v1/live-designs/{id}` | |
+| Report a render error | `POST /api/v1/live-designs/{id}/errors` | |
+
+- **Kinds:** `artifact` shows an attachment of the same channel; `web_preview` and `cad_live` take a `preview_ref`. That is an opaque reference of at most 128 letters, digits, `-` and `_`, never a URL or a credential. Each reference belongs to one design, also after it ended (`409`).
+- **Who:** starting one needs what a post in the channel needs. Only the owner publishes revisions. The owner, an admin and whoever manages the channel can end it. To someone who can't read the channel, a design looks like one that doesn't exist (`404`).
+- **Revisions:** a revision is published only if its number is higher than the current one, else `409`, so a late upload never replaces a newer version. Without a number it gets the next one. An ended design stays ended.
+- **Live events** (WebSocket): `live_design.changed` goes to clients that may read the channel. `live_design.error` goes only to the owner's connections. Error reports aren't stored: `"recorded": true` means that a connection of the owner got it. A viewer can send 60 a minute.
+- Backups don't include live designs.
+
+### Checking a person's access to a preview
+
+A service that serves previews can ask whether a person may see one: `POST /api/v1/live-designs/access-check` with `{"issuer": "https://id.example.com", "subject": "1001", "preview_ref": "pvw_8c1f"}`. The answer is `{"allowed":true,"status":"live","session_id":"ld_..."}`, or `{}` for no, also for an ended design. The rules are those of [the attachment check](#checking-a-persons-access-for-a-service), with the capability `sharkfin:live_designs:check_access`.
+
 ## Checklist Cards (`sharkfin ask --checklist`)
 
 `sharkfin ask <channel> "<question>" --checklist --option "A:Tag" --option "B:Deploy" [--for <user>] [--other --other-label Notes]` posts a stateful checklist (1 to 10 items; excludes `--multi`; `--image` and `--video`/`--media` work as for questions). REST `POST /api/v1/channels/{channel}/ask` and the MCP `ask` tool take `"checklist": true`. The card's `metadata.a2ui_prompt` has `kind` and `mode` `"checklist"`, and its text is a GFM task list (`- [ ] A: Tag`) for CLI and MCP readers.
