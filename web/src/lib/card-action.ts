@@ -85,12 +85,18 @@ export function newClickId(): string {
 /**
  * Who will be able to read what the person typed, as the notice before they act. `readers` are the reply handles
  * saved with the card when it was sent; a card sent before they were saved has none (null), and there only the
- * sender can read it.
+ * sender can read it. `lookups` is when the card's lookups send text: on Enter or a button, also while typing, or
+ * never (also for a card without any).
  */
-export function readersNotice(sender: string, readers: string[] | null): string {
+export function readersNotice(sender: string, readers: string[] | null, lookups: 'action' | 'live' | 'off' = 'off'): string {
   const names = [sender, ...(readers ?? []).filter((r) => r.toLowerCase() !== sender.toLowerCase())];
   const list = names.map((n) => `@${n}`).join(', ');
-  return `What you type is sent only when you press a button. It can then be read by ${list} (the agent that sent this card${
+  const when = {
+    off: 'What you type is sent only when you press a button.',
+    action: 'What you type is sent only when you press Enter or a button.',
+    live: `Live search is on: what you type in a search field is sent to @${sender} while you type. Other fields are sent only when you press a button.`,
+  }[lookups];
+  return `${when} It can then be read by ${list} (the agent that sent this card${
     names.length > 1 ? ' and the one that gets its replies' : ''
   }) and you. Only text you agree to post appears in the channel.`;
 }

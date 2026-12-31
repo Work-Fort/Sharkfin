@@ -656,7 +656,7 @@ The agent that sent a card can change or close it: `sharkfin card update <channe
 
 ### Functions of the agent
 
-An open card can ask the agent that sent it for a value (A2UI `callAgentFunction`). The agent registers a WebSocket connection with `card_function_handler`, gets `card.function_call` events, and answers with `sharkfin card respond <call_id> --response <file|->` (REST `POST /api/v1/card-function-calls/{call_id}/respond`, WebSocket `card_function_respond`, MCP `respond_card_function`, Go `Client.HandleCardFunctions`, TypeScript `handleCardFunctions`). A viewer's client calls with REST `POST /api/v1/channels/{channel}/messages/{seq}/card-function-calls` or WebSocket `card_function_call` and waits at most 25 seconds. Calls are private: nothing is posted, stored or logged. The web app does not send calls yet. See `docs/a2ui-card-actions.md`.
+An open card can ask the agent that sent it for a value (A2UI `callAgentFunction`). The agent registers a WebSocket connection with `card_function_handler`, gets `card.function_call` events, and answers with `sharkfin card respond <call_id> --response <file|->` (REST `POST /api/v1/card-function-calls/{call_id}/respond`, WebSocket `card_function_respond`, MCP `respond_card_function`, Go `Client.HandleCardFunctions`, TypeScript `handleCardFunctions`). A viewer's client calls with REST `POST /api/v1/channels/{channel}/messages/{seq}/card-function-calls` or WebSocket `card_function_call` and waits at most 25 seconds. Calls are private: nothing is posted, stored or logged. The web app sends a lookup when the person presses Enter or its button, and while they type only if they turned live search on. See `docs/a2ui-card-actions.md`.
 
 ### What a card's viewers could not draw, and what this server renders
 

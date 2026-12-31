@@ -3999,6 +3999,11 @@ void-compose-input-suggestions > void-option[active] {
   color: var(--void-color-text-muted);
   overflow-wrap: anywhere;
 }
+.sf-agent-card__live {
+  display: flex;
+  justify-content: flex-end;
+  margin-block: var(--void-space-xs);
+}
 .sf-agent-card__open-text {
   white-space: pre-wrap;
   max-height: 12rem;
