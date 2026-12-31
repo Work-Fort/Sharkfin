@@ -158,7 +158,8 @@ export function watchBottomList(scroller: HTMLElement, content: HTMLElement, opt
   /** Puts the list back to the reader's place after its contents or its size changed. */
   function settle(): void {
     if (scroller.clientHeight === 0) return;
-    hover.check();
+    // Not the row that comes under the mouse instead: holding that one would keep the list off its end.
+    if (held && !(held.row.isConnected && held.row.matches(opts.rows))) hover.release();
     if (wheeling) {
       settleWheeling();
       return;
