@@ -20,6 +20,7 @@ import { createCustomMediaStore } from './custom-media';
 import { createUploadStore } from './uploads';
 import { createAttachmentLinks } from './attachment-links';
 import { createAttachmentShares } from './attachment-shares';
+import { createLiveDesignStore } from './live-designs';
 import { getOutbox, resetOutbox } from './outbox';
 import { fetchSessionUsername, resetSessionIdentity } from '../lib/session-identity';
 import { resetSoundListener } from '../lib/sound-listener';
@@ -101,6 +102,7 @@ function createStores() {
     decisions.applyAttachmentUrls(urls);
   });
   const attachmentShares = createAttachmentShares(client, permissions.can);
+  const liveDesigns = createLiveDesignStore(client, channels.activeChannel, () => connectionState() !== 'disconnected');
   const outbox = getOutbox();
   outbox.setWhoami(fetchSessionUsername);
   outbox.setDeliver((channel, body, idempotencyKey, custom) =>
@@ -109,7 +111,7 @@ function createStores() {
   outbox.setConnected(connectionState() === 'connected');
   // Runs again once the hosts have told us who is signed in: only then may queued messages go out.
   createEffect(currentUsername, (name) => outbox.setUser(name));
-  return { channels, sidebarOrder, messages, users, handles, unread, readCursors, feed, decisions, permissions, holds, media, customMedia, uploads, attachmentLinks, attachmentShares, outbox };
+  return { channels, sidebarOrder, messages, users, handles, unread, readCursors, feed, decisions, permissions, holds, media, customMedia, uploads, attachmentLinks, attachmentShares, liveDesigns, outbox };
 }
 
 function refreshAll(messageOpts?: Pick<RefreshOptions, 'resetToLatest' | 'after'>): void {

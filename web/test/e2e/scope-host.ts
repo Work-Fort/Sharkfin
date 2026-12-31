@@ -29,6 +29,7 @@ interface Config {
   docTokens: Record<string, { reader: string; poster: string }>;
   htmlTokens: Record<string, { reader: string; poster: string }>;
   modelTokens: Record<string, { reader: string; poster: string }>;
+  designTokens: Record<string, { viewer: string; cad: string; pcb: string }>;
   videoTokens: Record<string, { reader: string; poster: string }>;
   teamMediaTokens: Record<string, { member: string; mate: string; outsider: string }>;
   statsTokens: Record<string, { reader: string; writer: string }>;

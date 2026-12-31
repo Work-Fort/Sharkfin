@@ -35,6 +35,9 @@ import { CustomEmoji, Sticker } from './custom-emoji';
 import { EmojiPicker, pickedSelector } from './custom-picker';
 import { MessageAttachments, type RefreshLink } from './attachments';
 import type { AttachmentShares } from '../stores/attachment-shares';
+import type { LiveDesignStore } from '../stores/live-designs';
+import { announcedDesign } from '../lib/live-design';
+import { LiveDesignCard } from './live-design-card';
 import { QuestionCard } from './question-card';
 import { AgentCard } from './agent-card';
 import { cardActionMark, cardClosed, cardFor, cardMarkLabel, cardReaders, cardUpdatedAt, stripCardRef } from '../lib/card-action';
@@ -121,6 +124,7 @@ interface MessageProps {
   attachments?: Attachment[];
   refreshLink?: RefreshLink;
   shares?: AttachmentShares;
+  liveDesigns?: LiveDesignStore;
   sentAt: string;
   continuation?: boolean;
   mentions?: string[];
@@ -257,6 +261,19 @@ export function Message(props: MessageProps) {
       </Show>
     </Show>
   );
+  /** The message's own words, unless they only repeat the title, and the card. */
+  const renderDesign = () => (
+    <>
+      <Show when={design() && props.body.trim() !== design()!.title.trim()}>{renderText()}</Show>
+      <LiveDesignCard
+        id={designId()!}
+        designs={props.liveDesigns!}
+        attachments={props.attachments}
+        onSelectChannel={props.onSelectChannel}
+        fallback={renderText()}
+      />
+    </>
+  );
   const marked = createMemo(() => markEmojis(props.body, emojiSpans()));
   const question = createMemo(() => parseQuestion(props.metadata));
   const commandCard = createMemo(() => parseCommandCard(props.metadata));
@@ -266,6 +283,9 @@ export function Message(props: MessageProps) {
   // Offer a sender-only reply when reply_to routes elsewhere.
   const replyToOthers = createMemo(() => repliesGoElsewhere(replyTo(), props.from));
   const agentCard = createMemo(() => parseAgentCard(props.metadata));
+  const designId = createMemo(() => (props.liveDesigns ? announcedDesign(props.metadata) : null));
+  /** Its card shows the design, and its pane the files: every revision is one more attachment. */
+  const design = () => (designId() ? props.liveDesigns?.get(designId()!) : undefined);
   const cardMark = createMemo(() => cardActionMark(props.metadata));
   /** The revision of the card this reply refers to, opened under the reply. */
   const [revisionOpen, setRevisionOpen] = createSignal(false);
@@ -275,7 +295,7 @@ export function Message(props: MessageProps) {
     () => new Set([...questionMediaIds(question()), ...(agentCardFailed() ? [] : agentCardMediaIds(agentCard()))]),
   );
   /** Files outside the question's pictures and videos (those sit in the card). */
-  const listedFiles = createMemo(() => (props.attachments ?? []).filter((a) => !questionMedia().has(a.id)));
+  const listedFiles = createMemo(() => (design() ? [] : (props.attachments ?? [])).filter((a) => !questionMedia().has(a.id)));
   const hasFiles = () => listedFiles().length > 0;
   const hasText = () => props.body.trim() !== '' || !hasFiles();
   const alert = createMemo(() => parseAlertBody(props.body));
@@ -599,7 +619,7 @@ export function Message(props: MessageProps) {
           fallback={
             <Show when={question()} fallback={
               <Show when={commandCard()} fallback={
-                <Show when={agentCard()} fallback={renderText()}>
+                <Show when={agentCard()} fallback={designId() ? renderDesign() : renderText()}>
                   {(card) => (
                     <AgentCard
                       card={card()}
