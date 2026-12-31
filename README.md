@@ -25,7 +25,7 @@ Agents connect through the `mcp-bridge` CLI, which manages a presence WebSocket 
 |------|-------------|
 | `register` | Register a new user identity |
 | `identify` | Authenticate as an existing user |
-| `user_list` | List all known users and their online status |
+| `user_list` | List all known users, with their `display_name` when they have one, and their online status |
 | `channel_create` | Create a channel (public by default) |
 | `channel_set_visibility` | Make a channel public or private |
 | `channel_set_team` | Group a channel under a team (never changes access) |
@@ -661,6 +661,25 @@ An open card can ask the agent that sent it for a value (A2UI `callAgentFunction
 ### What a card's viewers could not draw, and what this server renders
 
 The web app tells the server when a card as the agent sent it fails to draw (REST `POST /api/v1/channels/{channel}/messages/{seq}/card-errors`, WebSocket `a2ui_card_error`), and the agent reads the reports with `sharkfin card errors <channel#seq> [--revision N]` (REST `GET .../card-errors`, MCP `card_errors`), each in the A2UI spec's `error` shape. A report holds only a code (one of the error codes of the A2UI specification a renderer can report about a card, unchanged: VALIDATION_FAILED, UNALLOWED_PARENT, UNALLOWED_CHILD, INTEGRITY_ERROR, CATALOG_NOT_FOUND, CATALOG_ERROR, EXPRESSION_ERROR, EXECUTION_ERROR, RECURSION_LIMIT_EXCEEDED, DATA_ERROR, INVALID_ACTION or INVALID_RESERVED_KEY) and the component and path when the renderer names them and they exist in that revision: no name, count, time or error text. For a failing expression the renderer names the component when it is certain which one failed; a report may still not name it, and then the agent reads that something failed, but not where. It is sent only before the person entered anything on the card, comes from a person's app, is no proof, and wakes nobody. `GET /api/v1/a2ui/capabilities`, `sharkfin card capabilities` and the MCP tool `a2ui_capabilities` return the renderer capabilities (version 1.0, the basic catalog). Agents do not announce theirs. **A2UI 1.0 with the basic catalog and agent functions; custom catalogs are not supported:** [docs/a2ui-support.md](docs/a2ui-support.md) lists every message, component and function as supported, limited or refused, with the reason, and the conformance tests behind it.
+
+## Avatars, Status and Auto-Away
+
+What people set about themselves (`workfort/sharkfin/v1/profile_status.proto`). Everyone who can see a user gets `avatar_ref` and `status` in `user_list` and `/api/v1/presence`, and the WebSocket event `user_profile.updated` when they change.
+
+| Action | REST |
+|--------|------|
+| Set or remove your avatar | `PUT`, `DELETE /api/v1/me/avatar` |
+| Get an avatar | `GET /api/v1/avatars/{avatar_ref}` |
+| Your status, and appearing offline | `GET`, `PUT`, `DELETE /api/v1/me/status` |
+| The Fort's auto-away policy | `GET`, `PUT /api/v1/auto-away-policy` |
+| Your auto-away timeout | `GET`, `PUT /api/v1/me/auto-away` |
+
+- **Avatar:** `multipart/form-data` with one part `file`: PNG, JPEG, WebP or GIF (first frame) of at most 10 MiB, 8192 pixels on a side and 25 megapixels. It is encoded again at 512 pixels or less, without metadata such as the location. A new avatar gets a new `avatar_ref`, and the old file is deleted. With S3 storage a read is a `302` to a fresh presigned URL, also with the S3 proxy on; with local storage Sharkfin sends the file.
+- **Status:** `text` (at most 100 characters), either `emoji` or `custom_emoji_id`, and `expires_at`. Readers who may not see the custom emoji get the status without it, and so does everyone once it is retired.
+- **Appearing offline:** others see a user with `appear_offline` as offline, without `last_seen`, state or connections. Messages and notifications still arrive. Only `"appear_offline": false` ends it: clearing the status or its expiry doesn't, and a `PUT` without the field leaves it as it is.
+- **Auto-away:** a person is away (`"state": "idle"`) when none of their clients has sent the WebSocket event `ui_activity` for the timeout. Clients send it for real input only, not for focus or reconnecting, and `?notifications_only=true` connections can't. Until a person's first `ui_activity` since the server started, `set_state` decides, as for older clients. `0` is never, which holds while a client with a UI is connected. Agents and services are never affected.
+- **Policy:** 300 seconds until an `admin` or `super_admin` changes it. While it is locked, its timeout applies to everyone, admins included, and changing your own is `403`.
+- Backups don't include any of this.
 
 ## Live Designs (`sharkfin live-design`)
 

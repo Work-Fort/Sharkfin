@@ -32,60 +32,70 @@ type protoCall struct {
 // serviceCalls are the endpoints other services call, and the client endpoints
 // Proto covers, with their Proto types.
 var serviceCalls = map[string]protoCall{
-	"POST /api/v1/auth/session":                                                           {nil, &sharkfinv1.CreateSessionResponse{}},
-	"GET /api/v1/auth/session":                                                            {nil, &sharkfinv1.GetSessionResponse{}},
-	"DELETE /api/v1/auth/session":                                                         {},
-	"POST /api/v1/auth/register":                                                          {nil, &sharkfinv1.RegisteredIdentity{}},
-	"GET /api/v1/channels/{channel}/live-designs":                                         {nil, &sharkfinv1.ListLiveDesignsResponse{}},
-	"POST /api/v1/live-designs":                                                           {&sharkfinv1.StartLiveDesignRequest{}, &sharkfinv1.LiveDesignSession{}},
-	"GET /api/v1/live-designs/{id}":                                                       {nil, &sharkfinv1.LiveDesignSession{}},
-	"PATCH /api/v1/live-designs/{id}":                                                     {&sharkfinv1.PublishLiveDesignRevisionRequest{}, &sharkfinv1.LiveDesignSession{}},
-	"POST /api/v1/live-designs/{id}/end":                                                  {&sharkfinv1.EndLiveDesignRequest{}, &sharkfinv1.LiveDesignSession{}},
-	"POST /api/v1/live-designs/{id}/errors":                                               {&sharkfinv1.ReportLiveDesignErrorRequest{}, &sharkfinv1.ReportLiveDesignErrorResponse{}},
-	"POST /api/v1/live-designs/access-check":                                              {&sharkfinv1.CheckLiveDesignAccessRequest{}, &sharkfinv1.CheckLiveDesignAccessResponse{}},
-	"POST /api/v1/channels":                                                               {&sharkfinv1.CreateChannelRequest{}, &sharkfinv1.CreateChannelResponse{}},
-	"POST /api/v1/channels/{channel}/join":                                                {},
-	"POST /api/v1/provisioning/channels/preview":                                          {&sharkfinv1.PreviewChannelProvisioningRequest{}, &sharkfinv1.PreviewChannelProvisioningResponse{}},
-	"POST /api/v1/provisioning/channels":                                                  {&sharkfinv1.ProvisionChannelRequest{}, &sharkfinv1.ProvisionChannelResponse{}},
-	"POST /api/v1/provisioning/channels/{channel_uuid}/conditional-archive":               {&sharkfinv1.ConditionalArchiveChannelRequest{}, &sharkfinv1.ConditionalArchiveChannelResponse{}},
-	"POST /api/v1/channels/{channel}/messages":                                            {&sharkfinv1.SendMessageRequest{}, &sharkfinv1.SendMessageResponse{}},
-	"POST /api/v1/channels/{channel}/messages/{seq}/reactions":                            {&sharkfinv1.AddReactionRequest{}, &sharkfinv1.AddReactionResponse{}},
-	"POST /api/v1/messages/{id}/reactions":                                                {&sharkfinv1.AddReactionRequest{}, &sharkfinv1.AddReactionResponse{}},
-	"POST /api/v1/channels/{channel}/ask":                                                 {&sharkfinv1.AskQuestionRequest{}, &sharkfinv1.AskQuestionResponse{}},
-	"POST /api/v1/channels/{channel}/messages/{seq}/a2ui-resolve":                         {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
-	"POST /api/v1/messages/{id}/a2ui-resolve":                                             {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
-	"GET /api/v1/channels/{channel}/messages/{seq}/references":                            {nil, &sharkfinv1.ListMessageReferencesResponse{}}, // path and query are a ListMessageReferencesRequest
-	"GET /api/v1/messages/search":                                                         {nil, &sharkfinv1.SearchMessagesResponse{}},        // the query is a SearchMessagesRequest
-	"GET /api/v1/me/decisions":                                                            {nil, &sharkfinv1.ListMyDecisionsResponse{}},       // the query is a ListMyDecisionsRequest
-	"GET /v1/storage/usage":                                                               {nil, &commonv1.StorageUsage{}},                    // the query is a GetStorageUsageRequest
-	"GET /api/v1/storage/attachments":                                                     {nil, &sharkfinv1.ListAttachmentStorageResponse{}}, // the query is a ListAttachmentStorageRequest
-	"POST /api/v1/storage/attachments/prune/preview":                                      {&sharkfinv1.PreviewAttachmentPruneRequest{}, &sharkfinv1.PreviewAttachmentPruneResponse{}},
-	"POST /api/v1/storage/attachments/prune":                                              {&sharkfinv1.ExecuteAttachmentPruneRequest{}, &sharkfinv1.ExecuteAttachmentPruneResponse{}},
-	"GET /api/v1/admin/storage/retention":                                                 {nil, &sharkfinv1.GetAttachmentRetentionPolicyResponse{}}, // the query is a GetAttachmentRetentionPolicyRequest
-	"PUT /api/v1/admin/storage/retention":                                                 {&sharkfinv1.UpdateAttachmentRetentionPolicyRequest{}, &sharkfinv1.UpdateAttachmentRetentionPolicyResponse{}},
-	"GET /api/v1/usage/activity":                                                          {nil, &sharkfinv1.GetSharkfinUsageActivityResponse{}},
-	"POST /api/v1/webhooks":                                                               {&sharkfinv1.RegisterWebhookRequest{}, &sharkfinv1.MessageWebhook{}},
-	"GET /api/v1/webhooks":                                                                {nil, &sharkfinv1.MessageWebhook{}}, // a bare array of them
-	"PATCH /api/v1/webhooks/{id}":                                                         {&sharkfinv1.UpdateWebhookRequest{}, &sharkfinv1.MessageWebhook{}},
+	"POST /api/v1/auth/session":                                             {nil, &sharkfinv1.CreateSessionResponse{}},
+	"GET /api/v1/auth/session":                                              {nil, &sharkfinv1.GetSessionResponse{}},
+	"DELETE /api/v1/auth/session":                                           {},
+	"POST /api/v1/auth/register":                                            {nil, &sharkfinv1.RegisteredIdentity{}},
+	"PUT /api/v1/me/avatar":                                                 {nil, &sharkfinv1.MyAvatarResponse{}},
+	"DELETE /api/v1/me/avatar":                                              {},
+	"GET /api/v1/avatars/{avatar_ref}":                                      {}, // a redirect or the file
+	"GET /api/v1/me/status":                                                 {nil, &sharkfinv1.MyStatus{}},
+	"PUT /api/v1/me/status":                                                 {&sharkfinv1.SetMyStatusRequest{}, &sharkfinv1.MyStatus{}},
+	"DELETE /api/v1/me/status":                                              {nil, &sharkfinv1.MyStatus{}},
+	"GET /api/v1/auto-away-policy":                                          {nil, &sharkfinv1.AutoAwayPolicy{}},
+	"PUT /api/v1/auto-away-policy":                                          {&sharkfinv1.SetAutoAwayPolicyRequest{}, &sharkfinv1.AutoAwayPolicy{}},
+	"GET /api/v1/me/auto-away":                                              {nil, &sharkfinv1.MyAutoAwayResponse{}},
+	"PUT /api/v1/me/auto-away":                                              {&sharkfinv1.SetMyAutoAwayRequest{}, &sharkfinv1.MyAutoAwayResponse{}},
+	"GET /api/v1/channels/{channel}/live-designs":                           {nil, &sharkfinv1.ListLiveDesignsResponse{}},
+	"POST /api/v1/live-designs":                                             {&sharkfinv1.StartLiveDesignRequest{}, &sharkfinv1.LiveDesignSession{}},
+	"GET /api/v1/live-designs/{id}":                                         {nil, &sharkfinv1.LiveDesignSession{}},
+	"PATCH /api/v1/live-designs/{id}":                                       {&sharkfinv1.PublishLiveDesignRevisionRequest{}, &sharkfinv1.LiveDesignSession{}},
+	"POST /api/v1/live-designs/{id}/end":                                    {&sharkfinv1.EndLiveDesignRequest{}, &sharkfinv1.LiveDesignSession{}},
+	"POST /api/v1/live-designs/{id}/errors":                                 {&sharkfinv1.ReportLiveDesignErrorRequest{}, &sharkfinv1.ReportLiveDesignErrorResponse{}},
+	"POST /api/v1/live-designs/access-check":                                {&sharkfinv1.CheckLiveDesignAccessRequest{}, &sharkfinv1.CheckLiveDesignAccessResponse{}},
+	"POST /api/v1/channels":                                                 {&sharkfinv1.CreateChannelRequest{}, &sharkfinv1.CreateChannelResponse{}},
+	"POST /api/v1/channels/{channel}/join":                                  {},
+	"POST /api/v1/provisioning/channels/preview":                            {&sharkfinv1.PreviewChannelProvisioningRequest{}, &sharkfinv1.PreviewChannelProvisioningResponse{}},
+	"POST /api/v1/provisioning/channels":                                    {&sharkfinv1.ProvisionChannelRequest{}, &sharkfinv1.ProvisionChannelResponse{}},
+	"POST /api/v1/provisioning/channels/{channel_uuid}/conditional-archive": {&sharkfinv1.ConditionalArchiveChannelRequest{}, &sharkfinv1.ConditionalArchiveChannelResponse{}},
+	"POST /api/v1/channels/{channel}/messages":                              {&sharkfinv1.SendMessageRequest{}, &sharkfinv1.SendMessageResponse{}},
+	"POST /api/v1/channels/{channel}/messages/{seq}/reactions":              {&sharkfinv1.AddReactionRequest{}, &sharkfinv1.AddReactionResponse{}},
+	"POST /api/v1/messages/{id}/reactions":                                  {&sharkfinv1.AddReactionRequest{}, &sharkfinv1.AddReactionResponse{}},
+	"POST /api/v1/channels/{channel}/ask":                                   {&sharkfinv1.AskQuestionRequest{}, &sharkfinv1.AskQuestionResponse{}},
+	"POST /api/v1/channels/{channel}/messages/{seq}/a2ui-resolve":           {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
+	"POST /api/v1/messages/{id}/a2ui-resolve":                               {&sharkfinv1.ResolveQuestionRequest{}, &sharkfinv1.ResolveQuestionResponse{}},
+	"GET /api/v1/channels/{channel}/messages/{seq}/references":              {nil, &sharkfinv1.ListMessageReferencesResponse{}}, // path and query are a ListMessageReferencesRequest
+	"GET /api/v1/messages/search":                                           {nil, &sharkfinv1.SearchMessagesResponse{}},        // the query is a SearchMessagesRequest
+	"GET /api/v1/me/decisions":                                              {nil, &sharkfinv1.ListMyDecisionsResponse{}},       // the query is a ListMyDecisionsRequest
+	"GET /v1/storage/usage":                                                 {nil, &commonv1.StorageUsage{}},                    // the query is a GetStorageUsageRequest
+	"GET /api/v1/storage/attachments":                                       {nil, &sharkfinv1.ListAttachmentStorageResponse{}}, // the query is a ListAttachmentStorageRequest
+	"POST /api/v1/storage/attachments/prune/preview":                        {&sharkfinv1.PreviewAttachmentPruneRequest{}, &sharkfinv1.PreviewAttachmentPruneResponse{}},
+	"POST /api/v1/storage/attachments/prune":                                {&sharkfinv1.ExecuteAttachmentPruneRequest{}, &sharkfinv1.ExecuteAttachmentPruneResponse{}},
+	"GET /api/v1/admin/storage/retention":                                   {nil, &sharkfinv1.GetAttachmentRetentionPolicyResponse{}}, // the query is a GetAttachmentRetentionPolicyRequest
+	"PUT /api/v1/admin/storage/retention":                                   {&sharkfinv1.UpdateAttachmentRetentionPolicyRequest{}, &sharkfinv1.UpdateAttachmentRetentionPolicyResponse{}},
+	"GET /api/v1/usage/activity":                                            {nil, &sharkfinv1.GetSharkfinUsageActivityResponse{}},
+	"POST /api/v1/webhooks":                                                 {&sharkfinv1.RegisterWebhookRequest{}, &sharkfinv1.MessageWebhook{}},
+	"GET /api/v1/webhooks":                                                  {nil, &sharkfinv1.MessageWebhook{}}, // a bare array of them
+	"PATCH /api/v1/webhooks/{id}":                                           {&sharkfinv1.UpdateWebhookRequest{}, &sharkfinv1.MessageWebhook{}},
 	"PUT /api/v1/channels/{channel}/messages/{seq}/reactions/custom/{custom_emoji_id}":    {nil, &sharkfinv1.AddReactionResponse{}},
 	"DELETE /api/v1/channels/{channel}/messages/{seq}/reactions/custom/{custom_emoji_id}": {nil, &sharkfinv1.AddReactionResponse{}},
 	"PUT /api/v1/messages/{id}/reactions/custom/{custom_emoji_id}":                        {nil, &sharkfinv1.AddReactionResponse{}},
 	"DELETE /api/v1/messages/{id}/reactions/custom/{custom_emoji_id}":                     {nil, &sharkfinv1.AddReactionResponse{}},
-	"GET /api/v1/custom-media":                                                            {nil, &sharkfinv1.ListCustomMediaResponse{}},
-	"POST /api/v1/custom-media":                                                           {nil, &sharkfinv1.CustomMediaAsset{}}, // the body is multipart
-	"PATCH /api/v1/custom-media/{id}":                                                     {&sharkfinv1.UpdateCustomMediaRequest{}, &sharkfinv1.CustomMediaAsset{}},
-	"DELETE /api/v1/custom-media/{id}":                                                    {nil, &sharkfinv1.RetireCustomMediaResponse{}},
-	"GET /api/v1/custom-media/{id}/content":                                               {},
-	"GET /api/v1/custom-media/{id}/still":                                                 {},
-	"GET /api/v1/admin/custom-media/audit":                                                {nil, &sharkfinv1.ListCustomMediaAuditResponse{}},
-	"GET /api/v1/admin/custom-media/limits":                                               {nil, &sharkfinv1.CustomMediaLimits{}},
-	"PUT /api/v1/admin/custom-media/limits":                                               {&sharkfinv1.CustomMediaLimits{}, &sharkfinv1.CustomMediaLimits{}},
-	"GET /api/v1/media/config":                                                            {nil, &sharkfinv1.MediaConfig{}},
-	"POST /api/v1/channels/{channel}/attachments":                                         {nil, &sharkfinv1.UploadAttachmentResponse{}}, // the body is the file
-	"POST /api/v1/attachments/urls":                                                       {&sharkfinv1.CreateAttachmentUrlsRequest{}, &sharkfinv1.CreateAttachmentUrlsResponse{}},
-	"POST /api/v1/attachments/{id}/check-access":                                          {&sharkfinv1.CheckAttachmentAccessRequest{}, &sharkfinv1.CheckAttachmentAccessResponse{}},
-	"GET /api/v1/wake/events":                                                             {nil, &sharkfinv1.WakeEvent{}},
-	"POST /api/v1/wake/check-target":                                                      {&sharkfinv1.CheckWakeTargetRequest{}, &sharkfinv1.CheckWakeTargetResponse{}},
+	"GET /api/v1/custom-media":                    {nil, &sharkfinv1.ListCustomMediaResponse{}},
+	"POST /api/v1/custom-media":                   {nil, &sharkfinv1.CustomMediaAsset{}}, // the body is multipart
+	"PATCH /api/v1/custom-media/{id}":             {&sharkfinv1.UpdateCustomMediaRequest{}, &sharkfinv1.CustomMediaAsset{}},
+	"DELETE /api/v1/custom-media/{id}":            {nil, &sharkfinv1.RetireCustomMediaResponse{}},
+	"GET /api/v1/custom-media/{id}/content":       {},
+	"GET /api/v1/custom-media/{id}/still":         {},
+	"GET /api/v1/admin/custom-media/audit":        {nil, &sharkfinv1.ListCustomMediaAuditResponse{}},
+	"GET /api/v1/admin/custom-media/limits":       {nil, &sharkfinv1.CustomMediaLimits{}},
+	"PUT /api/v1/admin/custom-media/limits":       {&sharkfinv1.CustomMediaLimits{}, &sharkfinv1.CustomMediaLimits{}},
+	"GET /api/v1/media/config":                    {nil, &sharkfinv1.MediaConfig{}},
+	"POST /api/v1/channels/{channel}/attachments": {nil, &sharkfinv1.UploadAttachmentResponse{}}, // the body is the file
+	"POST /api/v1/attachments/urls":               {&sharkfinv1.CreateAttachmentUrlsRequest{}, &sharkfinv1.CreateAttachmentUrlsResponse{}},
+	"POST /api/v1/attachments/{id}/check-access":  {&sharkfinv1.CheckAttachmentAccessRequest{}, &sharkfinv1.CheckAttachmentAccessResponse{}},
+	"GET /api/v1/wake/events":                     {nil, &sharkfinv1.WakeEvent{}},
+	"POST /api/v1/wake/check-target":              {&sharkfinv1.CheckWakeTargetRequest{}, &sharkfinv1.CheckWakeTargetResponse{}},
 
 	"GET /api/v1/policy/setup-grants/rules":               {nil, &commonv1.ListSetupGrantRulesResponse{}},
 	"POST /api/v1/policy/setup-grants/rules/enable":       {&commonv1.EnableSetupGrantsRequest{}, &commonv1.EnableSetupGrantsResponse{}},

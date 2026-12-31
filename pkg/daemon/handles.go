@@ -256,6 +256,16 @@ func (s *handleService) broadcastChange(change HandleChange, action string, acto
 	s.hub.BroadcastHandleChanged(in)
 }
 
+// hidden reports whether holder is a person who appears offline. Agents count as
+// listening whenever they are.
+func (s *handleService) hidden(holder string) bool {
+	if s.hub == nil || !s.hub.appearsOffline(holder) {
+		return false
+	}
+	i, err := s.store.GetIdentityByUsername(holder)
+	return err != nil || i.Type == domain.IdentityTypeUser
+}
+
 func (s *handleService) view(g domain.MentionGroup) *sharkfinv1.Handle {
 	v := &sharkfinv1.Handle{Slug: g.Slug, Mode: g.Mode, CreatedBy: g.CreatedBy}
 	if v.Mode == "" {
@@ -264,7 +274,7 @@ func (s *handleService) view(g domain.MentionGroup) *sharkfinv1.Handle {
 	if v.Mode == domain.MentionGroupModeExclusive {
 		if len(g.Members) > 0 {
 			v.Holder = g.Members[0]
-			v.HolderOnline = s.listening(v.Holder)
+			v.HolderOnline = s.listening(v.Holder) && !s.hidden(v.Holder)
 		}
 	} else {
 		v.Members = g.Members

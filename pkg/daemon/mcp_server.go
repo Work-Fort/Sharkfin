@@ -276,7 +276,11 @@ func (s *SharkfinMCP) handleUserList(ctx context.Context, _ mcp.CallToolRequest)
 		return nil, err
 	}
 
-	data, _ := json.Marshal(buildUserList(s.hub, s.presence, view.identities(identities)))
+	profiles, err := loadProfiles(s.store, s.policy, usernameFromCtx(ctx), time.Now())
+	if err != nil {
+		return nil, err
+	}
+	data, _ := json.Marshal(buildUserList(s.hub, s.presence, profiles, view.identities(identities)))
 	return mcp.NewToolResultText(string(data)), nil
 }
 

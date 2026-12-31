@@ -117,7 +117,7 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	pongTimeout := h.effectivePongTimeout()
 	pingInterval := pongTimeout / 2
 
-	client := &WSClient{username: username, identityID: identityID, authIdentity: caller, identityType: senderType, person: isPerson(r.Context(), caller, localIdentity), send: make(chan []byte, 256), hub: h.hub, disconnect: func() { _ = conn.Close() }, tokenHash: live.tokenHash, session: rand.Text()}
+	client := &WSClient{username: username, identityID: identityID, authIdentity: caller, identityType: senderType, person: isPerson(r.Context(), caller, localIdentity), notificationsOnly: notificationsOnly, send: make(chan []byte, 256), hub: h.hub, disconnect: func() { _ = conn.Close() }, tokenHash: live.tokenHash, session: rand.Text()}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	h.hub.Register(client)
@@ -219,6 +219,14 @@ func (h *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.hub.SetPresenceState(username, state, workItem)
 			h.hub.BroadcastPresence(username, true, state, workItem)
 			sendReply(sendCh, req.Ref, true, nil)
+
+		case "ui_activity":
+			// An event: it is only answered when it has a ref or is refused.
+			if !h.hub.UIActivity(client) {
+				sendError(sendCh, req.Ref, "ui_activity is only for people on a connection with a UI")
+			} else if req.Ref != "" {
+				sendReply(sendCh, req.Ref, true, nil)
+			}
 
 		// All remaining actions are blocked in notifications_only mode
 		case "user_list":
@@ -534,7 +542,12 @@ func (h *WSHandler) handleWSUserList(sendCh chan<- []byte, ref string, caller au
 		sendError(sendCh, ref, err.Error())
 		return
 	}
-	users := buildUserList(h.hub, h.presence, view.identities(identities))
+	profiles, err := loadProfiles(h.store, h.policy, caller.Username, time.Now())
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	users := buildUserList(h.hub, h.presence, profiles, view.identities(identities))
 	h.markAutocompleteHidden(users, identities)
 	sendReply(sendCh, ref, true, clientJSON{msg: &sharkfinv1.ListChatUsersResponse{}, raw: map[string]any{"users": users}})
 }
