@@ -498,7 +498,6 @@ void-drawer .sf-sidebar__order-error {
   align-items: center;
   gap: var(--void-space-sm);
   box-sizing: border-box;
-  min-block-size: var(--sf-channel-head-height, 3rem);
   padding: var(--void-space-sm) var(--void-space-lg);
 }
 .sf-design-pane__title {
@@ -682,7 +681,7 @@ void-drawer .sf-sidebar__order-error {
   --void-model-viewer-plate-surface: transparent;
   --void-model-viewer-border: transparent;
   --void-model-viewer-radius: 0;
-  --void-model-viewer-body-surface: color-mix(in srgb, var(--void-color-info) 70%, var(--void-color-text));
+  --void-model-viewer-body-surface: color-mix(in srgb, var(--void-color-info) 65%, white);
   border: 0;
   padding: 0;
 }

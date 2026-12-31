@@ -282,30 +282,25 @@ test('LiveDesignPaneOpensFromCardUpdatesLiveAndPreservesView', async ({ page }) 
     await rendered(page);
   });
 
-  await test.step('without a connection nothing looks live', async () => {
+  await test.step('an ended design keeps its last revision', async () => {
     await watchViewer(page);
-    await disconnect();
-    await expect(status(page)).toHaveText('Disconnected');
-    await expect(page.locator('.sf-design-dot[data-live]')).toHaveCount(0);
+    await end(cad, id);
+    await expect(status(page)).toHaveText('Ended');
+    await expect(card(page, 'Phone stand')).toContainText(/Ended at \d/);
     await rendered(page);
     expect(await sameViewer(page)).toBe(true);
   });
-});
 
-test('an ended design keeps its last revision', async ({ page }) => {
-  const { cad } = tokens();
-  const channel = await newChannel();
-  await page.setViewportSize(DESKTOP);
-  await open(page, channel);
-  const id = await start(cad, channel, 'Phone stand', stand(12));
-  await card(page, 'Phone stand').getByRole('button', { name: 'Open' }).click();
-  await rendered(page);
-  await watchViewer(page);
-  await end(cad, id);
-  await expect(status(page)).toHaveText('Ended');
-  await expect(card(page, 'Phone stand')).toContainText(/Ended at \d/);
-  await rendered(page);
-  expect(await sameViewer(page)).toBe(true);
+  await test.step('without a connection nothing looks live, and the last revision stays', async () => {
+    await card(page, 'Charger board').getByRole('button', { name: 'Open' }).click();
+    const image = pane(page).locator('.sf-design-view__image');
+    await expect(image).toBeVisible();
+    await expect(status(page)).toHaveText('Live');
+    await disconnect();
+    await expect(status(page)).toHaveText('Disconnected');
+    await expect(page.locator('.sf-design-dot[data-live]')).toHaveCount(0);
+    await expect(image).toBeVisible();
+  });
 });
 
 test('an ended web page without a picture says so', async ({ page }) => {
