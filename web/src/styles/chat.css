@@ -2636,6 +2636,19 @@ body,
   min-inline-size: 0;
 }
 
+.sf-settings-confirm__detail {
+  font-size: var(--void-text-sm);
+  color: var(--void-color-text);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.sf-setup-grants__filter {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--void-space-sm);
+}
+
 .sf-users__result {
   flex: 1 0 100%;
   font-size: var(--void-text-xs);
