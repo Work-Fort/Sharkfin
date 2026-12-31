@@ -201,11 +201,19 @@ for (const host of ['standalone', 'scope'] as const) {
         }),
       );
 
-    // Channel and From, then After and Before: two columns of the same width, 24px apart.
+    // Channel and From, then After and Before: two columns of the same width, 24px (1.5rem) apart. Scope's root font
+    // is smaller, and the gap with it. The dialog grows as it opens, so wait for its full size.
+    const gap = host === 'scope' ? 1.5 * (await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize))) : 24;
+    await expect
+      .poll(async () => {
+        const [left, right] = await boxes();
+        return Math.abs(right.x - left.right - gap);
+      })
+      .toBeLessThan(0.1);
     const [channel, from, after, before] = await boxes();
     for (const [left, right] of [[channel, from], [after, before]]) {
       expect(Math.abs(left.y - right.y)).toBeLessThanOrEqual(1);
-      expect(Math.abs(right.x - left.right - 24)).toBeLessThanOrEqual(1);
+      expect(Math.abs(right.x - left.right - gap)).toBeLessThanOrEqual(1);
       expect(Math.abs(left.width - right.width)).toBeLessThanOrEqual(1);
     }
     expect(Math.abs(channel.x - after.x)).toBeLessThanOrEqual(1);
