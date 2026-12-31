@@ -3,7 +3,7 @@ import { execFileSync, spawn, type ChildProcess } from 'child_process';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import WebSocket from 'ws';
 import { routeUntilClosed } from './route';
 import { getConfig, WEB_ROOT } from './scope-host';
@@ -212,4 +212,112 @@ test.describe('policy activation', () => {
     await expect(section.getByRole('button', { name: 'Activate Policy', exact: true })).toBeDisabled();
     await shot(page, 'phone-refused');
   });
+});
+
+test.describe('SettingsDialogTabsClearCloseButtonAndServerControlsMatch', () => {
+  const SHOTS_DIR = process.env.SETTINGS_SHOTS_DIR;
+
+  for (const [device, viewport, height] of [
+    ['desktop', { width: 1440, height: 900 }, 36],
+    ['phone', { width: 390, height: 844 }, 44],
+  ] as const) {
+    for (const theme of ['dark', 'light'] as const) {
+      test(`${device}, ${theme}`, async ({ page }) => {
+        await page.setViewportSize(viewport);
+        await page.addInitScript((t) => {
+          const apply = () => document.documentElement?.setAttribute('data-theme', t);
+          apply();
+          document.addEventListener('DOMContentLoaded', apply);
+        }, theme);
+        await page.setExtraHTTPHeaders({ Authorization: `Bearer ${getConfig().adminToken}` });
+        await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=lounge`);
+        if (device === 'phone') await page.getByRole('button', { name: 'Toggle conversations' }).click();
+        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
+        await expect(dialog).toBeVisible();
+        // The opening animation scales the dialog.
+        await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))).then(() => {}));
+
+        const host = page.locator('void-dialog[aria-label="Settings"]');
+        const box = async (target: Locator) => (await target.boundingBox())!;
+        const shot = async (name: string) => {
+          if (!SHOTS_DIR) return;
+          await page.mouse.move(0, 0);
+          await page.waitForTimeout(400);
+          await page.screenshot({ path: `${SHOTS_DIR}/${test.info().project.name}-${device}-${name}-${theme}.png` });
+        };
+
+        // The strip clips its tabs, so none can reach the × wherever it is scrolled to.
+        const strip = host.locator('void-tabs-list');
+        await expect(host.getByRole('tab', { name: 'Roles', exact: true })).toBeAttached();
+        const close = await box(dialog.locator('button[part="close"]'));
+        for (const at of [0, 0.5, 1]) {
+          const metrics = await strip.evaluate((el, part) => {
+            el.scrollLeft = part * (el.scrollWidth - el.clientWidth);
+            return { overflows: el.scrollWidth > el.clientWidth, overflow: getComputedStyle(el).overflowX };
+          }, at);
+          expect(metrics).toEqual({ overflows: true, overflow: 'auto' });
+          const { x, width } = await box(strip);
+          expect(close.x - (x + width)).toBeGreaterThanOrEqual(15.9);
+          expect(close.x - (x + width)).toBeLessThanOrEqual(17);
+        }
+        await strip.evaluate((el) => (el.scrollLeft = 0));
+        await shot('preferences');
+
+        await host.getByRole('tab', { name: 'Server', exact: true }).click();
+        const panel = host.locator('void-tabs-content[active]');
+        // A second channel, which is not saved.
+        await panel.getByRole('combobox', { name: 'Channel to add' }).selectOption('releases');
+        const add = panel.getByRole('button', { name: 'Add', exact: true });
+        await add.click();
+        const row = panel.locator('.sf-settings__row--channel').filter({ hasText: '#releases' });
+        const remove = row.getByRole('button', { name: 'Remove #releases', exact: true });
+        await expect(remove).toBeVisible();
+
+        const away = await box(panel.getByRole('combobox', { name: 'Mark people as away' }));
+        expect(away.height).toBeCloseTo(height, 0);
+        // Other specs add default channels on the same server, so there can be any number of rows.
+        const levels = await panel.locator('.sf-settings__row--channel select').all();
+        expect(levels).toHaveLength(await panel.locator('.sf-settings__row--channel').count());
+        const adding = await panel.locator('.sf-settings__add select').all();
+        expect(adding).toHaveLength(2);
+        const overrides = await panel.locator('.sf-settings__grid input').all();
+        expect(overrides).toHaveLength(5);
+        const controls = [add, remove, ...levels, ...adding, ...overrides];
+        for (const control of controls) expect((await box(control)).height).toBeCloseTo(away.height, 0);
+        expect((await box(remove)).width).toBeGreaterThanOrEqual(height);
+
+        const expectOneLine = async () => {
+          const parts = [row.locator('.sf-settings__channel'), row.getByRole('combobox'), remove];
+          const [name, level, button] = [await box(parts[0]!), await box(parts[1]!), await box(parts[2]!)];
+          const middle = (b: { y: number; height: number }) => b.y + b.height / 2;
+          expect(Math.abs(middle(name) - middle(button))).toBeLessThanOrEqual(1);
+          expect(Math.abs(middle(level) - middle(button))).toBeLessThanOrEqual(1);
+          expect(name.x + name.width).toBeLessThanOrEqual(level.x);
+          expect(level.x + level.width).toBeLessThanOrEqual(button.x);
+          expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+        };
+        await expectOneLine();
+
+        // From what is above each title: the last auto-away row's text or control, and the row to add a channel.
+        const title = (name: string) => box(panel.getByRole('heading', { name, exact: true }));
+        const bottom = async (target: Locator) => {
+          const b = await box(target);
+          return b.y + b.height;
+        };
+        const lastAway = panel.getByTestId('auto-away-policy').locator('void-row').last().locator('void-row-text');
+        const aboveChannels = (await title('Default Channels')).y - (await bottom(lastAway));
+        const aboveOverrides = (await title('Runtime Overrides')).y - (await bottom(panel.locator('.sf-settings__add')));
+        expect(Math.abs(aboveChannels - aboveOverrides)).toBeLessThanOrEqual(2);
+
+        await shot('server');
+        await panel.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+        await shot('server-end');
+
+        // A long name wraps beside its controls.
+        await row.locator('.sf-settings__channel').evaluate((el) => (el.textContent = `#releases-${'x'.repeat(60)}`));
+        await expectOneLine();
+      });
+    }
+  }
 });

@@ -3000,14 +3000,11 @@ body,
 
 /* The settings dialog has no title row: its tabs are its top, and the dialog's
    own close button sits over the end of their row (as it does a title's). The
-   tab row is masked, so it would paint over the button and take its clicks;
-   it keeps the same room at its end as a title does. */
-.sf-settings-dialog::part(close) {
-  z-index: 1;
-}
-
+   row scrolls, so it ends before the button: padding would let the tabs scroll
+   under it. */
 .sf-settings-dialog > void-dialog-body > void-tabs > void-tabs-list {
-  padding-inline-end: calc(1.5rem + var(--void-space-2));
+  /* The button's width, and the space before it. */
+  margin-inline-end: calc(1.5rem + var(--void-space-4));
 }
 
 /* The dialog is centered, so it would move with every change of its content's height: it has a fixed one. */
@@ -3124,6 +3121,37 @@ void-badge.sf-setup-grants__inactive[variant='outline'] {
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--void-color-text-muted);
+}
+
+/* The space that the padding of the last row above gives the first title. */
+.sf-settings__section-title--next {
+  margin-block-start: var(--void-gap-inside);
+}
+
+/* A channel, its level and its remove button stay on one line; a long name wraps in its own column. */
+.sf-settings__row--channel {
+  flex-wrap: nowrap;
+}
+
+.sf-settings__row--channel > .sf-settings__channel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.sf-settings__row--channel > :is(void-select, void-tooltip) {
+  flex: none;
+}
+
+.sf-settings__remove-icon {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+
+/* Thumb-sized controls. */
+@media (pointer: coarse), (max-width: 640px) {
+  .sf-settings-server {
+    --void-control-height: 2.75rem;
+  }
 }
 
 .sf-settings__choice {

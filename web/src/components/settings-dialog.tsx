@@ -10,6 +10,7 @@ import { isFortAdmin } from '../lib/auto-away';
 import { ApiKeysSettings } from './api-keys-settings';
 import { AutoAwayPolicyRows, MarkMeAwayRow } from './auto-away-settings';
 import { ChannelNotifySettings } from './channel-notify-settings';
+import { CloseIcon } from './close-icon';
 import { CustomMediaSettings } from './custom-media-settings';
 import { IdentityBadge } from './identity-badge';
 import { MentionGroupsSettings } from './mention-groups-settings';
@@ -975,7 +976,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
           <Show when={canAdminister() || fortAdmin()}>
             <void-tabs-content value="general">
-              <void-stack gap="inside">
+              <void-stack gap="inside" class="sf-settings-server">
                 <Show when={props.open && activeTab() === 'general' && fortAdmin()}>
                   <AutoAwayPolicyRows />
                 </Show>
@@ -1006,10 +1007,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     <void-stack gap="tight">
                       <For each={entries()}>
                         {(entry) => (
-                          <div class="sf-settings__row">
+                          <div class="sf-settings__row sf-settings__row--channel">
                             <span class="sf-settings__channel">#{entry.channel}</span>
                             <void-select
-                              size="sm"
                               aria-label={`Notification level for #${entry.channel}`}
                               value={entry.level}
                               ref={voidEvents('void-select', {
@@ -1025,14 +1025,18 @@ export function SettingsDialog(props: SettingsDialogProps) {
                                 <option value="none">Muted (none)</option>
                               </select>
                             </void-select>
-                            <void-button
-                              size="sm"
-                              variant="ghost"
-                              aria-label={`Remove #${entry.channel}`}
-                              ref={voidEvents('void-button', { 'void-click': () => removeChannel(entry.channel) })}
-                            >
-                              Remove
-                            </void-button>
+                            <void-tooltip>
+                              <void-tooltip-trigger>
+                                <void-button
+                                  variant="outline"
+                                  aria-label={`Remove #${entry.channel}`}
+                                  ref={voidEvents('void-button', { 'void-click': () => removeChannel(entry.channel) })}
+                                >
+                                  <CloseIcon class="sf-settings__remove-icon" />
+                                </void-button>
+                              </void-tooltip-trigger>
+                              <void-tooltip-content>{`Remove #${entry.channel}`}</void-tooltip-content>
+                            </void-tooltip>
                           </div>
                         )}
                       </For>
@@ -1042,7 +1046,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   <Show when={availableChannels().length > 0}>
                     <div class="sf-settings__add">
                       <void-select
-                        size="sm"
                         aria-label="Channel to add"
                         value={newChannel()}
                         ref={voidEvents('void-select', { 'void-change': (e) => setNewChannel(e.detail.value) })}
@@ -1054,7 +1057,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
                         </select>
                       </void-select>
                       <void-select
-                        size="sm"
                         aria-label="Initial watch level"
                         value={newLevel()}
                         ref={voidEvents('void-select', {
@@ -1070,13 +1072,13 @@ export function SettingsDialog(props: SettingsDialogProps) {
                           <option value="none">Muted (none)</option>
                         </select>
                       </void-select>
-                      <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': addChannel })}>
+                      <void-button variant="outline" ref={voidEvents('void-button', { 'void-click': addChannel })}>
                         Add
                       </void-button>
                     </div>
                   </Show>
 
-                  <h4 class="sf-settings__section-title">Runtime Overrides</h4>
+                  <h4 class="sf-settings__section-title sf-settings__section-title--next">Runtime Overrides</h4>
                   <div class="sf-settings__desc">
                     Override daemon startup flags live in the database. Leave a field empty to fall back to the server startup flag.
                   </div>
@@ -1084,7 +1086,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   <div class="sf-settings__grid">
                     <void-field label="Session TTL">
                       <void-input
-                        size="sm"
                         name="session_ttl"
                         placeholder="168h (server default)"
                         value={sessionTTL()}
@@ -1095,7 +1096,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
                     <void-field label="Presence Timeout">
                       <void-input
-                        size="sm"
                         name="presence_timeout"
                         placeholder="20s (server default)"
                         value={presenceTimeout()}
@@ -1106,7 +1106,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
                     <void-field label="Alertmanager Channel">
                       <void-input
-                        size="sm"
                         name="alertmanager_channel"
                         placeholder="alerts (server default)"
                         value={alertChannel()}
@@ -1117,7 +1116,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
                     <void-field label="Max Upload Size">
                       <void-input
-                        size="sm"
                         name="media_max_upload"
                         placeholder="50MiB (server default)"
                         value={maxUpload()}
@@ -1128,7 +1126,6 @@ export function SettingsDialog(props: SettingsDialogProps) {
 
                     <void-field label="Public Link Address">
                       <void-input
-                        size="sm"
                         name="public_share_url"
                         placeholder="https://chat.example.com"
                         value={shareUrl()}
