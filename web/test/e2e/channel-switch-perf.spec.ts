@@ -156,6 +156,7 @@ test('ChannelRemountAndSwitchAreFast', async ({ page }) => {
   await expect(rows(page).last()).toBeInViewport();
   const back = await mounted(page);
   expect(back.bars, 'action bars after a channel switch').toBeLessThanOrEqual(5);
-  await expectMessageWorks(page, MESSAGES - 3);
+  // Not next to the one focused above, which is mounted ahead for the keyboard.
+  await expectMessageWorks(page, MESSAGES - 8);
   expect(errors).toEqual([]);
 });
