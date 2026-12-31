@@ -175,6 +175,24 @@ function offsetZone(offsetMinutes: number): string | undefined {
   return isSupportedTimeZone(timeZone) ? timeZone : undefined;
 }
 
+/** How long a formatter is reused: one without a time zone keeps the system's zone and language from when it was made. */
+const FORMATTER_MAX_AGE_MS = 60_000;
+const formatters = new Map<string, Intl.DateTimeFormat>();
+let formattersSince = -Infinity;
+
+/** A formatter for these options. Making one takes far longer than using it, and a channel needs several per message. */
+function formatterFor(locale: string | string[] | undefined, opts: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const now = performance.now();
+  if (now - formattersSince > FORMATTER_MAX_AGE_MS) {
+    formatters.clear();
+    formattersSince = now;
+  }
+  const key = JSON.stringify([locale, opts]);
+  let formatter = formatters.get(key);
+  if (!formatter) formatters.set(key, (formatter = new Intl.DateTimeFormat(locale, opts)));
+  return formatter;
+}
+
 type Formatted<T> = (formatter: Intl.DateTimeFormat, date: Date) => T;
 
 /**
@@ -189,9 +207,9 @@ function atOffset<T>(
   use: Formatted<T>,
 ): T {
   const timeZone = offsetZone(offsetMinutes);
-  if (timeZone) return use(new Intl.DateTimeFormat(locale, { ...opts, timeZone }), date);
+  if (timeZone) return use(formatterFor(locale, { ...opts, timeZone }), date);
   const shifted = new Date(date.getTime() + offsetMinutes * 60_000);
-  return use(new Intl.DateTimeFormat(locale, { ...opts, timeZone: 'UTC' }), shifted);
+  return use(formatterFor(locale, { ...opts, timeZone: 'UTC' }), shifted);
 }
 
 /**
@@ -208,11 +226,11 @@ function inHostZone<T>(
   const timeZone = hostTimeZone();
   try {
     if (offsets) return atOffset(date, locale, opts, offsetAt(offsets, date), use);
-    if (timeZone) return use(new Intl.DateTimeFormat(locale, { ...opts, timeZone }), date);
+    if (timeZone) return use(formatterFor(locale, { ...opts, timeZone }), date);
   } catch (err) {
     if (!(err instanceof RangeError)) throw err;
   }
-  return use(new Intl.DateTimeFormat(locale, opts), date);
+  return use(formatterFor(locale, opts), date);
 }
 
 function formatInHostZone(date: Date, locale: string | string[] | undefined, opts: Intl.DateTimeFormatOptions): string {

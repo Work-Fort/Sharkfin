@@ -1627,16 +1627,21 @@ void-drawer .sf-sidebar__order-error {
   text-align: start;
   overflow-wrap: anywhere;
 }
+/* In place of a tooltip or hover card until it is mounted: laid out the same, so that mounting it moves nothing. */
+.sf-lazy-trigger {
+  display: inline-flex;
+  width: fit-content;
+}
 /* As a flex item a mention would be a block: it would wrap differently and be copied as a line of its own. */
-.sf-msg__text void-hover-card {
+.sf-msg__text :is(void-hover-card, .sf-lazy-trigger--card) {
   display: inline;
 }
 /* WebKit puts a list item's bullet line inside the first mention of an inline wrapper, which makes it 2px taller. */
-.sf-msg__text li void-hover-card:first-child {
+.sf-msg__text li :is(void-hover-card, .sf-lazy-trigger--card):first-child {
   display: inline-block;
 }
 /* Prose spaces the elements of a list item. An inline wrapper ignores that margin, so hand it to the mention. */
-.sf-msg__text :is(void-hover-card-trigger, void-hover-card-trigger > .sf-mention) {
+.sf-msg__text :is(void-hover-card-trigger, :is(void-hover-card-trigger, .sf-lazy-trigger--card) > .sf-mention) {
   margin-block-start: inherit;
 }
 /* Copying text around a mention must not pick up the card that the pointer opened. */

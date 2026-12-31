@@ -182,7 +182,7 @@ function ListItems(props: {
 }
 
 function BlockList(props: {
-  blocks: BlockNode[];
+  blocks: readonly BlockNode[];
   renderText?: RenderText;
   renderCode?: RenderCode;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;

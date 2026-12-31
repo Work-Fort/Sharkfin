@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect } from 'vitest';
-import { flattenBlocks, parseMarkdown, sanitizeUrl } from '../../src/lib/markdown';
+import { MARKDOWN_CACHE_SIZE, flattenBlocks, parseMarkdown, sanitizeUrl } from '../../src/lib/markdown';
 
 describe('sanitizeUrl', () => {
   it('allows http, https, and mailto URLs', () => {
@@ -327,5 +327,44 @@ describe('flattenBlocks', () => {
     expect(flattenBlocks(parseMarkdown('# Hi'))).toEqual([{ type: 'strong', children: [{ type: 'text', value: 'Hi' }] }]);
     expect(flattenBlocks(parseMarkdown('**a**'))).toEqual([{ type: 'strong', children: [{ type: 'text', value: 'a' }] }]);
     expect(flattenBlocks([])).toEqual([]);
+  });
+});
+
+describe('parseMarkdown cache', () => {
+  const fill = (tag: string, n: number) => {
+    for (let i = 0; i < n; i++) parseMarkdown(`${tag} ${i}`);
+  };
+
+  it('gives the same nodes for the same text without parsing it again', () => {
+    const source = '**cached** `once`\n\n- a\n- b';
+    const first = parseMarkdown(source);
+    expect(parseMarkdown(source)).toBe(first);
+    expect(first).toEqual([
+      {
+        type: 'paragraph',
+        children: [
+          { type: 'strong', children: [{ type: 'text', value: 'cached' }] },
+          { type: 'text', value: ' ' },
+          { type: 'code', value: 'once' },
+        ],
+      },
+      {
+        type: 'list',
+        ordered: false,
+        items: [{ children: [{ type: 'text', value: 'a' }] }, { children: [{ type: 'text', value: 'b' }] }],
+      },
+    ]);
+  });
+
+  it('drops the least recently used text at its cap', () => {
+    const old = parseMarkdown('evicted');
+    const used = parseMarkdown('used again');
+    fill('first', MARKDOWN_CACHE_SIZE - 2);
+    expect(parseMarkdown('used again')).toBe(used);
+    fill('second', 1);
+    expect(parseMarkdown('used again')).toBe(used);
+    const again = parseMarkdown('evicted');
+    expect(again).not.toBe(old);
+    expect(again).toEqual(old);
   });
 });
