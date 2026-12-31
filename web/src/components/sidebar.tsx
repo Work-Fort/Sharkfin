@@ -553,6 +553,7 @@ export function ChannelSidebar(props: SidebarProps) {
         </div>
 
         <Show when={props.onOpenLatestFeed || props.onOpenDecisions || props.onOpenSearch}>
+          {/* Every nav icon here and in the stats list spans x 4 to 20 of its viewBox, so the labels keep an even distance. */}
           <void-list class="sf-sidebar__feed">
             <Show when={props.onOpenDecisions}>
               <void-list-item
@@ -564,8 +565,8 @@ export function ChannelSidebar(props: SidebarProps) {
                 ref={voidEvents('void-list-item', { 'void-click': () => props.onOpenDecisions?.() })}
               >
                 <svg class="sf-sidebar__feed-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M9 11l3 3L22 4" />
-                  <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                  <rect x="4" y="4" width="16" height="16" rx="2" />
+                  <path d="M8.5 12.5l2.5 2.5 4.5-5.5" />
                 </svg>
                 <span class="sf-sidebar__feed-label">Decisions</span>
                 <Show when={(props.decisionsCount ?? 0) > 0}>
@@ -585,7 +586,7 @@ export function ChannelSidebar(props: SidebarProps) {
               >
                 <svg class="sf-sidebar__feed-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="11" cy="11" r="7" />
-                  <path d="M21 21l-4.35-4.35" />
+                  <path d="M20 20l-4.05-4.05" />
                 </svg>
                 <span class="sf-sidebar__feed-label">Search messages</span>
               </void-list-item>
@@ -599,7 +600,9 @@ export function ChannelSidebar(props: SidebarProps) {
                 aria-current={props.latestFeedActive ? 'page' : undefined}
                 ref={voidEvents('void-list-item', { 'void-click': () => props.onOpenLatestFeed?.() })}
               >
-                <span class="sf-sidebar__feed-icon" aria-hidden="true">≡</span>
+                <svg class="sf-sidebar__feed-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 6h16M4 12h16M4 18h16" />
+                </svg>
                 <span class="sf-sidebar__feed-label">Latest feed</span>
               </void-list-item>
             </Show>
