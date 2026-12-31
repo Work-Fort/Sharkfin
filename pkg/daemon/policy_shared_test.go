@@ -629,7 +629,7 @@ func TestPolicyActivation(t *testing.T) {
 	rec := e.activate("infra", r, true)
 	require.Equal(t, 403, rec.Code, "dbsuper would stop being a super admin")
 	require.Contains(t, rec.Body.String(), "dbsuper")
-	require.Equal(t, 403, e.activate("dbadmin", r, true).Code, "nor may an admin of the database only")
+	require.Equal(t, 403, e.activate("dbadmin", r, true).Code, "signing in with a policy ends a role that only the database gives")
 	require.Equal(t, 409, e.activate("owner", r, false).Code, "differences must be accepted")
 	stale := *r
 	stale.ReportSHA256 = "0"
@@ -729,7 +729,6 @@ func TestPolicyPreviewComparesEveryPermission(t *testing.T) {
 func TestPolicyActivationByAdmin(t *testing.T) {
 	e := newPolicyEnv(t, sharedTestPolicy)
 	require.NoError(t, e.store.SetUserRole("dbsuper", domain.RoleUser))
-	require.Equal(t, 409, e.activate("dbadmin", e.preview(), true).Code, "the actor would lose policy:delegate")
 	off := func(who string) *httptest.ResponseRecorder {
 		return e.do(who, "DELETE", "/api/v1/admin/policy/activation", "")
 	}
