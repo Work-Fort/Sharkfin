@@ -545,7 +545,6 @@ export function ChannelSidebar(props: SidebarProps) {
               <Show when={!props.hideTitle}>
                 <span class="sf-sidebar__title">Sharkfin</span>
               </Show>
-              <void-spacer />
               {renderActionButtons()}
             </div>
           </Show>

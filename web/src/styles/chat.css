@@ -10,7 +10,9 @@
 .sf-sidebar__head {
   display: flex;
   align-items: center;
-  gap: var(--void-space-sm);
+  /* Buttons sit at the end, also without the title. */
+  justify-content: flex-end;
+  gap: var(--void-space-xs);
   /* Keeps the last button clear of an overlay scrollbar, which WebKitGTK draws over the sidebar's edge,
      and still fits the title row in Scope's narrowest sidebar (180px). */
   padding-inline-end: calc(var(--void-space-3) + var(--void-space-0h));
@@ -28,6 +30,7 @@
 .sf-sidebar__title {
   /* Starts where the icons of the rows below do: a list item's padding and 1px border. */
   padding-inline-start: calc(var(--void-control-padding) + 1px);
+  margin-inline-end: auto;
   font-size: var(--void-text-base);
   font-weight: 600;
   color: var(--void-color-text);

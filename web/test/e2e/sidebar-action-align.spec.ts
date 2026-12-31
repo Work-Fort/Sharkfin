@@ -128,7 +128,7 @@ for (const width of [180, 240, 480]) {
     expect.soft(titleX - filterX, 'title is inset from the filter box edge').toBeGreaterThanOrEqual(6);
 
     // One line, whole, and clear of the buttons beside it, which stay inside the sidebar.
-    const fit = await title.evaluate((n) => {
+    const measure = () => title.evaluate((n) => {
       const text = document.createRange();
       text.selectNodeContents(n);
       const head = n.parentElement!;
@@ -142,12 +142,20 @@ for (const width of [180, 240, 480]) {
         overflow: head.scrollWidth - head.clientWidth,
       };
     });
-    expect.soft(fit.lines, 'title is on one line').toBe(1);
-    expect.soft(fit.textRight, 'title ends before the buttons').toBeLessThanOrEqual(fit.firstButton);
-    expect.soft(fit.lastButton, 'buttons stay in the header').toBeLessThanOrEqual(fit.headRight);
-    expect.soft(fit.overflow, 'header overflow').toBeLessThanOrEqual(0);
+    const expectFit = async (font: string) => {
+      const fit = await measure();
+      expect.soft(fit.lines, `title is on one line, ${font}`).toBe(1);
+      expect.soft(fit.textRight, `title ends before the buttons, ${font}`).toBeLessThanOrEqual(fit.firstButton);
+      expect.soft(fit.lastButton, `buttons stay in the header, ${font}`).toBeLessThanOrEqual(fit.headRight);
+      expect.soft(fit.overflow, `header overflow, ${font}`).toBeLessThanOrEqual(0);
+    };
+    await expectFit('own font');
 
     await rest(page);
     await shoot(page, sidebar, `title-Scope-${width}`);
+
+    // Fonts differ between systems: the title still fits when it renders 10px wider.
+    await title.evaluate((n) => (n.style.letterSpacing = `${10 / n.textContent!.length}px`));
+    await expectFit('wider font');
   });
 }
