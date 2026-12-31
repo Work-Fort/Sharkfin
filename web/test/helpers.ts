@@ -137,16 +137,24 @@ export function fakeSoundBridge(mutedApps: string[] = []) {
   return { bridge, change, setCalls, played, subscribers };
 }
 
-/** A desktop window. jsdom's is 1024px wide, where the channel header folds its actions into a menu. Returns the undo. */
-export function wideWindow(): () => void {
-  const original = window.matchMedia;
-  window.matchMedia = ((media: string) => ({
-    matches: false,
-    media,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-  })) as unknown as typeof window.matchMedia;
-  return () => {
-    window.matchMedia = original;
-  };
+/** Opens the channel header's "Channel actions" menu. Null when it has none. */
+export function openChannelActions(root: HTMLElement): HTMLElement | null {
+  root.querySelector('.sf-main__actions')?.dispatchEvent(new CustomEvent('void-open'));
+  flush();
+  return root.querySelector('.sf-main__actions void-menu');
+}
+
+/** The labels in the "Channel actions" menu, opening it. */
+export function channelActions(root: HTMLElement): (string | undefined)[] {
+  const menu = openChannelActions(root);
+  return Array.from(menu?.querySelectorAll('void-menu-item') ?? []).map((i) => i.textContent?.trim());
+}
+
+/** Chooses an action by its label in the "Channel actions" menu. */
+export function chooseChannelAction(root: HTMLElement, label: string): void {
+  const menu = openChannelActions(root);
+  const item = Array.from(menu?.querySelectorAll('void-menu-item') ?? []).find((i) => i.textContent?.trim() === label);
+  if (!item) throw new Error(`no channel action "${label}"`);
+  menu!.dispatchEvent(new CustomEvent('void-select', { detail: { value: item.getAttribute('value') } }));
+  flush();
 }

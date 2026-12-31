@@ -4,6 +4,7 @@ import { join } from 'path';
 import { test, expect, type Page } from '@playwright/test';
 import WebSocket from 'ws';
 import { getConfig, openScopeHost } from './scope-host';
+import { actionItems, actionsButton, chooseAction } from './channel-actions';
 
 const SHOTS = process.env.WAKE_AGENTS_SHOTS_DIR;
 
@@ -40,9 +41,6 @@ async function open(page: Page, where: 'standalone' | 'scope', token: string, ch
   await expect(page.locator('.sf-main__header .sf-main__channel-name')).toHaveText(channel);
 }
 
-const headerButton = (page: Page) =>
-  page.locator('.sf-main__header void-button', { hasText: /^\s*Wake agents\s*$/ });
-
 for (const where of ['standalone', 'scope'] as const) {
   for (const size of ['desktop', 'phone'] as const) {
     for (const theme of ['dark', 'light'] as const) {
@@ -62,24 +60,16 @@ for (const where of ['standalone', 'scope'] as const) {
         await page.setViewportSize(size === 'phone' ? { width: 390, height: 844 } : { width: 1440, height: 900 });
         await open(page, where, adminToken, channel, theme);
 
-        const header = page.locator('.sf-main__header');
         const dialog = page.locator('void-dialog.sf-wake-agents');
         const openDialog = async () => {
-          if (size === 'phone') {
-            await header.getByRole('button', { name: 'Channel actions' }).click();
-            await header.locator('void-menu-item', { hasText: 'Wake agents' }).click();
-          } else await headerButton(page).click();
+          await chooseAction(page, 'Wake agents');
           await expect(dialog.getByText('Wake sleeping agents when a person posts here')).toBeVisible();
         };
-        if (size === 'phone') {
-          await header.getByRole('button', { name: 'Channel actions' }).click();
-          await expect(header.locator('void-menu-item', { hasText: 'Wake agents' })).toBeInViewport({ ratio: 1 });
-          await shot('1-action');
-          await page.keyboard.press('Escape');
-        } else {
-          await expect(headerButton(page)).toBeInViewport({ ratio: 1 });
-          await shot('1-action');
-        }
+        await actionsButton(page).click();
+        await expect(actionItems(page).filter({ hasText: 'Wake agents' })).toBeInViewport({ ratio: 1 });
+        await shot('1-action');
+        await page.keyboard.press('Escape');
+        await expect(actionItems(page)).toHaveCount(0);
         await openDialog();
         await expect(dialog.getByText('No agents wake on messages here.')).toBeVisible();
         await shot('2-empty');
@@ -118,5 +108,5 @@ for (const where of ['standalone', 'scope'] as const) {
 test('someone who may not manage roles gets no control', async ({ page }) => {
   await open(page, 'standalone', getConfig().aliceToken, 'lounge', 'dark');
   await expect(page.locator('.sf-main__header .sf-main__notify')).toBeVisible();
-  await expect(headerButton(page)).toHaveCount(0);
+  await expect(actionsButton(page)).toHaveCount(0);
 });

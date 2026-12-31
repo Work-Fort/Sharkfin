@@ -1,5 +1,5 @@
-// The channel top bar's action buttons have a visible border at rest (#sharkfin#2957). Buttons that are meant to
-// stay bare, such as those in the message action bar, draw nothing until they are hovered.
+// The channel top bar's labelled button has a visible border at rest (#sharkfin#2957). Buttons that are meant to
+// stay bare, such as the "Channel actions" icon and those in the message action bar, draw nothing until hovered.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { installColorHelpers } from './color';
 import { archiveChannel, channelWith, postFiles } from './image-viewer';
@@ -7,7 +7,6 @@ import { getConfig } from './scope-host';
 
 const SHOTS = process.env.TOP_BAR_SHOTS_DIR;
 
-// Wide enough for the channel's actions to be buttons in the header, not one menu.
 test.use({ viewport: { width: 1440, height: 720 }, deviceScaleFactor: 2 });
 
 const channels: string[] = [];
@@ -45,10 +44,10 @@ const borderContrast = (button: Locator) =>
   });
 
 for (const theme of ['dark', 'light'] as const) {
-  test(`every channel action has a visible border at rest (${theme})`, async ({ page }) => {
+  test(`the notifications button has a visible border at rest (${theme})`, async ({ page }) => {
     await open(page, theme);
     const header = page.locator('.sf-main__header');
-    await expect(header.getByRole('button', { name: 'Archive', exact: true })).toBeVisible();
+    await expect(header.getByRole('button', { name: 'Channel actions', exact: true })).toBeVisible();
     await page.mouse.move(640, 400);
     if (SHOTS) {
       const path = (part: string) => `${SHOTS}/${test.info().project.name}-${part}-${theme}.png`;
@@ -56,11 +55,8 @@ for (const theme of ['dark', 'light'] as const) {
       await header.screenshot({ path: path('header') });
     }
 
-    for (const name of ['Rename', 'Make private', 'Make default', 'Archive']) {
-      const button = header.locator('void-button', { hasText: new RegExp(`^\\s*${name}\\s*$`) });
-      for (const contrast of await borderContrast(button)) {
-        expect.soft(contrast, `${name}'s border stands out from the top bar`).toBeGreaterThan(1.2);
-      }
+    for (const contrast of await borderContrast(header.locator('.sf-main__notify'))) {
+      expect.soft(contrast, 'its border stands out from the top bar').toBeGreaterThan(1.2);
     }
 
     const message = page.locator('.sf-msg', { hasText: 'A message to hover' });

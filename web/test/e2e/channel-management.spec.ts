@@ -5,14 +5,12 @@ import { join } from 'path';
 import WebSocket from 'ws';
 import { teamData } from '../team-data';
 import { getConfig, openScopeHost } from './scope-host';
+import { chooseAction, expectAction } from './channel-actions';
 
-// Wide enough for the channel's actions to be buttons in its header, not one menu.
 test.use({ viewport: { width: 1440, height: 720 } });
 
 /** Set to a directory to save pictures of the dialogs in both color schemes. */
 const SHOTS = process.env.CHANNEL_SHOTS;
-/** NARROW_WIDTH of channel-header.tsx: up to this window width the header's actions are in one menu. */
-const NARROW = 1360;
 
 async function savePictures(page: Page, name: string) {
   if (!SHOTS) return;
@@ -95,7 +93,6 @@ const teamOf = (page: Page, channel: string) =>
 const dialog = (page: Page, title: string) => page.locator('void-dialog[open]').filter({ hasText: title });
 const field = (scope: Locator, label: string) => scope.locator('void-field').filter({ hasText: label }).locator('input');
 const confirm = (scope: Locator) => scope.locator('void-dialog-actions void-button').last();
-const action = (page: Page, name: string) => page.locator('.sf-main__header').getByRole('button', { name, exact: true });
 
 test('the + of a team creates a channel there, with a display name', async ({ page }) => {
   await open(page, home);
@@ -154,7 +151,7 @@ test('Set team groups a channel under a team, and under none again', async ({ pa
   await open(page, loose);
   const otherChannels = teamOf(page, loose);
   await expect(otherChannels).toHaveAttribute('data-team', 'none');
-  await action(page, 'Set team').click();
+  await chooseAction(page, 'Set team');
   const set = dialog(page, 'Set team');
   await set.locator('select').selectOption('workfort');
   await confirm(set).click();
@@ -162,7 +159,7 @@ test('Set team groups a channel under a team, and under none again', async ({ pa
   await expect(teamOf(page, loose)).not.toHaveAttribute('data-team', 'none');
   expect((await channelOf(loose)).team.slug).toBe('workfort');
 
-  await action(page, 'Set team').click();
+  await chooseAction(page, 'Set team');
   await expect(set.locator('select')).toHaveValue('workfort');
   await set.locator('select').selectOption('');
   await confirm(set).click();
@@ -173,7 +170,7 @@ test('Set team groups a channel under a team, and under none again', async ({ pa
 
 test('Move puts a channel under a parent, and back at the top level', async ({ page }) => {
   await open(page, loose);
-  await action(page, 'Move').click();
+  await chooseAction(page, 'Move');
   const move = dialog(page, `Move #${loose}`);
   await move.locator('input').fill(home);
   await move.locator(`[data-parent="${home}"]`).click();
@@ -183,16 +180,18 @@ test('Move puts a channel under a parent, and back at the top level', async ({ p
   await expect(row(page, loose)).toHaveClass(/sf-channel-item--child/);
   expect((await channelOf(loose)).parent_name).toBe(home);
   // A sub-channel has its parent's team.
-  await expect(action(page, 'Move')).toBeVisible();
-  await expect(action(page, 'Set team')).toHaveCount(0);
+  await expectAction(page, 'Move');
+  await expectAction(page, 'Set team', false);
 
   // A channel with sub-channels can't move.
   await row(page, home).click();
-  await expect(action(page, 'Set team')).toBeVisible();
-  await expect(action(page, 'Move')).toHaveCount(0);
+  await expect(page.locator('.sf-main__channel-name')).toHaveText(home);
+  await expectAction(page, 'Set team');
+  await expectAction(page, 'Move', false);
 
   await row(page, loose).click();
-  await action(page, 'Move').click();
+  await expect(page.locator('.sf-main__channel-name')).toHaveText(loose);
+  await chooseAction(page, 'Move');
   await move.locator('[data-parent=""]').click();
   await confirm(move).click();
   await expect(move).toHaveCount(0);
@@ -202,7 +201,7 @@ test('Move puts a channel under a parent, and back at the top level', async ({ p
 
 test('aliases are added and removed in the rename dialog', async ({ page }) => {
   await open(page, loose);
-  await action(page, 'Rename').click();
+  await chooseAction(page, 'Rename');
   const rename = dialog(page, 'Rename Channel');
   const alias = `cm-alias-${run}`;
   await field(rename, 'Add an alias').fill(home);
@@ -230,12 +229,10 @@ test('the header actions fit in every window width', async ({ page }) => {
     await expect(name).toHaveAttribute('title', `#${channel}`);
     /** The width of each button by its text, where nothing is squeezed. */
     const natural = new Map<string, number>();
-    for (const width of [1440, NARROW + 1, NARROW, 1100, 800, 641, 390]) {
+    for (const width of [1920, 1600, 1361, 1360, 1100, 800, 641, 390]) {
       const at = `#${channel} at ${width}px`;
       await page.setViewportSize({ width, height: 800 });
-      await expect(header.getByRole('button', { name: 'Channel actions' })).toBeVisible({ visible: width <= NARROW });
-      // The last of the actions to appear.
-      if (width > NARROW) await expect(action(page, 'Set team')).toBeVisible();
+      await expect(header.getByRole('button', { name: 'Channel actions' })).toBeVisible();
       expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth), at).toBeLessThanOrEqual(0);
       const buttons = await header.locator('void-button').filter({ visible: true }).evaluateAll((els) =>
         els.map((el) => [el.getAttribute('aria-label') ?? el.textContent!.trim(), el.getBoundingClientRect().width] as const),
@@ -247,14 +244,13 @@ test('the header actions fit in every window width', async ({ page }) => {
       const cut = await name.evaluate((el) => el.scrollWidth > el.clientWidth);
       // A usual name is whole, except in the little room beside the sidebar just above a phone's width and on phones.
       if (channel === loose && width >= 800) expect(cut, `cut off: ${at}`).toBe(false);
-      if (channel === long && (width === NARROW + 1 || width === 390)) expect(cut, `cut off: ${at}`).toBe(true);
-      if (width === NARROW + 1 || width === NARROW || width === 390) {
+      if (channel === long && width === 390) expect(cut, `cut off: ${at}`).toBe(true);
+      if (width === 1600 || width === 1360 || width === 390) {
         await savePictures(page, `header-${channel === long ? 'long' : 'short'}-${width}`);
       }
     }
   }
-  await header.getByRole('button', { name: 'Channel actions' }).click();
-  await page.locator('void-menu-item', { hasText: 'Move' }).click();
+  await chooseAction(page, 'Move');
   await expect(dialog(page, `Move #${loose}`)).toBeVisible();
 });
 
@@ -310,16 +306,16 @@ for (const host of ['standalone', 'scope'] as const) {
     await expect(page.locator('void-dialog[open] select')).toHaveValue('cobalt-1');
     await shoot('create');
     await cancel();
-    await action(page, 'Set team').click();
+    await chooseAction(page, 'Set team');
     await expect(page.locator('void-dialog[open] option').nth(100)).toBeAttached();
     await shoot('set-team');
     await cancel();
-    await action(page, 'Move').click();
+    await chooseAction(page, 'Move');
     await page.locator('void-dialog[open] input').fill('cobalt');
     await page.locator('void-dialog[open] [data-parent]').nth(2).click();
     await shoot('move');
     await cancel();
-    await action(page, 'Rename').click();
+    await chooseAction(page, 'Rename');
     await expect(page.locator('void-dialog[open] [data-alias]')).toHaveCount(1);
     await shoot('aliases');
   });

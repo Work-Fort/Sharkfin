@@ -11,8 +11,6 @@ import { getConfig, openScopeHost } from './scope-host';
 
 const SHOTS = process.env.GHOST_SHOTS;
 
-// Wide enough for the channel header to show its actions as buttons, not in one menu (NARROW_WIDTH in
-// channel-header.tsx).
 test.use({ viewport: { width: 1440, height: 720 }, deviceScaleFactor: 2 });
 
 interface Mount {
@@ -165,16 +163,13 @@ for (const [where, { open, neutralHover }] of Object.entries(mounts)) {
 
 const lastMessage = (page: Page) => page.locator('.sf-msg').filter({ visible: true }).last();
 const inBar = (selector: string) => (page: Page) => lastMessage(page).locator(`.sf-msg__actions ${selector}`).first();
-const inHeader = (label: RegExp) => (page: Page) =>
-  page.locator('.sf-main__header void-button[variant="outline"]').filter({ visible: true, hasText: label });
+const inHeader = (selector: string) => (page: Page) => page.locator(`.sf-main__header ${selector}`).filter({ visible: true });
 const chatButtons: Record<string, (page: Page) => Locator> = {
   'emoji react': inBar('.sf-msg__react-popover void-button'),
   Copy: inBar('void-button[aria-label="Copy message text"]'),
   Reply: inBar('void-button[aria-label="Reply options"]'),
-  Rename: inHeader(/^\s*Rename\s*$/),
-  'Make private': inHeader(/^\s*Make private\s*$/),
-  'Make default': inHeader(/^\s*Make default\s*$/),
-  Archive: inHeader(/^\s*Archive\s*$/),
+  Notifications: inHeader('void-button.sf-main__notify'),
+  'Channel actions': inHeader('void-button[aria-label="Channel actions"]'),
 };
 
 for (const [where, { open }] of Object.entries(mounts).filter(([, m]) => m.neutralHover)) {

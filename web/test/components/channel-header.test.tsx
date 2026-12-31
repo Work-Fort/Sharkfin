@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import { flush } from 'solid-js';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { render } from '@solidjs/web';
-import { ChannelHeader, NARROW_WIDTH } from '../../src/components/channel-header';
-import { wideWindow } from '../helpers';
+import { ChannelHeader } from '../../src/components/channel-header';
+import { channelActions, chooseChannelAction } from '../helpers';
 
 function renderInto(component: () => any) {
   const container = document.createElement('div');
@@ -12,12 +11,6 @@ function renderInto(component: () => any) {
 }
 
 describe('ChannelHeader', () => {
-  let restoreWindow = () => {};
-  beforeEach(() => {
-    restoreWindow = wideWindow();
-  });
-  afterEach(() => restoreWindow());
-
   it('renders channel name with hash', () => {
     const el = renderInto(() => <ChannelHeader name="general" />);
     expect(el.querySelector('.sf-main__channel-hash')?.textContent).toBe('#');
@@ -42,41 +35,11 @@ describe('ChannelHeader', () => {
     expect(el.querySelector('.sf-main__topic')).toBeFalsy();
   });
 
-  it('shows invite button for private channels', () => {
-    const el = renderInto(() => (
-      <ChannelHeader name="private" isPublic={false} onInvite={() => {}} />
-    ));
-    expect(el.querySelector('void-button')).toBeTruthy();
-  });
-
-  it('hides invite button for public channels', () => {
-    const el = renderInto(() => (
-      <ChannelHeader name="public" isPublic={true} onInvite={() => {}} />
-    ));
-    expect(el.querySelector('void-button')).toBeFalsy();
-  });
-
-  it('draws every channel action with an outline', () => {
-    const variants = (over: object) => {
-      const el = renderInto(() => (
-        <ChannelHeader
-          name="ops"
-          isPublic={true}
-          onRename={() => {}}
-          onChangeVisibility={() => {}}
-          onChangeDefault={() => {}}
-          onArchive={() => {}}
-          onUnarchive={() => {}}
-          can={() => true}
-          {...over}
-        />
-      ));
-      return Array.from(el.querySelectorAll('void-button')).map((b) => [b.textContent?.trim(), b.getAttribute('variant')]);
-    };
-    const outlined = (...labels: string[]) => labels.map((label) => [label, 'outline']);
-    expect(variants({})).toEqual(outlined('Rename', 'Make private', 'Make default', 'Archive'));
-    expect(variants({ isPublic: false, isDefault: true })).toEqual(outlined('Rename', 'Make public', 'Remove default', 'Archive'));
-    expect(variants({ archived: true })).toEqual(outlined('Unarchive'));
+  it('offers Invite in private channels only', () => {
+    const labels = (isPublic: boolean) =>
+      channelActions(renderInto(() => <ChannelHeader name="ops" isPublic={isPublic} onInvite={() => {}} />));
+    expect(labels(false)).toEqual(['Invite']);
+    expect(labels(true)).toEqual([]);
   });
 
   it('offers Wake agents to operators, except in archived channels and DMs', () => {
@@ -85,11 +48,13 @@ describe('ChannelHeader', () => {
       const el = renderInto(() => (
         <ChannelHeader name="ops" isPublic={false} onWakeAgents={onWakeAgents} can={(p) => p === 'manage_roles'} {...over} />
       ));
-      const buttons = Array.from(el.querySelectorAll('void-button'));
-      buttons[0]?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
-      return buttons.map((b) => b.textContent?.trim());
+      return channelActions(el);
     };
     expect(labels({})).toEqual(['Wake agents']);
+    chooseChannelAction(
+      renderInto(() => <ChannelHeader name="ops" onWakeAgents={onWakeAgents} can={(p) => p === 'manage_roles'} />),
+      'Wake agents',
+    );
     expect(onWakeAgents).toHaveBeenCalledOnce();
     expect(labels({ archived: true })).toEqual([]);
     expect(labels({ isDM: true })).toEqual([]);
@@ -101,7 +66,7 @@ describe('ChannelHeader', () => {
       const el = renderInto(() => (
         <ChannelHeader name="ops" isPublic={true} onSetTeam={() => {}} onMove={() => {}} can={(p) => allowed.includes(p)} {...over} />
       ));
-      return Array.from(el.querySelectorAll('void-button')).map((b) => b.textContent?.trim());
+      return channelActions(el);
     };
     expect(labels({})).toEqual(['Set team', 'Move']);
     expect(labels({}, ['move_channel'])).toEqual(['Move']);
@@ -112,7 +77,7 @@ describe('ChannelHeader', () => {
 
   it('offers the other visibility only to people allowed to change it', () => {
     const onChangeVisibility = vi.fn();
-    const labels = (el: HTMLElement) => Array.from(el.querySelectorAll('void-button')).map((b) => b.textContent?.trim());
+    const labels = channelActions;
     const header = (over: object) =>
       renderInto(() => (
         <ChannelHeader
@@ -126,7 +91,7 @@ describe('ChannelHeader', () => {
 
     const el = header({});
     expect(labels(el)).toEqual(['Make private']);
-    el.querySelector('void-button')?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    chooseChannelAction(el, 'Make private');
     expect(onChangeVisibility).toHaveBeenCalledOnce();
     expect(labels(header({ isPublic: false }))).toEqual(['Make public']);
 
@@ -138,7 +103,7 @@ describe('ChannelHeader', () => {
 
   it('offers to change the default flag only on public channels and to people allowed to', () => {
     const onChangeDefault = vi.fn();
-    const labels = (el: HTMLElement) => Array.from(el.querySelectorAll('void-button')).map((b) => b.textContent?.trim());
+    const labels = channelActions;
     const header = (over: object) =>
       renderInto(() => (
         <ChannelHeader
@@ -152,7 +117,7 @@ describe('ChannelHeader', () => {
 
     const el = header({});
     expect(labels(el)).toEqual(['Make default']);
-    el.querySelector('void-button')?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    chooseChannelAction(el, 'Make default');
     expect(onChangeDefault).toHaveBeenCalledOnce();
     expect(labels(header({ isDefault: true }))).toEqual(['Remove default']);
     expect(labels(header({ isPublic: false }))).toEqual([]);
@@ -167,48 +132,18 @@ describe('ChannelHeader', () => {
     expect(el.querySelector('void-divider')).toBeTruthy();
   });
 
-  it('shows Rename button only for non-DM channels when permitted and triggers onRename', () => {
+  it('offers Rename only for non-DM channels when permitted and triggers onRename', () => {
     const onRename = vi.fn();
-    const adminEl = renderInto(() => (
-      <ChannelHeader
-        name="agent-ops"
-        isPublic={true}
-        isDM={false}
-        onRename={onRename}
-        can={(p) => p === 'rename_channel'}
-      />
-    ));
-    const renameBtn = Array.from(adminEl.querySelectorAll('void-button')).find(
-      (b) => b.textContent?.trim() === 'Rename',
-    );
-    expect(renameBtn).toBeTruthy();
-    renameBtn?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    const header = (over: object) =>
+      renderInto(() => (
+        <ChannelHeader name="agent-ops" isPublic={true} onRename={onRename} can={(p) => p === 'rename_channel'} {...over} />
+      ));
+    const el = header({});
+    expect(channelActions(el)).toEqual(['Rename']);
+    chooseChannelAction(el, 'Rename');
     expect(onRename).toHaveBeenCalledOnce();
-
-    const userEl = renderInto(() => (
-      <ChannelHeader
-        name="agent-ops"
-        isPublic={true}
-        isDM={false}
-        onRename={onRename}
-        can={() => false}
-      />
-    ));
-    expect(userEl.querySelector('void-button')).toBeFalsy();
-
-    const dmEl = renderInto(() => (
-      <ChannelHeader
-        name="dm-alice-bob"
-        isPublic={false}
-        isDM={true}
-        onRename={onRename}
-        can={() => true}
-      />
-    ));
-    const dmRenameBtn = Array.from(dmEl.querySelectorAll('void-button')).find(
-      (b) => b.textContent?.trim() === 'Rename',
-    );
-    expect(dmRenameBtn).toBeFalsy();
+    expect(channelActions(header({ can: () => false }))).toEqual([]);
+    expect(channelActions(header({ isPublic: false, isDM: true, can: () => true }))).toEqual([]);
   });
 
   it('renders DM participant avatar, name, and status dot instead of #', () => {
@@ -293,7 +228,7 @@ describe('ChannelHeader', () => {
     expect(toggle.checked).toBe(false);
   });
 
-  it('shows Archive next to Rename except on general/DMs and renders Archived/Unarchive state', () => {
+  it('offers Archive after Rename except on general/DMs and renders Archived/Unarchive state', () => {
     const onArchive = vi.fn();
     const onUnarchive = vi.fn();
 
@@ -307,11 +242,8 @@ describe('ChannelHeader', () => {
         can={(p) => p === 'rename_channel' || p === 'archive_channel'}
       />
     ));
-    const archiveBtn = Array.from(opsEl.querySelectorAll('void-button')).find(
-      (b) => b.textContent?.trim() === 'Archive',
-    );
-    expect(archiveBtn).toBeTruthy();
-    archiveBtn?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(channelActions(opsEl)).toEqual(['Rename', 'Archive']);
+    chooseChannelAction(opsEl, 'Archive');
     expect(onArchive).toHaveBeenCalledOnce();
 
     // Never offer Archive on #general.
@@ -324,9 +256,7 @@ describe('ChannelHeader', () => {
         can={() => true}
       />
     ));
-    expect(
-      Array.from(generalEl.querySelectorAll('void-button')).find((b) => b.textContent?.trim() === 'Archive'),
-    ).toBeFalsy();
+    expect(channelActions(generalEl)).toEqual([]);
 
     // Archived view shows Archived badge + Unarchive, hides Rename/Invite/Notify.
     const archivedEl = renderInto(() => (
@@ -344,11 +274,8 @@ describe('ChannelHeader', () => {
     ));
     expect(archivedEl.querySelector('void-badge')?.textContent).toBe('Archived');
     expect(archivedEl.querySelector('.sf-main__notify')).toBeFalsy();
-    const unarchiveBtn = Array.from(archivedEl.querySelectorAll('void-button')).find(
-      (b) => b.textContent?.trim() === 'Unarchive',
-    );
-    expect(unarchiveBtn).toBeTruthy();
-    unarchiveBtn?.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    expect(channelActions(archivedEl)).toEqual(['Unarchive']);
+    chooseChannelAction(archivedEl, 'Unarchive');
     expect(onUnarchive).toHaveBeenCalledOnce();
   });
 
@@ -367,72 +294,80 @@ describe('ChannelHeader', () => {
     expect(dm.querySelector('void-button[aria-label="Star DM with @amy"]')).toBeTruthy();
   });
 
-  describe('in a narrow window', () => {
+  // At most a few controls in one row, however wide the window (#workfort#3912).
+  describe.each([1600, 390])('ChannelHeaderOverflowAtWideViewport (%ipx)', (width) => {
     const original = window.matchMedia;
-    let width = NARROW_WIDTH;
-    beforeEach(() => {
-      width = NARROW_WIDTH;
-      window.matchMedia = ((q: string) => ({
-        matches: width <= Number(/max-width: (\d+)px/.exec(q)?.[1]),
-        media: q,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-      })) as unknown as typeof window.matchMedia;
-    });
     afterEach(() => {
       window.matchMedia = original;
     });
-
+    const setWidth = () => {
+      window.matchMedia = ((media: string) => ({
+        matches: width <= Number(/max-width: (\d+)px/.exec(media)?.[1]),
+        media,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      })) as unknown as typeof window.matchMedia;
+    };
     const handlers = () => ({
       onRename: vi.fn(),
+      onSetTeam: vi.fn(),
+      onMove: vi.fn(),
       onChangeVisibility: vi.fn(),
+      onChangeDefault: vi.fn(),
+      onWakeAgents: vi.fn(),
       onArchive: vi.fn(),
       onUnarchive: vi.fn(),
       onInvite: vi.fn(),
     });
-    const openMenu = (el: HTMLElement) => {
-      el.querySelector('void-popover')!.dispatchEvent(new CustomEvent('void-open'));
-      flush();
-      return el.querySelector('void-menu')!;
-    };
-    const labels = (el: HTMLElement) => Array.from(el.querySelectorAll('void-menu-item')).map((i) => i.textContent?.trim());
+    const inline = (el: HTMLElement) => Array.from(el.querySelectorAll('void-button')).map((b) => b.getAttribute('aria-label'));
 
-    it('folds the actions up to the breakpoint, and not above it', () => {
-      const buttons = () =>
-        Array.from(
-          renderInto(() => <ChannelHeader name="ops" can={() => true} onRename={() => {}} />).querySelectorAll('void-button'),
-        ).map((b) => b.getAttribute('aria-label') ?? b.textContent?.trim());
-      expect(buttons()).toEqual(['Channel actions']);
-      width = NARROW_WIDTH + 1;
-      expect(buttons()).toEqual(['Rename']);
-    });
-
-    it('moves the allowed actions into one menu', () => {
+    it('has only the notifications and the actions menu inline, and every action works from the menu', () => {
+      setWidth();
       const on = handlers();
-      const el = renderInto(() => <ChannelHeader name="ops" isPublic={false} can={() => true} {...on} />);
-      expect(Array.from(el.querySelectorAll('void-button')).map((b) => b.getAttribute('aria-label'))).toEqual(['Channel actions']);
-      const menu = openMenu(el);
-      expect(labels(el)).toEqual(['Rename', 'Make public', 'Archive', 'Invite']);
-      for (const [value, handler] of [
-        ['rename', on.onRename],
-        ['visibility', on.onChangeVisibility],
-        ['archive', on.onArchive],
-        ['invite', on.onInvite],
+      const header = (over: object) =>
+        renderInto(() => (
+          <ChannelHeader name="ops" notifyLevel="all" onNotifyChange={() => Promise.resolve(true)} can={() => true} {...on} {...over} />
+        ));
+      const inlineControls = ['Channel notifications: All messages', 'Channel actions'];
+
+      const open = header({ isPublic: true });
+      expect(inline(open)).toEqual(inlineControls);
+      expect(channelActions(open)).toEqual(['Rename', 'Set team', 'Move', 'Make private', 'Make default', 'Wake agents', 'Archive']);
+      const closed = header({ isPublic: false, isDefault: true });
+      expect(inline(closed)).toEqual(inlineControls);
+      expect(channelActions(closed)).toEqual([
+        'Rename', 'Set team', 'Move', 'Make public', 'Remove default', 'Wake agents', 'Invite', 'Archive',
+      ]);
+      // Destructive, so last even when Invite is there.
+      expect(channelActions(closed).at(-1)).toBe('Archive');
+
+      for (const [label, handler] of [
+        ['Rename', on.onRename],
+        ['Set team', on.onSetTeam],
+        ['Move', on.onMove],
+        ['Make public', on.onChangeVisibility],
+        ['Remove default', on.onChangeDefault],
+        ['Wake agents', on.onWakeAgents],
+        ['Archive', on.onArchive],
+        ['Invite', on.onInvite],
       ] as const) {
-        menu.dispatchEvent(new CustomEvent('void-select', { detail: { value } }));
-        expect(handler).toHaveBeenCalledOnce();
+        chooseChannelAction(closed, label);
+        expect(handler, label).toHaveBeenCalledOnce();
       }
     });
 
     it('offers only Unarchive for an archived channel', () => {
+      setWidth();
       const on = handlers();
       const el = renderInto(() => <ChannelHeader name="ops" archived can={() => true} {...on} />);
-      openMenu(el).dispatchEvent(new CustomEvent('void-select', { detail: { value: 'unarchive' } }));
-      expect(labels(el)).toEqual(['Unarchive']);
+      expect(inline(el)).toEqual(['Channel actions']);
+      expect(channelActions(el)).toEqual(['Unarchive']);
+      chooseChannelAction(el, 'Unarchive');
       expect(on.onUnarchive).toHaveBeenCalledOnce();
     });
 
     it('has no menu when nothing is allowed', () => {
+      setWidth();
       const el = renderInto(() => <ChannelHeader name="ops" isPublic={true} can={() => false} {...handlers()} />);
       expect(el.querySelector('void-popover')).toBeFalsy();
       expect(el.querySelector('void-button')).toBeFalsy();
