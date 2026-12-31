@@ -2415,6 +2415,10 @@ void-compose-input-suggestions > void-option > void-status-dot {
   .sf-standalone__sidebar {
     display: none;
   }
+  /* As much room inside its padding as the sidebar has at its default width, so both tabs fit a count. */
+  void-drawer.sf-standalone__drawer[side='left'][size='sm']::part(surface) {
+    width: 18rem;
+  }
 
   .sf-standalone__username,
   .sf-standalone__sound-label,

@@ -85,6 +85,9 @@ const TAP_CONTROLS = 'void-list-item, .sf-sidebar__feed-item, .sf-team__head, vo
 /** The rows of sub-channels that can be sorted: those with a sibling. */
 const SORTABLE = '.sf-channel-item--child[data-sort-in]';
 
+/** A tab's count, short enough to fit beside its label in half of the sidebar. */
+const tabCount = (n: number) => (n > 99 ? '99+' : String(n));
+
 /** Space presses a page link too, as it does the rows below. */
 function pressOnSpace(e: KeyboardEvent & { currentTarget: HTMLElement }) {
   if (e.key !== ' ') return;
@@ -668,12 +671,12 @@ export function ChannelSidebar(props: SidebarProps) {
               <span>Channels</span>
               <Show when={activeTab() !== 'channels' && channelTabUnreads().mentions > 0}>
                 <void-badge size="sm" color="error" variant="filled" role="status">
-                  @{channelTabUnreads().mentions}
+                  @{tabCount(channelTabUnreads().mentions)}
                 </void-badge>
               </Show>
               <Show when={activeTab() !== 'channels' && channelTabUnreads().mentions === 0 && channelTabUnreads().unread > 0}>
                 <void-badge size="sm" color="info" role="status">
-                  {channelTabUnreads().unread}
+                  {tabCount(channelTabUnreads().unread)}
                 </void-badge>
               </Show>
             </void-tabs-trigger>
@@ -682,7 +685,7 @@ export function ChannelSidebar(props: SidebarProps) {
                 <span>DMs</span>
                 <Show when={activeTab() !== 'dms' && dmTabUnreadCount() > 0}>
                   <void-badge size="sm" color="error" variant="filled" role="status">
-                    {dmTabUnreadCount()}
+                    {tabCount(dmTabUnreadCount())}
                   </void-badge>
                 </Show>
               </void-tabs-trigger>

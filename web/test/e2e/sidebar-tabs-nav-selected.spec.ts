@@ -138,3 +138,68 @@ for (const { where, viewport, phone, open } of places) {
     expect(await page.evaluate(() => (window as unknown as { kept?: boolean }).kept)).toBe(true);
   });
 }
+
+/** Every reply with the unread counts says this about #releases, and nothing about the other channels. */
+async function fakeCounts(page: Page, releases: () => { unread: number; mentions: number }) {
+  await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((raw) => {
+      let msg: any;
+      try {
+        msg = JSON.parse(String(raw));
+      } catch { /* not JSON */ }
+      if (!Array.isArray(msg?.d?.counts)) return ws.send(raw);
+      const { unread, mentions } = releases();
+      msg.d.counts = [{ channel: 'releases', type: 'channel', unread_count: unread, mention_count: mentions }];
+      ws.send(JSON.stringify(msg));
+    });
+  });
+}
+
+for (const { where, viewport, phone, open } of places.filter((p) => p.where !== 'Scope')) {
+  test(`SidebarLargeHalfWidthTabsAndNavSelectedStyle, counts on ${where}`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    let counts = { unread: 0, mentions: 0 };
+    await fakeCounts(page, () => counts);
+    for (const [badge, next] of [
+      ['@12', { unread: 12, mentions: 12 }],
+      ['99+', { unread: 120, mentions: 0 }],
+      ['@99+', { unread: 120, mentions: 120 }],
+    ] as const) {
+      counts = next;
+      await open(page);
+      if (phone) await page.locator('.sf-standalone__menu-btn').click();
+      const sidebar = shown(page, '.sf-sidebar');
+      await expect.poll(async () => (await sidebar.boundingBox())?.x ?? -1).toBeGreaterThanOrEqual(0);
+      // The open tab has no count.
+      await sidebar.getByRole('tab', { name: 'DMs' }).click();
+      const list = shown(sidebar, '.sf-sidebar__tabs > void-tabs-list');
+      await expect(list.locator('void-tabs-trigger[value="channels"] void-badge')).toHaveText(badge);
+      await rest(page);
+      const { width, overflow, tabs } = await list.evaluate((el) => ({
+        width: el.getBoundingClientRect().width,
+        overflow: el.scrollWidth - el.clientWidth,
+        tabs: [...el.querySelectorAll('void-tabs-trigger')].map((tab) => {
+          const box = tab.getBoundingClientRect();
+          const text = document.createRange();
+          text.selectNodeContents(tab);
+          const content = text.getBoundingClientRect();
+          return { width: box.width, before: content.left - box.left, after: box.right - content.right, lines: tab.querySelector('span')!.getClientRects().length };
+        }),
+      }));
+      if (SHOTS) {
+        mkdirSync(SHOTS, { recursive: true });
+        await page.screenshot({ path: join(SHOTS, `${where}-count-${badge.replace('@', 'at-').replace('+', '-plus')}.png`) });
+        console.log(where, badge, width, JSON.stringify(tabs));
+      }
+      expect.soft(overflow, `${badge}: the row does not scroll`).toBeLessThanOrEqual(0);
+      expect(tabs).toHaveLength(2);
+      for (const tab of tabs) {
+        expect.soft(Math.abs(tab.width - width / 2), `${badge}: ${tab.width}px of ${width}px`).toBeLessThanOrEqual(0.5);
+        // Label and count are whole, on one line, with some room at both ends.
+        expect.soft(Math.min(tab.before, tab.after), `${badge}: room around the label`).toBeGreaterThanOrEqual(3);
+        expect.soft(tab.lines, `${badge}: lines`).toBe(1);
+      }
+    }
+  });
+}

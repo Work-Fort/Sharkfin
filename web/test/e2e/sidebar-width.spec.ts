@@ -13,7 +13,7 @@ interface Config {
   widthTokens: Record<string, { viewer: string; peer: string }>;
 }
 
-const WIDTHS = [180, 240, 480];
+const WIDTHS = [180, 240, 264, 480];
 /** Set to a directory to save a picture of the sidebar at each width, in both color schemes. */
 const SHOTS = process.env.SIDEBAR_SHOTS;
 
@@ -235,7 +235,7 @@ test('a row with both hover actions fits at 180px', async ({ page }) => {
 
 test('dragging stops at 180 and 480 px, and the width survives a reload', async ({ page }) => {
   await openStandalone(page);
-  await expectWidth(page, 240);
+  await expectWidth(page, 264);
   await expect(separator(page)).toHaveAttribute('aria-valuemin', '180');
   await expect(separator(page)).toHaveAttribute('aria-valuemax', '480');
   await dragTo(page, 700);
@@ -249,22 +249,22 @@ test('dragging stops at 180 and 480 px, and the width survives a reload', async 
 });
 
 for (const how of ['double-click', 'Enter'] as const) {
-  test(`${how} goes back to 240 px, also from a width restored on load`, async ({ page }) => {
+  test(`${how} goes back to 264 px, also from a width restored on load`, async ({ page }) => {
     const reset = () => (how === 'Enter' ? separator(page).press('Enter') : separator(page).dblclick());
     await openStandalone(page);
     await dragTo(page, 400);
     await expectWidth(page, 400);
     await reset();
-    await expectWidth(page, 240);
+    await expectWidth(page, 264);
 
     await dragTo(page, 400);
     await expectWidth(page, 400);
     await page.reload();
     await expectWidth(page, 400);
     await reset();
-    await expectWidth(page, 240);
+    await expectWidth(page, 264);
     await page.reload();
-    await expectWidth(page, 240);
+    await expectWidth(page, 264);
   });
 }
 
