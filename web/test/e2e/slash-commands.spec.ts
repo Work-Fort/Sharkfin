@@ -212,7 +212,7 @@ async function shot(page: Page, name: string, theme: string) {
 }
 
 for (const theme of ['dark', 'light']) {
-  test(`/ lists commands with service badges and namespaced names (${theme})`, async ({ page }) => {
+  test(`/ lists commands with their apps and namespaced names (${theme})`, async ({ page }) => {
     await installBridge(page);
     await open(page, theme);
     await box(page).click();
@@ -220,7 +220,7 @@ for (const theme of ['dark', 'light']) {
     await expect(list(page)).toBeVisible();
     await expect(options(page)).toHaveCount(7);
     await expect(options(page).nth(0).locator('.sf-autocomplete__name')).toHaveText('/quotas');
-    await expect(options(page).nth(0).locator('void-badge')).toHaveText('Allot');
+    await expect(options(page).nth(0).locator('.sf-slash__app')).toHaveText('Allot');
     await expect(options(page).nth(2).locator('.sf-autocomplete__name')).toHaveText('/hive:docs');
     await shot(page, 'a-command-popover', theme);
 
@@ -472,4 +472,142 @@ test.describe('/quotas window names and resets', () => {
       });
     }
   }
+});
+
+test('SlashMenuShows52pxRowsAppIconsAndSharedHighlight', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() => {
+    const cmd = (name: string, description: string, service: string, serviceLabel: string, more = {}) =>
+      ({ name, description, service, serviceLabel, serviceIcon: `/ui/test-icons/${service}.svg`, ...more });
+    (window as any).__WORKFORT_COMMANDS__ = {
+      list: async () => [
+        cmd('quotas', 'Show account quota headroom, pacing, and reset times', 'quotas', 'Quotas'),
+        cmd('roster', 'Show Hive agent roster summary', 'hive', 'Hive', { argPlaceholder: '[team or agent]' }),
+        cmd('agent', 'Open a Hive agent', 'hive', 'Hive', { argPlaceholder: '<name or id>' }),
+        cmd('cluster', 'Show Nexus cluster, queue, and node status summary', 'nexus', 'Nexus'),
+        cmd('workitem', 'Jump to a Flow work item', 'flow', 'Flow', { usage: '/workitem <id or query>' }),
+        cmd('pr', 'Jump to a Combine pull request', 'combine', 'Combine', { argPlaceholder: '<repo>#<number>' }),
+        cmd('armory', 'Find apps for this fort', 'scope', 'Scope', { serviceIcon: undefined }),
+        cmd('docs', 'Search Hive docs', 'hive', 'Hive', { argPlaceholder: '<query>' }),
+        cmd('repos', 'List Combine repositories', 'combine', 'Combine'),
+      ],
+      subscribe: () => () => {},
+      execute: async () => ({ ok: true, kind: 'markdown', body: '' }),
+    };
+  });
+  const icons: Record<string, [string, string]> = {
+    quotas: ['#0f766e', 'M9 20a7 7 0 1 1 14 0M16 19l3-5'],
+    hive: ['#b45309', 'M16 8l7 4v8l-7 4-7-4v-8z'],
+    nexus: ['#1d4ed8', 'M9 9h14v6H9zM9 17h14v6H9z'],
+    flow: ['#6d28d9', 'M9 9h5v5H9zM18 18h5v5h-5zM11 14v7h7'],
+    combine: ['#be123c', 'M11 11v10M21 11c0 6-10 4-10 10'],
+  };
+  await page.route('**/ui/test-icons/*.svg', (route) => {
+    const [color, path] = icons[/([a-z]+)\.svg$/.exec(route.request().url())![1]];
+    return route.fulfill({
+      contentType: 'image/svg+xml',
+      body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="${color}"/><path d="${path}" fill="none" stroke="#fff" stroke-width="2"/></svg>`,
+    });
+  });
+  await open(page, 'dark');
+  await box(page).click();
+  await page.keyboard.type('/');
+  await expect(options(page)).toHaveCount(9);
+  await expect(list(page)).toBeVisible();
+
+  // Every row: 52px, icon, command, hint without brackets, description, app name.
+  const rows = await options(page).evaluateAll((els) => els.map((el) => {
+    const q = (s: string) => el.querySelector(s);
+    const rect = (s: string) => q(s)!.getBoundingClientRect();
+    return {
+      height: el.getBoundingClientRect().height,
+      tile: [rect('.sf-command-card-tile').width, rect('.sf-command-card-tile').height],
+      name: q('.sf-autocomplete__name')!.textContent,
+      hint: q('.sf-autocomplete__arg')?.textContent ?? '',
+      desc: q('.sf-slash__desc')!.textContent,
+      app: q('.sf-slash__app')!.textContent,
+      descLeft: rect('.sf-slash__desc').left,
+      appRight: rect('.sf-slash__app').right,
+    };
+  }));
+  for (const row of rows) {
+    expect(row.height).toBeCloseTo(52, 1);
+    expect(row.tile).toEqual([32, 32]);
+    expect(row.descLeft).toBeCloseTo(rows[0].descLeft, 1);
+    expect(row.appRight).toBeCloseTo(rows[0].appRight, 1);
+  }
+  expect(rows.slice(0, 6).map((r) => [r.name, r.hint, r.app])).toEqual([
+    ['/quotas', '', 'Quotas'],
+    ['/roster', 'team or agent', 'Hive'],
+    ['/agent', 'name or id', 'Hive'],
+    ['/cluster', '', 'Nexus'],
+    ['/workitem', 'id or query', 'Flow'],
+    ['/pr', 'repo#number', 'Combine'],
+  ]);
+  expect(rows[1].desc).toBe('Show Hive agent roster summary');
+  await expect(options(page).nth(0).locator('.sf-command-card-tile img')).toBeVisible();
+  await expect(options(page).nth(6).locator('.sf-command-card-tile')).toHaveText('S');
+
+  // Six rows, then it scrolls; as wide as the composer and above it.
+  const frame = await list(page).evaluate((el) => {
+    const s = getComputedStyle(el);
+    const compose = el.closest('void-compose-input')!.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    return {
+      rows: (el.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom)) / 52,
+      scrolls: el.scrollHeight > el.clientHeight,
+      left: r.left - compose.left, width: r.width - compose.width, gap: compose.top - r.bottom,
+    };
+  });
+  expect(frame.rows).toBeCloseTo(6, 1);
+  expect(frame.scrolls).toBe(true);
+  expect(frame.left).toBeCloseTo(0, 0);
+  expect(frame.width).toBeCloseTo(0, 0);
+  expect(frame.gap).toBeGreaterThan(0);
+
+  // One highlight: the only marked row is the only one with a background, whatever moved it.
+  const expectMarked = async (value: string) => {
+    await expect(list(page).locator('void-option[active]')).toHaveCount(1);
+    await expect(list(page).locator('void-option[active]')).toHaveAttribute('value', value);
+    const painted = await options(page).evaluateAll((els) =>
+      els.filter((el) => getComputedStyle(el).backgroundColor !== 'rgba(0, 0, 0, 0)').map((el) => el.getAttribute('value')));
+    expect(painted).toEqual([value]);
+  };
+  await expectMarked('quotas');
+  await page.keyboard.press('ArrowDown');
+  await expectMarked('roster');
+  await options(page).nth(4).hover();
+  await expectMarked('workitem');
+  await page.keyboard.press('ArrowUp'); // the mouse still rests on /workitem
+  await expectMarked('cluster');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await expectMarked('pr');
+  await options(page).nth(0).hover();
+  await expectMarked('quotas');
+
+  // Pointing at a row in a scrolled list marks it and leaves the scroll position alone.
+  await page.mouse.wheel(0, 1000);
+  await expect.poll(() => list(page).evaluate((el) => Math.round(el.scrollHeight - el.clientHeight - el.scrollTop))).toBe(0);
+  const scrolled = await list(page).evaluate((el) => el.scrollTop);
+  const last = (await options(page).nth(7).boundingBox())!;
+  await page.mouse.move(last.x + 200, last.y + 26);
+  await expectMarked('docs');
+  expect(await list(page).evaluate((el) => el.scrollTop)).toBe(scrolled);
+
+  // The arrow keys scroll the marked row into view, and Enter takes it.
+  for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowUp');
+  await expectMarked('quotas');
+  await expect(options(page).nth(0)).toBeInViewport({ ratio: 1 });
+
+  if (test.info().project.name === 'chromium') {
+    mkdirSync(SHOTS, { recursive: true });
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      await page.screenshot({ path: join(SHOTS, `slash-menu-1440x900-${theme}.png`) });
+    }
+  }
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(box(page)).toHaveValue('/roster ');
 });
