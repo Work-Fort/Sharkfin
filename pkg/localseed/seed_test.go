@@ -147,7 +147,8 @@ func TestSeededPolicyLetsOnlyAdminsManageChannels(t *testing.T) {
 			require.True(t, can("flow", "admin", channel, true, action), "%s public %s", channel, action)
 			require.True(t, can("local-worker-wi-1", "agent-build", channel, true, action), "%s public %s", channel, action)
 			require.False(t, can("stranger", "other", channel, true, action), "%s public %s", channel, action)
-			require.False(t, can("flow", "admin", channel, false, action), "%s private %s", channel, action)
+			require.True(t, can("flow", "admin", channel, false, action), "%s private %s", channel, action)
+			require.False(t, can("local-worker-wi-1", "agent-build", channel, false, action), "%s private %s", channel, action)
 		}
 	}
 }

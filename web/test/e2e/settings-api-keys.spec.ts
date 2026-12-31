@@ -95,22 +95,17 @@ test('a super admin makes keys for others, and another administrator learns what
   const scopes = page.locator('void-input[name="api_key_scopes"] input');
   await expect(user).toHaveValue('admin');
   await user.fill(who);
-  await scopes.fill('agent-build, admin');
+  await scopes.fill('agent-build, super_admin');
   await page.getByRole('button', { name: 'Create API key' }).click();
-  await expect(panel(page)).toContainText('only super_admin can grant scopes other than agent-build');
+  await expect(panel(page)).toContainText('only super_admin can create a key of a super_admin, or with super_admin rights');
   await expect(user).toHaveValue(who);
-  // The policy of this server gives everybody rights that count as protected.
-  await scopes.fill('agent-build');
-  await page.getByRole('button', { name: 'Create API key' }).click();
-  await expect(panel(page)).toContainText('only super_admin can create keys for an administrator or a principal with a protected right');
-
   // A super admin's key can't be revoked by a delegated one.
   const theirs = await makeKey('overseer', unique('root-'));
   await host(page).getByRole('radio', { name: 'All keys' }).click();
   await page.locator('void-input[name="api_key_filter"] input').fill('root-');
   await page.locator(`[data-api-key="${theirs.id}"]`).getByRole('button').click();
   await question(page).getByRole('button', { name: 'Revoke key' }).click();
-  await expect(question(page)).toContainText("only super_admin can revoke an administrator's key");
+  await expect(question(page)).toContainText('only super_admin can revoke a key of a super_admin, or with super_admin rights');
   await api(config().superAdminToken, `/api-keys/${theirs.id}`, 'DELETE');
 
   await openStandalone(page, config().superAdminToken);
