@@ -121,7 +121,7 @@ async function layoutProblems(sidebar: Locator): Promise<string[]> {
     const visible = (el: Element) => (el as HTMLElement).offsetParent !== null;
     if (nav.scrollWidth > nav.clientWidth) problems.push(`scrolls sideways: ${nav.scrollWidth} > ${nav.clientWidth}`);
     // Hidden hover actions keep their place, so they are measured too.
-    const parts = 'void-button, void-input, void-tabs-list, void-tabs-trigger, void-list-item, void-badge, void-status-dot, void-avatar, h3';
+    const parts = 'void-button, void-input, void-tabs-list, void-tabs-trigger, void-list-item, .sf-sidebar__feed-item, void-badge, void-status-dot, void-avatar, h3';
     for (const el of [...nav.querySelectorAll(parts)].filter(visible)) {
       const box = el.getBoundingClientRect();
       if (box.left < frame.left - 0.5 || box.right > frame.right + 0.5) {

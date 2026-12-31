@@ -58,9 +58,12 @@ for (const { where, viewport, phone, open } of places) {
     await page.setViewportSize(viewport);
     await open(page);
     const sidebar = shown(page, '.sf-sidebar');
-    /** Picking something closes the phone's drawer. */
+    /** On a phone the sidebar is in a drawer, which closes when something is picked. */
     const reveal = async () => {
-      if (phone && !(await sidebar.isVisible())) await page.locator('.sf-standalone__menu-btn').click();
+      if (phone) {
+        await expect(sidebar).toHaveCount(0);
+        await page.locator('.sf-standalone__menu-btn').click();
+      }
       await expect(sidebar).toBeInViewport({ ratio: 0.9 });
     };
     const inThemes = async (row: Locator, name: string) => {
@@ -79,11 +82,21 @@ for (const { where, viewport, phone, open } of places) {
     await expect(tabs).toHaveAttribute('size', 'lg');
     const channelsTab = sidebar.getByRole('tab', { name: 'Channels' });
     const dmsTab = sidebar.getByRole('tab', { name: 'DMs' });
+    // Voidable's large control: 44px, and less in Scope, whose theme is denser.
+    const large = await tabs.evaluate((el) => {
+      const probe = document.createElement('i');
+      probe.style.cssText = 'position:absolute;height:var(--void-control-height-lg)';
+      el.append(probe);
+      const { height } = probe.getBoundingClientRect();
+      probe.remove();
+      return height;
+    });
+    if (where !== 'Scope') expect(large).toBe(44);
     const evenHalves = async () => {
       const boxes = await Promise.all([shown(tabs, 'void-tabs-list'), channelsTab, dmsTab].map((l) => l.boundingBox()));
       const [list, channels, dms] = boxes.map((b) => b!);
       for (const tab of [channels, dms]) {
-        expect.soft(tab.height, 'tab height').toBeCloseTo(44, 0);
+        expect.soft(tab.height, 'tab height').toBeCloseTo(large, 0);
         expect.soft(Math.abs(tab.width - list.width / 2), `${tab.width}px of ${list.width}px`).toBeLessThanOrEqual(0.5);
       }
       expect.soft(Math.abs(channels.x - list.x), 'starts at the edge').toBeLessThanOrEqual(0.5);
