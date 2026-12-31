@@ -1825,11 +1825,15 @@ void-image > :is(void-image-header, void-image-caption) {
   .void-lightbox-viewer-bar {
     padding-block-start: var(--void-space-2);
   }
-  /* Who sent it on one line, when and which file on the next. */
+  /* Who sent it on one line, which file and when on the next: a long name gives way, not the time. */
   .sf-viewer-header__who:has(> .sf-viewer-header__time) {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, auto) auto;
+    justify-content: start;
     column-gap: var(--void-space-2);
+  }
+  .sf-viewer-header__who > .sf-viewer-header__file {
+    grid-area: 2 / 1;
   }
   .sf-viewer-header__who > .sf-viewer-header__name {
     grid-column: 1 / -1;
@@ -1923,6 +1927,15 @@ void-image > :is(void-image-header, void-image-caption) {
   }
   .void-lightbox-viewer-caption:has(.sf-viewer-caption__row[data-open]) {
     max-block-size: 55svh;
+  }
+}
+/* Upright there is no room for both beside the buttons: the file's name has the line, and the time is on the message. */
+@media (max-width: 40rem) {
+  .sf-viewer-header__who:has(> .sf-viewer-header__file) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sf-viewer-header__who:has(> .sf-viewer-header__file) > .sf-viewer-header__time {
+    display: none;
   }
 }
 
@@ -3313,6 +3326,9 @@ void-compose-input-suggestions > void-option[active] {
   white-space: nowrap;
   font-size: var(--void-text-base);
   color: var(--void-color-text-secondary);
+}
+.sf-viewer-header__file > .sf-file-name {
+  font-weight: inherit;
 }
 .sf-viewer-header__file--title {
   font-size: var(--void-text-lg);

@@ -11,7 +11,7 @@ import { domEvent, voidEvents } from '../lib/void-events';
 import { htmlPreviewUrl, type DocumentKind } from '../lib/documents';
 import type { OpenPdf, PDFDocumentProxy, PDFPageProxy, RenderTask } from '../lib/pdf';
 import { MarkdownContent, type RenderCode, type RenderText } from './markdown-content';
-import { ViewerHeader, sentWhen, type RefreshLink, type ViewerSender } from './attachments';
+import { FileName, ViewerHeader, sentWhen, type RefreshLink, type ViewerSender } from './attachments';
 
 /** What the viewer shows a Markdown file's text with: the message's own rich text (mentions, channels). */
 export interface TextRendering {
@@ -363,17 +363,6 @@ interface HtmlFrame {
   scripts: boolean;
 }
 
-/** A file's name on one line. A long one is cut in the middle, so that what kind of file it is stays in view. */
-function FileName(props: { name: string }) {
-  const cut = () => Math.max(0, props.name.length - 10);
-  return (
-    <span class="sf-file-name" title={props.name}>
-      <span class="sf-file-name__start">{props.name.slice(0, cut())}</span>
-      <span class="sf-file-name__end">{props.name.slice(cut())}</span>
-    </span>
-  );
-}
-
 /** Who sent the file and when, as part of a sentence. */
 function sentBy(sender: ViewerSender): string {
   const when = sentWhen(sender).replace(/^(Today|Yesterday)\b/, (day) => day.toLowerCase());
@@ -683,7 +672,9 @@ export default function DocumentViewer(props: DocumentViewerProps) {
             fallback={
               <void-image-header class="sf-viewer-header">
                 <span class="sf-viewer-header__who">
-                  <span class="sf-viewer-header__file sf-viewer-header__file--title">{props.attachment.filename}</span>
+                  <span class="sf-viewer-header__file sf-viewer-header__file--title">
+                    <FileName name={props.attachment.filename} />
+                  </span>
                 </span>
               </void-image-header>
             }

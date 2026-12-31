@@ -366,7 +366,9 @@ function DocumentHeader(props: { sender?: ViewerSender; file: string; part: 'ima
       fallback={
         <Dynamic component={`void-${props.part}-header`} class="sf-viewer-header">
           <span class="sf-viewer-header__who">
-            <span class="sf-viewer-header__file sf-viewer-header__file--title">{props.file}</span>
+            <span class="sf-viewer-header__file sf-viewer-header__file--title">
+              <FileName name={props.file} />
+            </span>
           </span>
           {props.action?.()}
         </Dynamic>
@@ -814,6 +816,17 @@ export function sentWhen(sender: ViewerSender): string {
   return day && time ? `${day} at ${time}` : time;
 }
 
+/** A file's name on one line. A long one is cut in the middle, so that what kind of file it is stays in view. */
+export function FileName(props: { name: string }) {
+  const cut = () => Math.max(0, props.name.length - 10);
+  return (
+    <span class="sf-file-name" title={props.name}>
+      <span class="sf-file-name__start">{props.name.slice(0, cut())}</span>
+      <span class="sf-file-name__end">{props.name.slice(cut())}</span>
+    </span>
+  );
+}
+
 /** Avatar, name and time of the sender, as the large view shows them above the picture or document. */
 export function ViewerHeader(props: {
   sender: ViewerSender;
@@ -835,7 +848,11 @@ export function ViewerHeader(props: {
           {sentWhen(props.sender)}
         </time>
         <Show when={props.file}>
-          <span class="sf-viewer-header__file">{props.file}</span>
+          {(file) => (
+            <span class="sf-viewer-header__file">
+              <FileName name={file()} />
+            </span>
+          )}
         </Show>
       </span>
       {props.action?.()}
