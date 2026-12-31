@@ -2,6 +2,7 @@
 package daemon
 
 import (
+	"context"
 	"time"
 
 	"github.com/charmbracelet/log"
@@ -284,17 +285,18 @@ func (h *Hub) AppearOfflineChanged(username string, online bool) {
 
 // profileSweeper marks people away and clears expired statuses on time.
 type profileSweeper struct {
-	stop chan struct{}
-	done chan struct{}
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 func (s *profileSweeper) Close() {
-	close(s.stop)
+	s.cancel()
 	<-s.done
 }
 
 func newProfileSweeper(h *Hub, store domain.Store) *profileSweeper {
-	s := &profileSweeper{stop: make(chan struct{}), done: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	s := &profileSweeper{cancel: cancel, done: make(chan struct{})}
 	go func() {
 		defer close(s.done)
 		away, status := time.NewTicker(awaySweepInterval), time.NewTicker(statusSweepInterval)
@@ -303,7 +305,7 @@ func newProfileSweeper(h *Hub, store domain.Store) *profileSweeper {
 		h.expireStatuses(store)
 		for {
 			select {
-			case <-s.stop:
+			case <-ctx.Done():
 				return
 			case <-away.C:
 				h.refreshAll()
