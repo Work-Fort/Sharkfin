@@ -8,7 +8,7 @@ const h = vi.hoisted(() => ({ messageStats: vi.fn() }));
 vi.mock('../../src/client', () => ({ getClient: () => ({ messageStats: h.messageStats }) }));
 
 import { StatsPage } from '../../src/components/stats-page';
-import { syncHostHourCycle, syncHostTimeZone } from '../../src/lib/date';
+import { formatCalendarDate, syncHostHourCycle, syncHostTimeZone } from '../../src/lib/date';
 
 function stats(days = 30, over: Partial<MessageStats> = {}): MessageStats {
   return {
@@ -86,9 +86,35 @@ describe('StatsPage', () => {
     expect(chart('Messages per day').series[0].values).toEqual([7, 0]);
     expect(chart('All messages').series[0].values).toEqual([40, 40]);
     expect(chart('Messages per hour').series[0].values).toHaveLength(24);
-    const senders = chart('Messages from people');
-    expect(senders.labels).toEqual(['People', 'Agents', 'Services']);
-    expect(senders.series[0].values).toEqual([5, 60, 2]);
+  });
+
+  it('StatsPageShowsPeakDayHorizontalSendersAndUniformGaps', async () => {
+    h.messageStats.mockResolvedValue(
+      stats(30, {
+        daily: [
+          { date: '2026-12-16', count: 1700, total: 1700 },
+          { date: '2026-12-17', count: 2240, total: 3940 },
+          { date: '2026-12-18', count: 1210, total: 5150 },
+        ],
+        senders: { people: 1500, agents: 6000, services: 0 },
+      }),
+    );
+    await mount();
+    expect(el.querySelector('.sf-stats__peak')!.textContent).toBe(`Peak: ${formatCalendarDate('2026-12-17')} · ${(2240).toLocaleString()}`);
+    const rows = [...el.querySelectorAll('.sf-stats__senders > li')];
+    expect(rows.map((row) => row.textContent)).toEqual([`People${(1500).toLocaleString()}`, `Agents${(6000).toLocaleString()}`, 'Services0']);
+    const bars = rows.map((row) => row.querySelector<HTMLElement>('.sf-stats__sender-bar')!);
+    expect(bars.map((bar) => bar.style.width)).toEqual(['25%', '100%', '0%']);
+    expect(bars.map((bar) => bar.hasAttribute('data-empty'))).toEqual([false, false, true]);
+  });
+
+  it('names no peak day when no day has messages', async () => {
+    h.messageStats.mockResolvedValue(
+      stats(30, { daily: [{ date: '2026-12-24', count: 0, total: 40 }], senders: { people: 0, agents: 0, services: 0 } }),
+    );
+    await mount();
+    expect(el.querySelector('.sf-stats__peak')).toBeNull();
+    expect([...el.querySelectorAll<HTMLElement>('.sf-stats__sender-bar')].map((bar) => bar.style.width)).toEqual(['0%', '0%', '0%']);
   });
 
   it("writes the hours in the host's 12 or 24-hour format", async () => {
