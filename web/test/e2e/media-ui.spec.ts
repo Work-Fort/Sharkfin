@@ -228,7 +228,8 @@ async function sizes(file: Locator) {
 }
 
 test('keeps a preview small, in its own shape and easy to click', async ({ page }) => {
-  await page.setViewportSize({ width: 1200, height: 750 });
+  // Wide enough beside the sidebar for 40% of the pane to be the 384px of wide.png.
+  await page.setViewportSize({ width: 1224, height: 750 });
   const channel = await newChannel();
   await open(page, channel);
   const cases = [

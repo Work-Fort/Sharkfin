@@ -51,7 +51,7 @@ test.beforeAll(async () => {
 });
 
 async function openFeed(page: Page): Promise<Locator> {
-  await page.locator('void-list-item').filter({ hasText: 'Latest feed', visible: true }).click();
+  await page.getByRole('link', { name: 'Latest feed' }).filter({ visible: true }).click();
   await expect(page.locator('.sf-feed__header')).toBeVisible();
   const msg = page.locator('.sf-msg', { hasText: BODY });
   await msg.scrollIntoViewIfNeeded();
@@ -130,7 +130,7 @@ for (const [width, widerFonts] of [[600, false], [400, false], [320, false], [32
     await page.goto(`http://${daemonAddr}/ui/?channel=${HOME}`);
     await expect(page.locator('void-compose-input')).toBeVisible();
     // A narrow window hides the sidebar behind a button.
-    if (await page.locator('void-list-item').filter({ hasText: 'Latest feed', visible: true }).count() === 0) {
+    if (await page.getByRole('link', { name: 'Latest feed' }).filter({ visible: true }).count() === 0) {
       await page.locator('void-hamburger[aria-label="Toggle conversations"]').click();
     }
 
