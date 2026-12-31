@@ -112,8 +112,18 @@ void-drawer .sf-sidebar {
 /* The tabs share the whole row evenly, without Voidable's baseline before and after them. */
 .sf-sidebar__tabs void-tabs-trigger {
   flex: 1 1 0;
+  /* Even in any font: a label too wide for its half is cut short instead of taking from the other tab. */
+  min-width: 0;
   justify-content: center;
   gap: var(--void-space-xs);
+}
+.sf-sidebar__tabs void-tabs-trigger > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sf-sidebar__tabs void-tabs-trigger > void-badge {
+  flex-shrink: 0;
 }
 .sf-sidebar__tabs > void-tabs-list::before,
 .sf-sidebar__tabs > void-tabs-list::after {

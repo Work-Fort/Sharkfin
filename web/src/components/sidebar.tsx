@@ -87,6 +87,8 @@ const SORTABLE = '.sf-channel-item--child[data-sort-in]';
 
 /** A tab's count, short enough to fit beside its label in half of the sidebar. */
 const tabCount = (n: number) => (n > 99 ? '99+' : String(n));
+/** Without its "@" from 100 on, where only the red tells it from an unread count: in a wide font both don't fit. */
+const mentionCount = (n: number) => (n > 99 ? tabCount(n) : `@${n}`);
 
 /** Space presses a page link too, as it does the rows below. */
 function pressOnSpace(e: KeyboardEvent & { currentTarget: HTMLElement }) {
@@ -671,7 +673,7 @@ export function ChannelSidebar(props: SidebarProps) {
               <span>Channels</span>
               <Show when={activeTab() !== 'channels' && channelTabUnreads().mentions > 0}>
                 <void-badge size="sm" color="error" variant="filled" role="status">
-                  @{tabCount(channelTabUnreads().mentions)}
+                  {mentionCount(channelTabUnreads().mentions)}
                 </void-badge>
               </Show>
               <Show when={activeTab() !== 'channels' && channelTabUnreads().mentions === 0 && channelTabUnreads().unread > 0}>

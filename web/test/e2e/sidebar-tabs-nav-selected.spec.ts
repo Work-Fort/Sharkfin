@@ -164,7 +164,8 @@ for (const { where, viewport, phone, open } of places.filter((p) => p.where !== 
     for (const [badge, next] of [
       ['@12', { unread: 12, mentions: 12 }],
       ['99+', { unread: 120, mentions: 0 }],
-      ['@99+', { unread: 120, mentions: 120 }],
+      // Mentions: the same text, in red.
+      ['99+', { unread: 120, mentions: 120 }],
     ] as const) {
       counts = next;
       await open(page);
@@ -175,10 +176,12 @@ for (const { where, viewport, phone, open } of places.filter((p) => p.where !== 
       await sidebar.getByRole('tab', { name: 'DMs' }).click();
       const list = shown(sidebar, '.sf-sidebar__tabs > void-tabs-list');
       await expect(list.locator('void-tabs-trigger[value="channels"] void-badge')).toHaveText(badge);
+      await expect(list.locator('void-tabs-trigger[value="channels"] void-badge')).toHaveAttribute('color', next.mentions ? 'error' : 'info');
       await rest(page);
-      const { width, overflow, tabs } = await list.evaluate((el) => ({
+      const { width, overflow, cut, tabs } = await list.evaluate((el) => ({
         width: el.getBoundingClientRect().width,
         overflow: el.scrollWidth - el.clientWidth,
+        cut: [...el.querySelectorAll('void-tabs-trigger > span')].filter((s) => s.scrollWidth > s.clientWidth).length,
         tabs: [...el.querySelectorAll('void-tabs-trigger')].map((tab) => {
           const box = tab.getBoundingClientRect();
           const text = document.createRange();
@@ -189,10 +192,11 @@ for (const { where, viewport, phone, open } of places.filter((p) => p.where !== 
       }));
       if (SHOTS) {
         mkdirSync(SHOTS, { recursive: true });
-        await page.screenshot({ path: join(SHOTS, `${where}-count-${badge.replace('@', 'at-').replace('+', '-plus')}.png`) });
+        await page.screenshot({ path: join(SHOTS, `${where}-count-${badge.replace('@', 'at-').replace('+', '-plus')}${next.mentions ? '-mentions' : ''}.png`) });
         console.log(where, badge, width, JSON.stringify(tabs));
       }
       expect.soft(overflow, `${badge}: the row does not scroll`).toBeLessThanOrEqual(0);
+      expect.soft(cut, `${badge}: labels cut short`).toBe(0);
       expect(tabs).toHaveLength(2);
       for (const tab of tabs) {
         expect.soft(Math.abs(tab.width - width / 2), `${badge}: ${tab.width}px of ${width}px`).toBeLessThanOrEqual(0.5);
