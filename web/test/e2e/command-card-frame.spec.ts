@@ -229,7 +229,7 @@ for (const [name, viewport, theme] of [
     }
     const shared = page.locator('.sf-msg').filter({ has: page.locator('.sf-command-card--snapshot') });
     await expect(shared).toHaveCount(1);
-    await expect(shared.locator('.sf-command-card__note')).toContainText('Shared by alice');
+    await expect(shared.locator('.sf-command-card__note')).toContainText('Shared by Alice');
     await expect(shared.locator('.sf-command-card-tile img')).toHaveCount(1);
     await expect(shared.locator('.sf-command-card void-button')).toHaveText(['Open Quotas']);
     await expect(shared.locator('.sf-msg__author')).toHaveCount(0);
