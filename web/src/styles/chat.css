@@ -3121,11 +3121,15 @@ void-badge.sf-setup-grants__inactive[variant='outline'] {
   --void-rows-rule-edge: none;
 }
 
+/* Side by side on a phone too, where both get narrower. */
 .sf-away__time {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  max-inline-size: 100%;
   gap: var(--void-space-sm);
+}
+
+.sf-away__time > * {
+  min-inline-size: 0;
 }
 
 .sf-away__time > void-select {

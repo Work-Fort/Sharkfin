@@ -214,7 +214,7 @@ test.describe('AutoAwaySettingsAndForegroundActivitySignal', () => {
       const shot = async (what: string) => {
         await page.mouse.move(0, 0);
         await page.waitForTimeout(400); // let the dialog finish opening
-        const spills = await page.locator('void-tabs-content[active]').evaluate((el) => el.scrollWidth - el.clientWidth);
+        const spills = await page.locator('.sf-settings-dialog void-tabs-content[active]').evaluate((el) => el.scrollWidth - el.clientWidth);
         expect(spills, what).toBeLessThanOrEqual(0);
         if (SHOTS) await page.screenshot({ path: `${SHOTS}/${what}-${name}.png` });
       };
@@ -236,6 +236,9 @@ test.describe('AutoAwaySettingsAndForegroundActivitySignal', () => {
       await show(user(), 'Preferences');
       await expect(own(page)).toBeVisible();
       await shot('preferences');
+      await own(page).selectOption({ label: 'Custom…' });
+      await expect(page.getByRole('spinbutton', { name: 'Mark me as away' })).toBeVisible();
+      await shot('custom');
       await show(getConfig().adminToken, 'Server');
       await expect(fort(page)).toBeVisible();
       await shot('server');
