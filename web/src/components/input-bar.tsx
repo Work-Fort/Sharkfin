@@ -23,6 +23,7 @@ import type { CustomMediaStore } from '../stores/custom-media';
 import { ComposePicker, type PickedReaction } from './custom-picker';
 import { formatMarkdown, formatShortcut, type FormatEdit, type FormatKind } from '../lib/markdown-format';
 import {
+  argHint,
   completionColor,
   detectCommandTrigger,
   filterCommands,
@@ -35,6 +36,7 @@ import {
   type SlashCommandResult,
 } from '../lib/commands';
 import { channelLabel } from '../lib/channel-tree';
+import { CommandCardTile } from './command-card';
 import { IdentityBadge } from './identity-badge';
 import { UploadTray } from './upload-tray';
 
@@ -331,7 +333,60 @@ export function InputBar(props: InputBarProps) {
     }));
   });
 
+  /** The list shows command names, not a command's completions. */
+  const slashList = () => commandMode() && cmdTrigger()?.mode === 'command';
+
+  /**
+   * Marks the command under the mouse, so the pointer and the arrow keys move one highlight. Voidable has no
+   * call for this: only its arrow keys move the mark, so they are sent to its textarea (not bubbling: they are
+   * nobody else's). The list keeps its scroll position, as each step scrolls to the row it marks.
+   */
+  let pointerAt = '';
+  const markHovered = (e: PointerEvent & { currentTarget: HTMLElement }) => {
+    if (e.pointerType === 'touch' || !slashList()) return;
+    // A list opening or scrolling under a resting mouse also sends this event. The mark stays then: Enter
+    // must not run a command nobody pointed at.
+    const at = `${e.clientX},${e.clientY}`;
+    if (at === pointerAt || (!e.movementX && !e.movementY)) return;
+    pointerAt = at;
+    const row = (e.target as Element).closest('void-option');
+    const ta = getTextarea();
+    if (!row || !ta || row.hasAttribute('active')) return;
+    const list = e.currentTarget;
+    const rows = [...list.querySelectorAll('void-option')];
+    const steps = rows.indexOf(row) - rows.findIndex((r) => r.hasAttribute('active'));
+    const key = steps > 0 ? 'ArrowDown' : 'ArrowUp';
+    const { scrollTop } = list;
+    for (let i = Math.abs(steps); i > 0; i--) ta.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, cancelable: true }));
+    list.scrollTop = scrollTop;
+  };
+
   const isOpen = () => (commandMode() || trigger() !== null) && suggestions().length > 0;
+
+  // The command list lies above the composer at its full width. Voidable places lists at the caret, which moves
+  // as the name is typed, so chat.css places this one by the composer's box, measured here.
+  createEffect(
+    () => slashList() && isOpen(),
+    (open) => {
+      const compose = composeEl;
+      const list = compose?.querySelector<HTMLElement>('void-compose-input-suggestions');
+      if (!open || !list) return;
+      const place = () => {
+        const box = compose.getBoundingClientRect();
+        list.style.setProperty('--sf-slash-left', `${box.left}px`);
+        list.style.setProperty('--sf-slash-width', `${box.width}px`);
+        list.style.setProperty('--sf-slash-above', `${box.top}px`);
+      };
+      place();
+      const resized = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : undefined;
+      resized?.observe(compose);
+      window.addEventListener('resize', place);
+      return () => {
+        resized?.disconnect();
+        window.removeEventListener('resize', place);
+      };
+    },
+  );
 
   // Argument completions: fetched after a pause in typing; each keystroke, close or channel switch
   // aborts the one in flight.
@@ -1087,6 +1142,8 @@ export function InputBar(props: InputBarProps) {
                   </void-button>
                 </void-compose-input-actions>
                 <void-compose-input-suggestions
+                  class={slashList() ? 'sf-slash' : undefined}
+                  onPointerMove={markHovered}
                   aria-label={
                     commandMode()
                       ? cmdTrigger()?.mode === 'command'
@@ -1156,18 +1213,18 @@ export function InputBar(props: InputBarProps) {
                               const service = () => c().serviceLabel || c().service;
                               return (
                                 <>
-                                  <span class="sf-autocomplete__name">/{c().name}</span>
-                                  <Show when={cItem().alias}>
-                                    <span class="sf-autocomplete__desc sf-autocomplete__alias">/{cItem().alias}</span>
-                                  </Show>
-                                  <Show when={c().argPlaceholder}>
-                                    <span class="sf-autocomplete__desc sf-autocomplete__arg">{c().argPlaceholder}</span>
-                                  </Show>
-                                  <Show when={service()}>
-                                    <void-badge size="sm" variant="outline">{service()}</void-badge>
-                                  </Show>
-                                  <void-spacer />
-                                  <span class="sf-autocomplete__desc" title={c().description}>{c().description}</span>
+                                  <CommandCardTile icon={c().serviceIcon} name={service() || c().name} />
+                                  <span class="sf-slash__command" title={[`/${c().name}`, argHint(c())].filter(Boolean).join(' ')}>
+                                    <span class="sf-autocomplete__name">/{c().name}</span>
+                                    <Show when={cItem().alias}>
+                                      <span class="sf-slash__hint sf-autocomplete__alias">/{cItem().alias}</span>
+                                    </Show>
+                                    <Show when={argHint(c())}>
+                                      {(hint) => <span class="sf-slash__hint sf-autocomplete__arg">{hint()}</span>}
+                                    </Show>
+                                  </span>
+                                  <span class="sf-slash__desc" title={c().description}>{c().description}</span>
+                                  <span class="sf-slash__app">{service()}</span>
                                 </>
                               );
                             }}

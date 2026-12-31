@@ -3128,16 +3128,101 @@ void-compose-input-suggestions > void-option[active] {
   font-weight: var(--void-weight-semibold, 600);
 }
 
+/* The slash command list (#workfort-design#720): rows of one height, six before it scrolls, in columns. */
+.sf-slash {
+  --sf-slash-row: 3.25rem;
+  --sf-slash-pad: 0.375rem;
+  max-block-size: calc(6 * var(--sf-slash-row) + 2 * var(--sf-slash-pad) + 2 * var(--void-float-border-width, 1px));
+  padding: var(--sf-slash-pad);
+  scroll-padding-block: var(--sf-slash-pad);
+  overscroll-behavior: contain;
+}
+.sf-slash > void-option {
+  box-sizing: border-box;
+  height: var(--sf-slash-row);
+  min-height: var(--sf-slash-row);
+  margin-inline: 0;
+  padding-block: 0;
+  gap: var(--void-space-3);
+  font-size: var(--void-text-base);
+  transition: none;
+}
+/* One highlight for the arrow keys and the mouse: pointing at a row marks it (input-bar.tsx), so :hover draws nothing. */
+.sf-slash > void-option:hover {
+  background: none;
+}
+.sf-slash > void-option[active] {
+  background: color-mix(in srgb, var(--void-color-text) 9%, var(--void-float-surface, var(--void-color-bg-elevated)));
+  border-color: transparent;
+  box-shadow: none;
+  font-weight: inherit;
+}
+.sf-slash .sf-command-card-tile {
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+  margin-top: 0;
+}
+.sf-slash__command {
+  display: flex;
+  align-items: baseline;
+  gap: var(--void-space-1);
+  min-width: 0;
+}
+.sf-slash__command > .sf-autocomplete__name {
+  font-size: inherit;
+  flex-shrink: 0;
+  max-width: 100%;
+  font-weight: var(--void-weight-semibold, 600);
+}
+.sf-slash__hint,
+.sf-slash__desc,
+.sf-slash__app {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--void-color-text-secondary);
+}
+.sf-slash__desc {
+  flex: 1;
+}
+.sf-slash__app {
+  flex-shrink: 0;
+  font-size: var(--void-text-sm);
+  text-align: end;
+}
+@media (min-width: 641px) {
+  .sf-slash {
+    left: var(--sf-slash-left); /* physical: viewport coordinates from input-bar.tsx */
+    top: auto;
+    bottom: calc(100dvh - var(--sf-slash-above) + var(--void-space-3));
+    box-sizing: border-box;
+    width: var(--sf-slash-width);
+    max-inline-size: none;
+    max-block-size: min(
+      calc(6 * var(--sf-slash-row) + 2 * var(--sf-slash-pad) + 2 * var(--void-float-border-width, 1px)),
+      calc(var(--sf-slash-above) - 2 * var(--void-space-3))
+    );
+  }
+  .sf-slash > void-option {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 13.25rem) minmax(0, 1fr) auto;
+  }
+}
+
 /* Forced colors paints transparent borders and drops shadows. */
 @media (forced-colors: active) {
   .sf-sidebar void-list-item,
   .sf-quick-switcher__list void-list-item,
-  void-compose-input-suggestions > void-option {
+  void-compose-input-suggestions > void-option,
+  .sf-slash > void-option {
     border-color: Canvas;
   }
   .sf-sidebar void-list-item[selected],
   .sf-quick-switcher__list void-list-item[selected],
-  void-compose-input-suggestions > void-option[active] {
+  void-compose-input-suggestions > void-option[active],
+  .sf-slash > void-option[active] {
     border-color: Highlight;
   }
   /* Voidable trims this padding to make room for its own Highlight bar, which
@@ -3674,13 +3759,6 @@ void-compose-input-suggestions > void-option[active] {
 
 /* Slash command results (#workfort#1416): a card only you see among the messages, or a snapshot
    shared to the channel (metadata.command_card). Same surface as alerts and question cards. */
-.sf-autocomplete__alias,
-.sf-autocomplete__arg {
-  flex-shrink: 0;
-}
-.sf-autocomplete__arg {
-  font-family: var(--void-font-mono);
-}
 /* A slash command's answer: a message from its app, with a tile for the avatar and a box for the text. */
 .sf-command-card-tile {
   display: flex;
