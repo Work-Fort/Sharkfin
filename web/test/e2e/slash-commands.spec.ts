@@ -384,6 +384,32 @@ for (const theme of ['dark', 'light']) {
     await expect(rows.nth(3).locator('.sf-armory__reason')).toHaveText('Needs Scope v0.30 or later');
     await expect(rows.nth(1).locator('.sf-armory__meta')).toHaveText('v0.3.0 by Kazatronics');
 
+    // 24px between the search and the list, and on a phone fields as tall as the buttons.
+    const spacing = () => card.evaluate((el) => {
+      const rect = (s: string) => el.querySelector(s)!.getBoundingClientRect();
+      const first = el.querySelector('.sf-armory__app')!;
+      const px = (n: number) => Math.round(n * 10) / 10;
+      return {
+        gap: px(rect('.sf-armory__app').top - rect('.sf-armory__controls').bottom),
+        inset: parseFloat(getComputedStyle(first).paddingTop),
+        search: [px(rect('.sf-armory__search').height), px(rect('.sf-armory__search input').height)],
+        category: [px(rect('.sf-armory__category').height), px(rect('.sf-armory__category select').height)],
+      };
+    });
+    const desktop = await spacing();
+    expect(desktop.gap).toBeCloseTo(24, 1);
+    expect(desktop.inset).toBe(0);
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(spacing).toEqual({ gap: 24, inset: 0, search: [44, 44], category: [44, 44] });
+    expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    if (test.info().project.name === 'chromium') {
+      await card.locator('.sf-command-card__head').evaluate((el) => el.scrollIntoView({ block: 'start' }));
+      mkdirSync(SHOTS, { recursive: true });
+      await page.screenshot({ path: join(SHOTS, `armory-390x844-${theme}.png`) });
+    }
+    await page.setViewportSize(size);
+
     // No horizontal overflow at the chat's width.
     expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     await shot(page, 'f-armory', theme);
@@ -470,8 +496,8 @@ test.describe('/quotas window names and resets', () => {
   }
 });
 
-test('SlashMenuShows52pxRowsAppIconsAndSharedHighlight', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
+/** Nine commands with app icons, more than the six rows the list shows. */
+async function installMenuCommands(page: Page) {
   await page.addInitScript(() => {
     const cmd = (name: string, description: string, service: string, serviceLabel: string, more = {}) =>
       ({ name, description, service, serviceLabel, serviceIcon: `/ui/test-icons/${service}.svg`, ...more });
@@ -505,6 +531,11 @@ test('SlashMenuShows52pxRowsAppIconsAndSharedHighlight', async ({ page }) => {
       body: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" fill="${color}"/><path d="${path}" fill="none" stroke="#fff" stroke-width="2"/></svg>`,
     });
   });
+}
+
+test('SlashMenuShows52pxRowsAppIconsAndSharedHighlight', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await installMenuCommands(page);
   await open(page, 'dark');
   await box(page).click();
   await page.keyboard.type('/');
@@ -618,17 +649,95 @@ test('SlashMenuShows52pxRowsAppIconsAndSharedHighlight', async ({ page }) => {
       await page.screenshot({ path: join(SHOTS, `slash-menu-1440x900-${theme}.png`) });
     }
   }
-  // A phone keeps the same rows, inside its screen.
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect.poll(async () => {
-    const r = (await list(page).boundingBox())!;
-    return r.x >= 0 && r.x + r.width <= 390;
-  }).toBe(true);
-  expect(await list(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-  await shot(page, 'slash-menu-phone', 'light');
-  await page.setViewportSize({ width: 1440, height: 900 });
-
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(box(page)).toHaveValue('/roster ');
+});
+
+test('PhoneSlashMenuUsesTwoLineRowsAboveComposer', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installMenuCommands(page);
+  await open(page, 'dark');
+  await box(page).click();
+  await page.keyboard.type('/');
+  await expect(options(page)).toHaveCount(9);
+  await expect(list(page)).toBeVisible();
+
+  const rows = await options(page).evaluateAll((els) => els.map((el) => {
+    const rect = (s: string) => {
+      const r = el.querySelector(s)!.getBoundingClientRect();
+      return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, middle: (r.top + r.bottom) / 2 };
+    };
+    const row = el.getBoundingClientRect();
+    const desc = el.querySelector('.sf-slash__desc')!;
+    return {
+      height: row.height,
+      middle: (row.top + row.bottom) / 2,
+      contentRight: row.right - parseFloat(getComputedStyle(el).paddingRight) - parseFloat(getComputedStyle(el).borderRightWidth),
+      tile: rect('.sf-command-card-tile'),
+      command: rect('.sf-slash__command'),
+      app: rect('.sf-slash__app'),
+      desc: rect('.sf-slash__desc'),
+      cut: desc.scrollWidth > desc.clientWidth,
+      hint: el.querySelector('.sf-autocomplete__arg')?.textContent ?? '',
+    };
+  }));
+  for (const row of rows) {
+    expect(row.height).toBeCloseTo(60, 1);
+    // Line 1: the command on the left, its app at the right edge.
+    expect(row.command.left).toBeGreaterThan(row.tile.right);
+    expect(row.app.left).toBeGreaterThanOrEqual(row.command.right);
+    expect(row.app.right).toBeCloseTo(row.contentRight, 0);
+    expect(row.app.top).toBeLessThan(row.command.bottom);
+    // Line 2: the description under both, from the command to the right edge.
+    expect(row.desc.top).toBeGreaterThanOrEqual(Math.max(row.command.bottom, row.app.bottom) - 0.5);
+    expect(row.desc.left).toBeCloseTo(row.command.left, 0);
+    expect(row.desc.right).toBeCloseTo(row.contentRight, 0);
+    // The icon is centred across both lines, and both lines in the row.
+    expect(Math.abs(row.tile.middle - row.middle)).toBeLessThanOrEqual(1);
+    expect(Math.abs((row.command.top + row.desc.bottom) / 2 - row.middle)).toBeLessThanOrEqual(1);
+  }
+  expect(rows[1].hint).toBe('team or agent');
+  expect(rows[1].cut).toBe(false); // "Show Hive agent roster summary" was cut to "Show Hiv..."
+
+  const frame = () => list(page).evaluate((el) => {
+    const s = getComputedStyle(el);
+    const compose = el.closest('void-compose-input')!.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    return {
+      left: Math.round(r.left - compose.left),
+      right: Math.round(r.right - compose.right),
+      gap: Math.round((compose.top - r.bottom) * 10) / 10,
+      inside: r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+      rows: Math.round(((el.clientHeight - parseFloat(s.paddingTop) - parseFloat(s.paddingBottom)) / 60) * 10) / 10,
+      scrolls: el.scrollHeight > el.clientHeight,
+      sideways: el.scrollWidth - el.clientWidth,
+    };
+  });
+  const placed = { left: 0, right: 0, gap: 8, inside: true, scrolls: true, sideways: 0 };
+  await expect.poll(frame).toEqual({ ...placed, rows: 6 });
+  if (test.info().project.name === 'chromium') {
+    mkdirSync(SHOTS, { recursive: true });
+    for (const theme of ['dark', 'light']) {
+      await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+      await page.waitForTimeout(500); // colours fade
+      await page.screenshot({ path: join(SHOTS, `slash-menu-390x844-${theme}.png`) });
+    }
+  }
+
+  // An open keyboard leaves less room: fewer rows, still inside the screen and off the composer.
+  await page.setViewportSize({ width: 390, height: 420 });
+  await expect.poll(frame).toMatchObject(placed);
+  const short = await frame();
+  expect(short.rows).toBeLessThan(6);
+  expect(short.rows).toBeGreaterThan(1);
+  if (test.info().project.name === 'chromium') await page.screenshot({ path: join(SHOTS, 'slash-menu-390x420-light.png') });
+  // The arrow keys bring the last row into view.
+  await page.keyboard.press('ArrowUp');
+  await expect(options(page).nth(8)).toHaveAttribute('active', '');
+  await expect.poll(async () => {
+    const l = (await list(page).boundingBox())!;
+    const o = (await options(page).nth(8).boundingBox())!;
+    return o.y >= l.y && o.y + o.height <= l.y + l.height;
+  }).toBe(true);
 });
