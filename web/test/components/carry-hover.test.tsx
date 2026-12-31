@@ -58,6 +58,24 @@ describe.each(Object.entries(KINDS))('a hover that began before %s was mounted',
     expect(isOpen()).toBe(true);
   });
 
+  it('closes it again when the pointer goes elsewhere, without a mouseout', async () => {
+    pointer(trigger(), 'pointerover', 'mouse');
+    mount();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(isOpen()).toBe(true);
+    pointer(document.body, 'pointermove', 'mouse');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(isOpen()).toBe(false);
+  });
+
+  it('stays open while the pointer moves on it', async () => {
+    pointer(trigger(), 'pointerover', 'mouse');
+    mount();
+    pointer(trigger(), 'pointermove', 'mouse');
+    await vi.advanceTimersByTimeAsync(800);
+    expect(isOpen()).toBe(true);
+  });
+
   it.each([
     ['the pointer has left', ['pointerover', 'pointerout'], 'mouse'],
     ['the pointer was elsewhere', [], 'mouse'],
