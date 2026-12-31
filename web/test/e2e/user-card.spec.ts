@@ -428,7 +428,9 @@ test.describe('mention cards', () => {
         await page.setViewportSize({ width, height: 1400 });
         await openRoom(page, host);
         const text = rowWith(page, 'Plan for').locator('.sf-msg__text');
-        await expect(text.locator('void-hover-card')).toHaveCount(19);
+        await expect(text.locator('.sf-mention[tabindex]')).toHaveCount(19);
+        // The cards are mounted once the pointer reaches the message.
+        await expect(text.locator('void-hover-card')).toHaveCount(0);
 
         /** Every line of text and every mention, placed within the message, with the mention's look. */
         const snapshot = () =>
@@ -454,6 +456,10 @@ test.describe('mention cards', () => {
             return { boxes, copied };
           });
 
+        const unmounted = await snapshot();
+        await rowWith(page, 'Plan for').hover({ position: { x: 3, y: 3 } });
+        await expect(text.locator('void-hover-card')).toHaveCount(19);
+        await page.mouse.move(0, 0);
         const closed = await snapshot();
         await text.locator('.sf-mention', { hasText: '@card-viewer' }).first().hover();
         await expect(card(page)).toBeVisible();
@@ -471,6 +477,7 @@ test.describe('mention cards', () => {
         const plain = await snapshot();
 
         expect(plain.copied).toContain('Ask @mcard, (@card-viewer), @agent-mcard-two or @mcard-idle.');
+        expect(unmounted).toEqual(plain);
         expect(closed).toEqual(plain);
         expect(opened.boxes).toEqual(plain.boxes);
         // The card's text is left out. Chromium still ends the line after a mention whose card is open.

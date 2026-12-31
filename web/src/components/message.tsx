@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createEffect, createMemo, createSignal, onSettled, type Accessor } from 'solid-js';
+import { For, Show, createEffect, createMemo, createSignal, onSettled, untrack, type Accessor } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type {
   Attachment,
@@ -27,7 +27,8 @@ import { BROADCAST_MENTIONS, bodyMentionsUser, parseMessageSegments, sameSegment
 import { splitTimestamps } from '../lib/timestamps';
 import { isBotType } from '../lib/identity-type';
 import { QUICK_REACTIONS, groupSelector } from '../lib/reactions';
-import { voidEvents } from '../lib/void-events';
+import { domEvent, voidEvents } from '../lib/void-events';
+import { LazyTooltip } from './lazy-tooltip';
 import { focusEmojiSearch } from '../lib/emoji-search';
 import { markEmojis, sameEmojiSpans, splitEmojis, unmarkEmojis } from '../lib/custom-media';
 import type { CustomMediaStore } from '../stores/custom-media';
@@ -85,16 +86,13 @@ function parseAlertBody(body: string): ParsedAlert | null {
 }
 
 /** A timestamp written in a message, shown in the viewer's timezone. */
-function InlineTimestamp(props: { value: string }) {
+function InlineTimestamp(props: { value: string; ready: boolean }) {
   return (
-    <void-tooltip side="top" align="center" class="sf-timestamp-tooltip">
-      <void-tooltip-trigger>
-        <time class="sf-timestamp" datetime={props.value} tabindex={0}>
-          {formatLocalizedTimestamp(props.value)}
-        </time>
-      </void-tooltip-trigger>
-      <void-tooltip-content>{formatTimestampTooltip(props.value)}</void-tooltip-content>
-    </void-tooltip>
+    <LazyTooltip ready={props.ready} text={formatTimestampTooltip(props.value)} class="sf-timestamp-tooltip">
+      <time class="sf-timestamp" datetime={props.value} tabindex={0}>
+        {formatLocalizedTimestamp(props.value)}
+      </time>
+    </LazyTooltip>
   );
 }
 
@@ -104,6 +102,8 @@ interface MessageProps {
   /** Per-channel message seq; used for references and permalinks (falls back to messageId). */
   messageSeq?: number;
   highlighted?: boolean;
+  /** Mount the action bar, tooltips and cards now: the keyboard may reach this message next. */
+  primed?: boolean;
   from: string;
   fromType?: string;
   /** The sender's live record (presence and current metadata). */
@@ -193,6 +193,23 @@ export function Message(props: MessageProps) {
       return () => notify(false, msgEl);
     },
   );
+
+  // The action bar, tooltips and hover cards are most of a message's elements, and only the message in use shows them:
+  // they are mounted when the pointer or focus first gets here, and stay.
+  const [reached, setReached] = createSignal(false);
+  const interactive = createMemo<boolean>((was) => Boolean(was || reached() || props.primed));
+  function reach() {
+    if (untrack(interactive)) return;
+    const focused = document.activeElement;
+    setReached(true);
+    if (!(focused instanceof HTMLElement) || !msgEl.contains(focused)) return;
+    // Its tooltip or card is put around the focused element, which moves it and so takes its focus. After the update.
+    queueMicrotask(() => {
+      if (document.activeElement !== focused && focused.isConnected) focused.focus({ preventScroll: true });
+    });
+  }
+  const onEnter = domEvent('pointerenter', reach);
+  const onFocusIn = domEvent('focusin', reach);
 
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   const messageRef = () => ({ seq: props.messageSeq, id: props.messageId });
@@ -294,12 +311,9 @@ export function Message(props: MessageProps) {
       </time>
     );
     return (
-      <Show when={fullTime()} fallback={timeEl()}>
-        <void-tooltip side="top" align="center" class="sf-msg__time-tooltip">
-          <void-tooltip-trigger>{timeEl()}</void-tooltip-trigger>
-          <void-tooltip-content>{fullTime()}</void-tooltip-content>
-        </void-tooltip>
-      </Show>
+      <LazyTooltip ready={interactive()} text={fullTime()} class="sf-msg__time-tooltip">
+        {timeEl()}
+      </LazyTooltip>
     );
   };
 
@@ -327,45 +341,50 @@ export function Message(props: MessageProps) {
     align: 'start' | 'end',
     triggerClass: string | undefined,
     triggerContent: JSX.Element,
-  ) => (
-    <void-popover
-      class="sf-msg__react-popover"
-      side="top"
-      align={align}
-      close-on-select
-      ref={voidEvents('void-popover', {
-        'void-open': (e) => {
-          setOpen(true);
-          focusEmojiSearch(e.currentTarget as HTMLElement);
-        },
-        'void-close': () => setOpen(false),
-      })}
-    >
-      <void-popover-trigger>
-        <void-button
-          class={triggerClass}
-          size="sm"
-          variant="ghost"
-          aria-label="Add reaction"
-          title="Add reaction"
+  ) => {
+    const trigger = (
+      <void-button
+        class={triggerClass}
+        size="sm"
+        variant="ghost"
+        aria-label="Add reaction"
+        title="Add reaction"
+      >
+        {triggerContent}
+      </void-button>
+    );
+    return (
+      <Show when={interactive()} fallback={trigger}>
+        <void-popover
+          class="sf-msg__react-popover"
+          side="top"
+          align={align}
+          close-on-select
+          ref={voidEvents('void-popover', {
+            'void-open': (e) => {
+              setOpen(true);
+              focusEmojiSearch(e.currentTarget as HTMLElement);
+            },
+            'void-close': () => setOpen(false),
+          })}
         >
-          {triggerContent}
-        </void-button>
-      </void-popover-trigger>
-      <void-popover-content>
-        <Show when={isOpen()}>
-          <EmojiPicker
-            size="sm"
-            quick={QUICK_REACTIONS}
-            customMedia={props.customMedia}
-            onSelect={(picked) => {
-              if (props.messageId != null) props.onToggleReaction?.(props.messageId, pickedSelector(picked));
-            }}
-          />
-        </Show>
-      </void-popover-content>
-    </void-popover>
-  );
+          <void-popover-trigger>{trigger}</void-popover-trigger>
+          <void-popover-content>
+            <Show when={isOpen()}>
+              <EmojiPicker
+                size="sm"
+                quick={QUICK_REACTIONS}
+                customMedia={props.customMedia}
+                onSelect={(picked) => {
+                  if (props.messageId != null) props.onToggleReaction?.(props.messageId, pickedSelector(picked));
+                }}
+              />
+            </Show>
+          </void-popover-content>
+        </void-popover>
+      </Show>
+    );
+  };
   const isSelfMentioned = createMemo(() => {
     const me = props.currentUsername;
     if (!me || props.from === me) return false;
@@ -412,6 +431,7 @@ export function Message(props: MessageProps) {
             return (
               <Show when={hasCard()} fallback={pill()}>
                 <MentionHoverCard
+                  ready={interactive()}
                   name={seg.value}
                   // A username wins over a handle of the same name, as on the server.
                   handle={isUser() ? undefined : handle()}
@@ -459,7 +479,7 @@ export function Message(props: MessageProps) {
             <For each={splitTimestamps(seg.value)}>
               {(part) =>
                 part.type === 'timestamp' ? (
-                  <InlineTimestamp value={part.value} />
+                  <InlineTimestamp value={part.value} ready={interactive()} />
                 ) : ctx?.inLink ? (
                   <>{part.value}</>
                 ) : (
@@ -475,7 +495,11 @@ export function Message(props: MessageProps) {
 
   return (
     <div
-      ref={(el) => (msgEl = el)}
+      ref={(el) => {
+        msgEl = el;
+        onEnter(el);
+        onFocusIn(el);
+      }}
       class={`sf-msg${props.continuation ? ' sf-msg--cont' : ''}${
         props.highlighted ? ' sf-msg--highlighted' : ''
       }${props.infoActive ? ' sf-msg--info-active' : ''}${
@@ -501,6 +525,7 @@ export function Message(props: MessageProps) {
             when={props.continuation}
             fallback={
               <UserHoverCard
+                ready={interactive()}
                 username={props.from}
                 type={props.fromType}
                 user={props.sender}
@@ -529,6 +554,7 @@ export function Message(props: MessageProps) {
           <div class="sf-msg__header">
             {/* Hover only: the avatar beside it is the keyboard stop. */}
             <UserHoverCard
+              ready={interactive()}
               username={props.from}
               type={props.fromType}
               user={props.sender}
@@ -633,6 +659,7 @@ export function Message(props: MessageProps) {
                     snapshotAt={card().fetched_at ?? props.sentAt}
                     sharedBy={
                       <UserHoverCard
+                        ready={interactive()}
                         username={props.from}
                         type={props.fromType}
                         user={props.sender}
@@ -750,12 +777,9 @@ export function Message(props: MessageProps) {
                   </void-reaction>
                 );
                 return (
-                  <Show when={tooltipText()} fallback={pill()}>
-                    <void-tooltip side="top" align="center">
-                      <void-tooltip-trigger>{pill()}</void-tooltip-trigger>
-                      <void-tooltip-content>{tooltipText()}</void-tooltip-content>
-                    </void-tooltip>
-                  </Show>
+                  <LazyTooltip ready={interactive()} text={tooltipText()}>
+                    {pill()}
+                  </LazyTooltip>
                 );
               }}
             </For>
@@ -766,115 +790,117 @@ export function Message(props: MessageProps) {
         </Show>
       </div>
       <div class="sf-msg__actions-col">
-        <div class="sf-msg__actions" role="toolbar" aria-label="Message actions">
-          <Show when={canInteractReactions()}>
-            {renderReactionPicker(
-              actionPickerOpen,
-              setActionPickerOpen,
-              'end',
-              undefined,
-              <svg class="sf-msg__react-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="8" cy="8" r="6.25" />
-                <circle cx="5.8" cy="6.6" r="0.65" fill="currentColor" stroke="none" />
-                <circle cx="10.2" cy="6.6" r="0.65" fill="currentColor" stroke="none" />
-                <path d="M5.4 9.7c.65 1 1.55 1.55 2.6 1.55s1.95-.55 2.6-1.55" />
-              </svg>,
-            )}
-          </Show>
-          <Show when={hasText()}>
-            <void-button
-              size="sm"
-              variant="ghost"
-              aria-label="Copy message text"
-              ref={voidEvents('void-button', { 'void-click': () => copyWithFeedback('text', props.body) })}
-            >
-              {copiedAction() === 'text' ? 'Copied' : 'Copy'}
-            </void-button>
-          </Show>
-          <Show when={props.channel && props.messageId != null}>
-            <void-popover
-              class="sf-msg__reply-popover"
-              side="bottom"
-              align="end"
-              close-on-select
-              ref={voidEvents('void-popover', {
-                'void-open': () => setReplyMenuOpen(true),
-                'void-close': () => setReplyMenuOpen(false),
-              })}
-            >
-              <void-popover-trigger>
-                <void-button
-                  size="sm"
-                  variant="ghost"
-                  aria-label="Reply options"
-                >
-                  <Show when={copiedAction() !== 'link'} fallback="Copied">
-                    {/* In an element: older Voidable themes take a labelled button whose only child element is an svg for
-                        an icon button, whatever text is beside it, and drop its padding. */}
-                    <span>Reply</span>
-                    <svg class="sf-msg__chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M4.5 6.25 8 9.75l3.5-3.5" />
-                    </svg>
-                  </Show>
-                </void-button>
-              </void-popover-trigger>
-              <void-popover-content>
-                <Show when={replyMenuOpen()}>
-                  <void-menu
-                    class="sf-msg__reply-menu"
-                    open
+        <Show when={interactive()}>
+          <div class="sf-msg__actions" role="toolbar" aria-label="Message actions">
+            <Show when={canInteractReactions()}>
+              {renderReactionPicker(
+                actionPickerOpen,
+                setActionPickerOpen,
+                'end',
+                undefined,
+                <svg class="sf-msg__react-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.25" />
+                  <circle cx="5.8" cy="6.6" r="0.65" fill="currentColor" stroke="none" />
+                  <circle cx="10.2" cy="6.6" r="0.65" fill="currentColor" stroke="none" />
+                  <path d="M5.4 9.7c.65 1 1.55 1.55 2.6 1.55s1.95-.55 2.6-1.55" />
+                </svg>,
+              )}
+            </Show>
+            <Show when={hasText()}>
+              <void-button
+                size="sm"
+                variant="ghost"
+                aria-label="Copy message text"
+                ref={voidEvents('void-button', { 'void-click': () => copyWithFeedback('text', props.body) })}
+              >
+                {copiedAction() === 'text' ? 'Copied' : 'Copy'}
+              </void-button>
+            </Show>
+            <Show when={props.channel && props.messageId != null}>
+              <void-popover
+                class="sf-msg__reply-popover"
+                side="bottom"
+                align="end"
+                close-on-select
+                ref={voidEvents('void-popover', {
+                  'void-open': () => setReplyMenuOpen(true),
+                  'void-close': () => setReplyMenuOpen(false),
+                })}
+              >
+                <void-popover-trigger>
+                  <void-button
                     size="sm"
+                    variant="ghost"
                     aria-label="Reply options"
-                    ref={voidEvents('void-menu', {
-                      'void-select': (e) => {
-                        const action = e.detail?.value;
-                        if (action === 'insert' && props.onInsertReference) {
-                          props.onInsertReference(formatReplyReference(props.from, props.channel!, messageRef(), replyTo()));
-                        } else if (action === 'insert-sender' && props.onInsertReference) {
-                          props.onInsertReference(formatReplyReference(props.from, props.channel!, messageRef()));
-                        } else if (action === 'copy') {
-                          copyWithFeedback('link', buildMessagePermalink(props.channel!, messageRef()));
-                        } else if (action === 'info') {
-                          props.onShowInfo?.(props.messageId!);
-                        } else if (action === 'references') {
-                          props.onShowReferences?.(props.messageId!);
-                        }
-                      },
-                    })}
                   >
-                    <void-menu-content>
-                      <Show when={props.onInsertReference}>
-                        <void-menu-item value="insert">Put in message</void-menu-item>
-                        <Show when={replyToOthers()}>
-                          <void-menu-item value="insert-sender">Reply to @{props.from} only</void-menu-item>
+                    <Show when={copiedAction() !== 'link'} fallback="Copied">
+                      {/* In an element: older Voidable themes take a labelled button whose only child element is an svg for
+                          an icon button, whatever text is beside it, and drop its padding. */}
+                      <span>Reply</span>
+                      <svg class="sf-msg__chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4.5 6.25 8 9.75l3.5-3.5" />
+                      </svg>
+                    </Show>
+                  </void-button>
+                </void-popover-trigger>
+                <void-popover-content>
+                  <Show when={replyMenuOpen()}>
+                    <void-menu
+                      class="sf-msg__reply-menu"
+                      open
+                      size="sm"
+                      aria-label="Reply options"
+                      ref={voidEvents('void-menu', {
+                        'void-select': (e) => {
+                          const action = e.detail?.value;
+                          if (action === 'insert' && props.onInsertReference) {
+                            props.onInsertReference(formatReplyReference(props.from, props.channel!, messageRef(), replyTo()));
+                          } else if (action === 'insert-sender' && props.onInsertReference) {
+                            props.onInsertReference(formatReplyReference(props.from, props.channel!, messageRef()));
+                          } else if (action === 'copy') {
+                            copyWithFeedback('link', buildMessagePermalink(props.channel!, messageRef()));
+                          } else if (action === 'info') {
+                            props.onShowInfo?.(props.messageId!);
+                          } else if (action === 'references') {
+                            props.onShowReferences?.(props.messageId!);
+                          }
+                        },
+                      })}
+                    >
+                      <void-menu-content>
+                        <Show when={props.onInsertReference}>
+                          <void-menu-item value="insert">Put in message</void-menu-item>
+                          <Show when={replyToOthers()}>
+                            <void-menu-item value="insert-sender">Reply to @{props.from} only</void-menu-item>
+                          </Show>
                         </Show>
-                      </Show>
-                      <void-menu-item value="copy">Copy link to clipboard</void-menu-item>
-                      <Show when={props.onShowReferences && props.messageSeq}>
-                        <void-menu-item value="references">References</void-menu-item>
-                      </Show>
-                      <Show when={props.onShowInfo}>
-                        <void-menu-item value="info">Message info</void-menu-item>
-                      </Show>
-                    </void-menu-content>
-                  </void-menu>
-                </Show>
-              </void-popover-content>
-            </void-popover>
-          </Show>
-          <Show
-            when={
-              props.showChannelTag &&
-              props.channel &&
-              props.onNavigateDeepLink &&
-              (props.messageSeq || props.messageId != null)
-            }
-          >
-            <void-button size="sm" variant="ghost" aria-label="View in channel" ref={voidEvents('void-button', { 'void-click': openInChannel })}>
-              View
-            </void-button>
-          </Show>
-        </div>
+                        <void-menu-item value="copy">Copy link to clipboard</void-menu-item>
+                        <Show when={props.onShowReferences && props.messageSeq}>
+                          <void-menu-item value="references">References</void-menu-item>
+                        </Show>
+                        <Show when={props.onShowInfo}>
+                          <void-menu-item value="info">Message info</void-menu-item>
+                        </Show>
+                      </void-menu-content>
+                    </void-menu>
+                  </Show>
+                </void-popover-content>
+              </void-popover>
+            </Show>
+            <Show
+              when={
+                props.showChannelTag &&
+                props.channel &&
+                props.onNavigateDeepLink &&
+                (props.messageSeq || props.messageId != null)
+              }
+            >
+              <void-button size="sm" variant="ghost" aria-label="View in channel" ref={voidEvents('void-button', { 'void-click': openInChannel })}>
+                View
+              </void-button>
+            </Show>
+          </div>
+        </Show>
       </div>
     </div>
   );

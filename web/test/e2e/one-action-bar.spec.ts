@@ -29,7 +29,9 @@ const visibleBars = (page: Page) =>
   page.locator('.sf-msg').evaluateAll((msgs) =>
     msgs
       .filter((m) => {
-        const bar = m.querySelector('.sf-msg__actions')!;
+        // Not there until the message is first hovered or focused.
+        const bar = m.querySelector('.sf-msg__actions');
+        if (!bar) return false;
         const s = getComputedStyle(bar);
         return bar.getClientRects().length > 0 && s.visibility === 'visible' && s.opacity !== '0';
       })

@@ -14,8 +14,12 @@ import {
 function renderInto(component: () => any) {
   const container = document.createElement('div');
   render(component, container);
+  // As a user would before using a message: its action bar, tooltips and cards are mounted then.
+  for (const row of container.querySelectorAll('.sf-msg')) reach(row);
   return container;
 }
+
+const reach = (row: Element) => row.dispatchEvent(new Event('pointerenter'));
 
 describe('Message', () => {
   it('renders author, time with full-timestamp tooltip, and body', () => {
@@ -846,5 +850,65 @@ describe('Message scoped package paths', () => {
     expect(el.querySelectorAll('.sf-mention').length).toBe(1);
     expect(el.querySelector('.sf-mention--self')?.textContent).toBe('@kazw');
     expect(el.querySelector('.sf-msg--mentioned')).toBeTruthy();
+  });
+});
+
+describe('Message parts mounted on demand', () => {
+  const PARTS = '.sf-msg__actions, void-popover, void-tooltip, void-hover-card';
+  function show(extra: { primed?: boolean } = {}) {
+    const el = document.createElement('div');
+    document.body.append(el);
+    const dispose = render(() => (
+      <Message
+        channel="sharkfin"
+        messageId={7}
+        from="alice"
+        body="due 2026-03-15T09:14:00Z, @bob"
+        sentAt="2026-03-15T09:14:27Z"
+        currentUsername="kazw"
+        knownUsers={new Set(['bob'])}
+        usersByName={new Map([['bob', { username: 'bob', online: true } as any]])}
+        canReact
+        onToggleReaction={() => {}}
+        reactions={[{ emoji: '👍', count: 1, users: ['bob'] }]}
+        {...extra}
+      />
+    ), el);
+    return { el, row: el.querySelector('.sf-msg')!, done: () => { dispose(); el.remove(); } };
+  }
+
+  it('leaves the action bar, tooltips and cards out until the pointer reaches the message', () => {
+    const { el, row, done } = show();
+    expect(el.querySelectorAll(PARTS)).toHaveLength(0);
+    const kept = [...el.querySelectorAll('time, void-avatar, void-reaction, .sf-mention, .sf-msg__react-add')];
+    expect(kept).toHaveLength(6);
+
+    reach(row);
+    expect(el.querySelector('.sf-msg__actions')).toBeTruthy();
+    // Sent time, written time and reaction; avatar, author and mention; reaction bar, action bar and Reply.
+    expect(el.querySelectorAll('void-tooltip')).toHaveLength(3);
+    expect(el.querySelectorAll('void-hover-card')).toHaveLength(3);
+    expect(el.querySelectorAll('void-popover')).toHaveLength(3);
+    // Put around the same elements, not around new ones.
+    for (const node of kept) expect(row.contains(node), node.outerHTML).toBe(true);
+    done();
+  });
+
+  it('mounts them on focus too, and the focused element keeps its focus', async () => {
+    const { el, done } = show();
+    const time = el.querySelector<HTMLElement>('.sf-msg__time')!;
+    time.focus();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(time.closest('void-tooltip')).toBeTruthy();
+    expect(document.activeElement).toBe(time);
+    done();
+  });
+
+  it('has them from the start when primed', () => {
+    const { el, done } = show({ primed: true });
+    expect(el.querySelector('.sf-msg__actions')).toBeTruthy();
+    expect(el.querySelectorAll('void-tooltip')).toHaveLength(3);
+    done();
   });
 });
