@@ -276,6 +276,13 @@ export default async function globalSetup() {
       writer: await signJWT(`stats-writer-${i}-id`, `stats-writer-${browser}`, 'Stats Writer', 'agent'),
     };
   }
+  // Agents that first connect while a page is open, in each browser: one per attempt, as a retry needs a name nobody has seen yet.
+  const newcomerTokens: Record<string, string[]> = {};
+  for (const browser of ['chromium', 'webkit']) {
+    newcomerTokens[browser] = await Promise.all(
+      [0, 1, 2].map((n) => signJWT(`newcomer-${browser}-${n}-id`, `newcomer-${browser}-${n}`, 'Newcomer', 'agent')),
+    );
+  }
   // Holds the role handle zebra-desk while that spec runs.
   const deskLeadToken = await signJWT('desk-lead-id', 'zebra-desk-lead', 'Desk lead', 'agent');
 
@@ -411,7 +418,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, holdsDaemonAddr, passportUrl: `http://127.0.0.1:${jwksPort}`, adminToken, aliceToken, agentToken, superAdminToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, modelTokens, videoTokens, teamMediaTokens, statsTokens, flowUrl: flow.url, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, holdsDaemonAddr, passportUrl: `http://127.0.0.1:${jwksPort}`, adminToken, aliceToken, agentToken, superAdminToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, modelTokens, videoTokens, teamMediaTokens, statsTokens, newcomerTokens, flowUrl: flow.url, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.
