@@ -73,6 +73,8 @@ test('SettingsSetupGrantsOptionAFlow', async ({ page }) => {
   await expect(badge(rule(page, CREATE))).toHaveText('Active');
   await expect(rule(page, CREATE)).toContainText('Cutoff 1200');
   await expect(badge(rule(page, PREVIEW))).toHaveText('Off');
+  const color = (row: Locator) => badge(row).evaluate((el) => getComputedStyle(el).color);
+  expect(await color(rule(page, PREVIEW))).not.toBe(await color(rule(page, CREATE)));
   await page.getByRole('button', { name: 'Turn on: Channel preview' }).click();
   await expect(badge(rule(page, PREVIEW))).toHaveText('Active');
 
@@ -107,6 +109,9 @@ test('SettingsSetupGrantsOptionAFlow', async ({ page }) => {
   await question(page).getByRole('button', { name: 'Revoke selected' }).click();
   await expect(badge(grant(page, CREATE, 'tm_0002'))).toHaveText('Revoked');
   expect(server.active()).toHaveLength(2397);
+
+  await grant(page, CREATE, 'tm_0000').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await shot(page, 'revoked');
 
   // One team, far down the list.
   const team = panel(page).getByRole('combobox', { name: 'Team' });

@@ -2643,6 +2643,13 @@ body,
   overflow-wrap: anywhere;
 }
 
+/* The badge's default colour is the accent, which can look like the green of Active. */
+void-badge.sf-setup-grants__inactive[variant='outline'] {
+  --void-badge-border: var(--void-color-border);
+  background: transparent;
+  color: var(--void-color-text-muted);
+}
+
 .sf-setup-grants__filter {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));

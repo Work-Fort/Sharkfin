@@ -300,7 +300,12 @@ export function SetupGrantsSettings(props: {
                         </Show>
                       </span>
                       <span class="sf-directory__actions">
-                        <void-badge size="sm" variant="outline" color={ruleBadge(ruleOf(op)).color}>
+                        <void-badge
+                          size="sm"
+                          variant="outline"
+                          color={ruleBadge(ruleOf(op)).color}
+                          class={ruleBadge(ruleOf(op)) === OFF ? 'sf-setup-grants__inactive' : undefined}
+                        >
                           {ruleBadge(ruleOf(op)).label}
                         </void-badge>
                         <void-button
@@ -418,7 +423,12 @@ export function SetupGrantsSettings(props: {
                         </span>
                       </span>
                       <span class="sf-directory__actions">
-                        <void-badge size="sm" variant="outline" color={grant().state === 'active' ? 'success' : 'default'}>
+                        <void-badge
+                          size="sm"
+                          variant="outline"
+                          color={grant().state === 'active' ? 'success' : 'default'}
+                          class={grant().state === 'active' ? undefined : 'sf-setup-grants__inactive'}
+                        >
                           {grant().state === 'active' ? 'Active' : 'Revoked'}
                         </void-badge>
                         <Show when={grant().state === 'active'}>
