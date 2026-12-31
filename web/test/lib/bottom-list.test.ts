@@ -73,6 +73,8 @@ function setup(heights: number[], loadOlder?: () => void) {
       Object.defineProperty(e, 'pointerType', { value: pointerType });
       (i === null ? document.body : rows[i]!).dispatchEvent(e);
     },
+    /** A row is on its way out and no longer counts, as an answered card. */
+    leave: (i: number) => rows[i]!.classList.remove('row'),
     stop: watch.stop,
   };
 }
@@ -132,6 +134,26 @@ describe('watchBottomList', () => {
     expect(list.scroller.scrollTop).toBe(560);
     list.stop();
     vi.useRealTimers();
+  });
+
+  it('does not hold the row that comes under a resting mouse when the one it was on goes', () => {
+    const list = setup([200, 200, 200, 200]);
+    list.mouse(3);
+    // Folded up within one frame, as with reduced motion or on a busy machine: the row above is under the mouse at once.
+    document.elementFromPoint = () => list.scroller.firstElementChild!.children[2]!;
+    try {
+      list.leave(3);
+      list.sizes[3] = 0;
+      list.frame();
+      expect(list.atEnd()).toBe(true);
+      list.sizes[2] = 260;
+      list.frame();
+      expect(list.atEnd()).toBe(true);
+      expect(list.topOf(2)).toBe(40);
+    } finally {
+      delete (document as Partial<Document>).elementFromPoint;
+      list.stop();
+    }
   });
 
   it('lets the wheel scroll away from the row under the mouse while the list changes', () => {

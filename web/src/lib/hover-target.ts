@@ -68,6 +68,8 @@ export function watchHoverTarget(scroller: HTMLElement, opts: HoverTargetOptions
   return {
     current: () => current,
     recheck,
+    /** The target went for good. What comes under the resting pointer instead isn't the reader's until they move. */
+    release: () => set(null),
     /** After the list changed: the target may have gone. */
     check(): void {
       if (current && !(current.isConnected && opts.targetOf(current) === current)) recheck();
