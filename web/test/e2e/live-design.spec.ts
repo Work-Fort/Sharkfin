@@ -331,7 +331,7 @@ test('an ended web page without a picture says so', async ({ page }) => {
   await end(pcb, id);
   await open(page, channel);
   await card(page, 'Order page').getByRole('button', { name: 'Open' }).click();
-  await expect(pane(page).getByText('This page is no longer running')).toBeVisible();
+  await expect(pane(page).getByText('This page is no longer running.')).toBeVisible();
 });
 
 test('pictures for the design review', async ({ page, browser }) => {

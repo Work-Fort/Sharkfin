@@ -705,6 +705,20 @@ void-drawer .sf-sidebar__order-error {
   block-size: 2.5rem;
   opacity: 0.5;
 }
+.sf-design-view__note {
+  display: grid;
+  justify-items: center;
+  gap: var(--void-space-3);
+  max-inline-size: 24rem;
+  margin: 0;
+  padding: var(--void-space-4);
+  font-size: var(--void-text-base);
+  text-align: center;
+  text-wrap: balance;
+}
+.sf-design-view__note > p {
+  margin: 0;
+}
 .sf-design-view__model {
   container-type: size;
 }
@@ -787,7 +801,8 @@ void-drawer .sf-sidebar__order-error {
   }
   .sf-design-pane__button,
   .sf-design-menu__button,
-  .sf-design-card__open {
+  .sf-design-card__open,
+  .sf-design-view__note > void-button {
     min-inline-size: 44px;
     min-block-size: 44px;
   }
