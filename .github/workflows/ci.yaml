@@ -120,12 +120,22 @@ jobs:
       - run: pnpm --filter @workfort/sharkfin-ui build
 
   web-e2e:
+    name: web-e2e (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
-        project: [chromium, webkit]
+        include:
+          - project: chromium
+            name: chromium
+          # All of it in one job runs into the 45 minutes below.
+          - project: webkit
+            name: webkit-1
+            shard: --shard=1/2
+          - project: webkit
+            name: webkit-2
+            shard: --shard=2/2
     steps:
       - uses: actions/checkout@v6
       - uses: jdx/mise-action@v3
@@ -145,13 +155,13 @@ jobs:
       - run: pnpm --dir web exec playwright install --with-deps ${{ matrix.project }}
         timeout-minutes: 15
       # playwright.config.ts stops a hung run after 45 minutes, before this limit and the job's.
-      # No "--" before --project: pnpm would pass it on, and Playwright would then ignore the option.
-      - run: pnpm --filter @workfort/sharkfin-ui test:e2e --project=${{ matrix.project }}
+      # No "--" before --project or --shard: pnpm would pass it on, and Playwright would then ignore the options.
+      - run: pnpm --filter @workfort/sharkfin-ui test:e2e --project=${{ matrix.project }} ${{ matrix.shard }}
         timeout-minutes: 50
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: web-e2e-results-${{ matrix.project }}
+          name: web-e2e-results-${{ matrix.name }}
           path: web/test-results/
           if-no-files-found: ignore
 
