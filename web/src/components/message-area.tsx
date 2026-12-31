@@ -18,7 +18,7 @@ import { PendingMessages } from './pending-messages';
 import { watchLongPress } from '../lib/long-press';
 import { createNarrowPane } from '../lib/pane-layout';
 import { mouseInput, touchInput, watchTouchInput } from '../lib/touch-input';
-import { voidEvents } from '../lib/void-events';
+import { domEvent, voidEvents } from '../lib/void-events';
 import type { JSX } from '@solidjs/web';
 import { holdTargetOf } from '../lib/holds';
 import type { HoldStore } from '../stores/holds';
@@ -697,6 +697,19 @@ export function MessageArea(props: MessageAreaProps) {
   const messagesByKey = createMemo(() => new Map<number | Msg, Msg>(props.messages.map((m) => [m.id ?? m, m])));
   const rows = createMemo(() => [...messagesByKey().keys()]);
 
+  // Messages the keyboard can get to with its next step, from another message or from outside the list: a message mounts
+  // its action bar when it is reached, which is too late for Shift+Tab to stop at.
+  const [focusedId, setFocusedId] = createSignal<number | null>(null);
+  const onFocusIn = domEvent('focusin', (e) => {
+    const id = Number((e.target as Element).closest<HTMLElement>('.sf-msg[data-message-id]')?.dataset.messageId);
+    if (id) setFocusedId(id);
+  });
+  const primed = createMemo(() => {
+    const keys = rows();
+    const at = keys.indexOf(focusedId() ?? -1);
+    return new Set([keys[0], keys[keys.length - 1], ...(at < 0 ? [] : [keys[at - 1], keys[at], keys[at + 1]])]);
+  });
+
   /** Ephemeral rows by the message they follow (null: before every message). */
   const ephemeralAfter = createMemo(() => {
     const map = new Map<number | Msg | null, EphemeralRow[]>();
@@ -1035,7 +1048,13 @@ export function MessageArea(props: MessageAreaProps) {
           }
         }}
       >
-        <div class="sf-messages__content" ref={contentEl}>
+        <div
+          class="sf-messages__content"
+          ref={(el) => {
+            contentEl = el;
+            onFocusIn(el);
+          }}
+        >
           <Show when={props.onLoadOlder && (props.loadingOlder || props.hasMore || (props.hasMore === false && props.messages.length > 0))}>
             <div class="sf-messages__top">
               <Show
@@ -1096,6 +1115,7 @@ export function MessageArea(props: MessageAreaProps) {
                     channelLabel={props.feedMode ? props.channelLabels?.get(row().channel ?? '') : undefined}
                     messageId={row().id}
                     messageSeq={row().seq || undefined}
+                    primed={primed().has(key)}
                     highlighted={props.highlightMessageId != null && row().id === props.highlightMessageId}
                     from={row().from}
                     fromType={row().fromType}
@@ -1174,6 +1194,7 @@ export function MessageArea(props: MessageAreaProps) {
             onRetry={(id) => props.onRetryPending?.(id)}
             renderMessage={(item) => (
               <Message
+                primed
                 channel={props.channel}
                 from={props.currentUsername ?? ''}
                 fromType={props.currentUserType}

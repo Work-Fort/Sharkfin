@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  argHint,
   buildCommandCardMetadata,
   completionColor,
   detectCommandTrigger,
@@ -39,6 +40,17 @@ const LIST: SlashCommandDescriptor[] = [
 
 afterEach(() => {
   delete (window as { __WORKFORT_COMMANDS__?: unknown }).__WORKFORT_COMMANDS__;
+});
+
+describe('argHint', () => {
+  it.each([
+    [{ argPlaceholder: '<id or title>' }, 'id or title'],
+    [{ argPlaceholder: '[team or agent]' }, 'team or agent'],
+    [{ argPlaceholder: '<repo>#<number>' }, 'repo#number'],
+    [{ usage: '/agent <name or id>' }, 'name or id'],
+    [{ usage: '/quotas' }, ''],
+    [{}, ''],
+  ])('%o is "%s"', (command, hint) => expect(argHint(command)).toBe(hint));
 });
 
 describe('getCommandBridge', () => {

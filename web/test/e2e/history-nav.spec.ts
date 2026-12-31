@@ -114,7 +114,7 @@ test.describe('standalone', () => {
 
   test('Back from a message opened from the Latest feed returns to the feed', async ({ page }) => {
     await openStandalone(page, AWAY);
-    await page.locator('void-list-item').filter({ hasText: 'Latest feed', visible: true }).click();
+    await page.getByRole('link', { name: 'Latest feed' }).filter({ visible: true }).click();
     await expect(page.locator('.sf-feed__header')).toBeVisible();
     await expect(page).toHaveURL(/[?&]view=feed$/);
     const ref = page.locator('.sf-msg', { hasText: `home ${run}` }).locator('.sf-channel-ref--link', { hasText: `#${AWAY}#${awaySeq}` });

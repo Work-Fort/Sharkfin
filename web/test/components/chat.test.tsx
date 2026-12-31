@@ -6,6 +6,11 @@ import { render } from '@solidjs/web';
 // Use vi.hoisted so these are available inside the hoisted vi.mock factory.
 const mocks = vi.hoisted(() => {
   let _canFn: (p: string) => boolean = () => true;
+  const _sidebarOrder = {
+    childOrder: vi.fn((_parent: string): readonly string[] => []),
+    move: vi.fn().mockResolvedValue(undefined),
+    reset: vi.fn().mockResolvedValue(undefined),
+  };
   const _joinChannel = vi.fn().mockResolvedValue(undefined);
   const _renameChannel = vi.fn().mockResolvedValue(undefined);
   const _channelsApi = vi.fn().mockResolvedValue([{ uuid: 'uuid-gen', name: 'general', public: true, member: true }]);
@@ -23,6 +28,7 @@ const mocks = vi.hoisted(() => {
   return {
     setCanFn: (fn: (p: string) => boolean) => { _canFn = fn; },
     can: (p: string) => _canFn(p),
+    sidebarOrder: _sidebarOrder,
     joinChannel: _joinChannel,
     renameChannel: _renameChannel,
     channelsApi: _channelsApi,
@@ -106,6 +112,7 @@ vi.mock('../../src/stores', async () => {
       users: { users, setUsers: () => {} },
       unread: { unreads, totalUnread: () => 0, totalMentions: () => 0, setUnreads: () => {}, markChannelRead: mocks.markRead, markAllRead: mocks.markAllRead },
       permissions: { can: mocks.can, permissions: () => [] },
+      sidebarOrder: mocks.sidebarOrder,
       holds: { request: () => null, visible: () => false },
     }),
     connectionState,
@@ -122,7 +129,7 @@ vi.mock('../../src/stores', async () => {
 
 import { SharkfinChat } from '../../src/components/chat';
 import { resetDrafts } from '../../src/lib/drafts';
-import { chooseChannelAction } from '../helpers';
+import { channelActions, chooseChannelAction } from '../helpers';
 
 const disposers: Array<() => void> = [];
 
@@ -230,6 +237,44 @@ describe('SharkfinChat', () => {
 
     expect(mocks.renameChannel).toHaveBeenCalledWith('uuid-sf', 'sharkfin');
     expect(el.querySelector('.sf-main__channel-name')?.textContent).toBe('sharkfin');
+  });
+
+  it('ChannelHeaderMenuIncludesNewSubChannelAndSubChannelOrder', async () => {
+    const child = (short: string) => ({
+      uuid: `u-${short}`, name: `film-${short}`, public: true, member: true, parentName: 'film', parentUuid: 'u-film',
+    });
+    mocks.setChannels([{ uuid: 'u-film', name: 'film', public: true, member: true }, child('cast'), child('edit'), child('music')]);
+    mocks.setActiveChannel('film');
+    const el = renderInto(() => <SharkfinChat connected={true} />);
+    await new Promise(r => setTimeout(r, 100));
+    const order = () => channelActions(el).filter((l) => /sub-channel|^Move .|order/.test(l!));
+    const show = async (name: string) => {
+      mocks.setActiveChannel(name);
+      await new Promise(r => setTimeout(r, 20));
+    };
+
+    expect(order()).toEqual(['New sub-channel']);
+    chooseChannelAction(el, 'New sub-channel');
+    await new Promise(r => setTimeout(r, 20));
+    expect(el.querySelector('void-dialog[open] void-dialog-title')?.textContent).toBe('New Sub-Channel in #film');
+
+    await show('film-cast');
+    expect(order()).toEqual(['Move down']);
+    await show('film-music');
+    expect(order()).toEqual(['Move up']);
+    await show('film-edit');
+    expect(order()).toEqual(['Move up', 'Move down']);
+    chooseChannelAction(el, 'Move up');
+    expect(mocks.sidebarOrder.move).toHaveBeenLastCalledWith('u-film', 'u-edit', 'u-cast', 'before');
+    chooseChannelAction(el, 'Move down');
+    expect(mocks.sidebarOrder.move).toHaveBeenLastCalledWith('u-film', 'u-edit', 'u-music', 'after');
+
+    mocks.sidebarOrder.childOrder.mockReturnValue(['u-music']);
+    await show('film-music');
+    expect(order()).toEqual(['Move down', 'Reset order']);
+    chooseChannelAction(el, 'Reset order');
+    expect(mocks.sidebarOrder.reset).toHaveBeenCalledWith('u-film');
+    mocks.sidebarOrder.childOrder.mockReturnValue([]);
   });
 
   it('navigates to channel by name or UUID on workfort:open-channel event', async () => {

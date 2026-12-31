@@ -88,23 +88,24 @@ describe('InputBar slash commands', () => {
     expect(t.onSend).toHaveBeenCalledWith('/quotas');
   });
 
-  it('lists commands with service badge, alias hint, and arg placeholder', () => {
+  it('lists commands with app tile and name, alias, and an argument hint without brackets', () => {
     const t = setup();
     t.type('/');
     expect(t.isOpen()).toBe(true);
     const opts = t.options();
     expect(opts.map((o) => o.getAttribute('label') ?? (o as any).label)).toEqual(['/quotas', '/workitem', '/hive:docs']);
     expect(opts[0].querySelector('.sf-autocomplete__name')?.textContent).toBe('/quotas');
-    expect(opts[0].querySelector('void-badge')?.textContent).toBe('Allot');
-    expect(opts[0].querySelector('void-badge')?.getAttribute('variant')).toBe('outline');
-    expect(opts[0].querySelector('void-spacer')).toBeTruthy();
-    expect(opts[2].querySelector('void-badge')?.textContent).toBe('hive');
+    expect(opts[0].querySelector('.sf-command-card-tile')?.textContent).toBe('A');
+    expect(opts[0].querySelector('.sf-slash__desc')?.textContent).toBe('LLM pool headroom');
+    expect(opts[0].querySelector('.sf-slash__app')?.textContent).toBe('Allot');
+    expect(opts[0].querySelector('.sf-autocomplete__arg')).toBeNull();
+    expect(opts[2].querySelector('.sf-slash__app')?.textContent).toBe('hive');
 
     t.type('/wi');
     const wi = t.options();
     expect(wi).toHaveLength(1);
     expect(wi[0].querySelector('.sf-autocomplete__alias')?.textContent).toBe('/wi');
-    expect(wi[0].querySelector('.sf-autocomplete__arg')?.textContent).toBe('<id or title>');
+    expect(wi[0].querySelector('.sf-autocomplete__arg')?.textContent).toBe('id or title');
 
     t.type('/allot');
     expect(t.options().map((o) => o.getAttribute('value') ?? (o as any).value)).toEqual(['quotas']);

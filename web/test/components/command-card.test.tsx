@@ -261,6 +261,18 @@ describe('Message with metadata.command_card', () => {
     expect(card!.querySelector('.sf-command-card__note')?.textContent).toContain('Shared by kazw');
   });
 
+  it('mounts the card of who shared it once the pointer reaches the message, around the same name', () => {
+    const metadata = buildCommandCardMetadata('quotas', QUOTAS, quotasSummary(QUOTAS));
+    const el = renderInto(() => <Message from="kazw" body="x" sentAt="2026-12-18T10:01:00Z" metadata={metadata} />);
+    const sharer = el.querySelector('.sf-command-card__sharer')!;
+    expect(el.querySelector('void-hover-card')).toBeNull();
+
+    el.querySelector('.sf-msg')!.dispatchEvent(new Event('pointerenter'));
+    flush();
+    expect(el.querySelectorAll('void-hover-card')).toHaveLength(1);
+    expect(sharer.closest('void-hover-card')).toBeTruthy();
+  });
+
   it('falls back to the body when command_card is malformed', () => {
     const el = renderInto(() => (
       <Message from="kazw" body="fallback body" sentAt="2026-12-18T10:01:00Z" metadata={{ command_card: { version: 1, command: 'quotas', kind: 'quotas', data: 'x' } }} />
@@ -309,8 +321,8 @@ describe('CommandCard /armory', () => {
     input.value = value;
     input.dispatchEvent(new CustomEvent('void-input', { detail: { value }, bubbles: true }));
   };
-  const chip = (el: Element, label: string) =>
-    [...el.querySelectorAll('.sf-armory__chip')].find((c) => c.textContent?.trim() === label) as HTMLElement;
+  const pick = (el: Element, value: string) =>
+    el.querySelector('.sf-armory__category')!.dispatchEvent(new CustomEvent('void-change', { detail: { value }, bubbles: true }));
   function withBridge() {
     const navigate = vi.fn();
     (window as any).__WORKFORT_ENTITIES__ = { resolve: async () => ({}), navigate };
@@ -325,30 +337,17 @@ describe('CommandCard /armory', () => {
     expect(el2.querySelector('.sf-command-card__title')?.textContent).toBe('Armory');
   });
 
-  it('renders rows with name, version, category and status badges, tagline and author · license', () => {
+  it('renders rows with name, tagline, version and author, and says which are installed', () => {
     const el = renderInto(() => <CommandCard command="armory" result={ARMORY} />);
     expect(names(el)).toEqual(['Flow', 'allot', 'Show Runner', 'legacy']);
-    const flow = rows(el)[0];
-    expect(flow.querySelector('.sf-armory__version')?.textContent).toBe('v1.4.0');
-    expect(rows(el)[1].querySelector('.sf-armory__version')?.textContent).toBe('v0.3.0');
-    expect(flow.querySelector('.sf-armory__category')?.textContent).toBe('Workflow');
-    const status = flow.querySelector('.sf-armory__status')!;
-    expect(status.textContent).toBe('Installed');
-    expect(status.getAttribute('color')).toBe('success');
-    expect(rows(el)[2].querySelector('.sf-armory__status')?.textContent).toBe('Available');
-    expect(rows(el)[2].querySelector('.sf-armory__status')?.getAttribute('color')).toBe('default');
-    expect(flow.querySelector('.sf-armory__tagline')?.textContent).toBe('Work items and pipelines');
-    expect(flow.querySelector('.sf-armory__meta')?.textContent).toBe('WorkFort · Apache-2.0');
-  });
-
-  it('shows command pills when present and omits them when absent or empty', () => {
-    const el = renderInto(() => <CommandCard command="armory" result={ARMORY} />);
-    const pills = (i: number) => [...rows(el)[i].querySelectorAll('.sf-armory__cmd')];
-    expect(pills(0).map((p) => p.textContent)).toEqual(['/workitem']);
-    expect(pills(0)[0].getAttribute('title')).toBe('/workitem <id> — Open a work item');
-    expect(pills(2)[0].getAttribute('title')).toBe('Render a cut');
-    expect(rows(el)[1].querySelector('.sf-armory__cmds')).toBeNull();
-    expect(rows(el)[3].querySelector('.sf-armory__cmds')).toBeNull();
+    const texts = (sel: string) => rows(el).map((r) => r.querySelector(sel)?.textContent);
+    expect(texts('.sf-armory__tagline')[0]).toBe('Work items and pipelines');
+    expect(texts('.sf-armory__meta')).toEqual([
+      'v1.4.0 by WorkFort', 'v0.3.0 by Kazatronics', 'v2.0.0 by Kazatronics', 'v0.1.0 by Someone',
+    ]);
+    expect(texts('.sf-armory__status')).toEqual(['Installed', 'Installed', undefined, undefined]);
+    expect(rows(el)[0].querySelector('.sf-cmd-state')?.getAttribute('data-color')).toBe('success');
+    expect(el.querySelector('.sf-armory void-badge')).toBeNull();
   });
 
   it('has the four row action states', () => {
@@ -391,26 +390,24 @@ describe('CommandCard /armory', () => {
 
   it('shows a safe icon, falls back to a monogram on error, and never loads an unsafe one', () => {
     const el = renderInto(() => <CommandCard command="armory" result={ARMORY} />);
-    const img = rows(el)[0].querySelector('img.sf-armory__icon') as HTMLImageElement;
+    const tile = (i: number) => rows(el)[i].querySelector('.sf-command-card-tile')!;
+    const img = tile(0).querySelector('img')!;
     expect(img.getAttribute('src')).toBe('/icons/flow.svg');
     expect(img.getAttribute('referrerpolicy')).toBe('no-referrer');
-    expect(rows(el)[0].querySelector('void-avatar')).toBeNull();
     img.dispatchEvent(new Event('error'));
-    expect(rows(el)[0].querySelector('img')).toBeNull();
-    const avatar = rows(el)[0].querySelector('void-avatar')!;
-    expect(avatar.getAttribute('initials')).toBe('F');
-    expect(avatar.getAttribute('alt')).toBe('Flow');
+    flush();
+    expect([tile(0).querySelector('img'), tile(0).textContent]).toEqual([null, 'F']);
     // Unsafe and missing icons: monogram, no <img>.
-    expect(rows(el)[2].querySelector('img')).toBeNull();
-    expect(rows(el)[2].querySelector('void-avatar')?.getAttribute('initials')).toBe('SR');
-    expect(rows(el)[1].querySelector('void-avatar')?.getAttribute('initials')).toBe('A');
+    expect([tile(2).querySelector('img'), tile(2).textContent]).toEqual([null, 'SR']);
+    expect(tile(1).textContent).toBe('A');
   });
 
-  it('pre-fills the search, filters live (incl. command names), combines with category chips, and shows an empty state', () => {
-    const el = renderInto(() => <CommandCard command="armory" result={{ ...ARMORY, query: 'kazatronics' }} />);
+  it('pre-fills the search, filters live (incl. command names), combines with the category, and shows an empty state', () => {
+    const [result, setResult] = createSignal<ArmoryResult>({ ...ARMORY, query: 'kazatronics' });
+    const el = renderInto(() => <CommandCard command="armory" result={result()} />);
     const input = el.querySelector('.sf-armory__search') as any;
     expect(input.tagName.toLowerCase()).toBe('void-input');
-    expect(input.getAttribute('size')).toBe('sm');
+    expect(input.getAttribute('placeholder')).toBe('Search apps and commands');
     expect(input.value).toBe('kazatronics');
     expect(names(el)).toEqual(['allot', 'Show Runner']);
     typeSearch(el, 'WORKITEM');
@@ -418,22 +415,26 @@ describe('CommandCard /armory', () => {
     typeSearch(el, '');
     expect(names(el)).toHaveLength(4);
 
-    const chips = [...el.querySelectorAll('.sf-armory__chip')];
-    expect(chips.map((c) => c.textContent?.trim())).toEqual(['All', 'Workflow', 'Ops', 'Media']);
-    expect(chip(el, 'All').getAttribute('aria-pressed')).toBe('true');
-    expect(chip(el, 'Ops').getAttribute('aria-pressed')).toBe('false');
-    expect(chip(el, 'Ops').getAttribute('variant')).toBe('ghost');
-    chip(el, 'Ops').dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
-    expect(chip(el, 'Ops').getAttribute('aria-pressed')).toBe('true');
-    expect(chip(el, 'Ops').getAttribute('variant')).not.toBe('ghost');
+    expect([...el.querySelectorAll('.sf-armory__category option')].map((o) => o.textContent)).toEqual([
+      'All categories', 'Workflow', 'Ops', 'Media',
+    ]);
+    pick(el, 'Ops');
+    flush();
     expect(names(el)).toEqual(['allot', 'legacy']);
     typeSearch(el, 'old');
     expect(names(el)).toEqual(['legacy']);
     typeSearch(el, 'flow');
     expect(names(el)).toEqual([]);
     expect(el.querySelector('.sf-armory__empty')?.textContent).toBe('No matching apps.');
-    chip(el, 'All').dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    pick(el, '');
+    flush();
     expect(names(el)).toEqual(['Flow']);
+
+    // A category that a new result no longer has doesn't hide every app.
+    pick(el, 'Ops');
+    setResult({ ...ARMORY, categories: ['Workflow'] });
+    flush();
+    expect(names(el)).toHaveLength(4);
   });
 
   it('has Open full Armory, Refresh with the current search, Close, and never Share', () => {
@@ -648,6 +649,13 @@ describe('SlashCommandCardsUseMessageFrameAndAlignedQuotas', () => {
     };
     const el = shared('/icons/quotas.svg');
     expect(text(el, '.sf-command-card__note')).toContain('Shared by alice');
+    const named = renderInto(() => (
+      <Message
+        from="alice" body="x" sentAt="2026-12-18T10:01:00Z" metadata={buildCommandCardMetadata('quotas', QUOTAS, 'x')}
+        sender={{ username: 'alice', displayName: 'Alice', online: true, type: 'user' }}
+      />
+    ));
+    expect(text(named, '.sf-command-card__note')).toContain('Shared by Alice');
     expect(el.querySelector('.sf-msg__header, .sf-msg__avatar')).toBeNull();
     expect(el.querySelector('.sf-command-card-tile img')?.getAttribute('src')).toBe('/icons/quotas.svg');
     expect([...el.querySelectorAll('.sf-command-card void-button')].map((b) => b.textContent?.trim())).toEqual(['Open Quotas']);
@@ -701,10 +709,11 @@ describe('SlashCommandCardsUseMessageFrameAndAlignedQuotas', () => {
       ['Online', 'success', false], ['Offline', 'default', false], ['Failed', 'error', true],
     ]);
     const facts = renderInto(() => (
-      <CommandCard command="cluster" result={md('- **Machines:** 3 of 3 online\n- **Leader**: node-1\n- **Waiting jobs:** 2', 'Cluster')} />
+      <CommandCard command="cluster" result={md('- **Machines:** 3 of 3 online\n- **Running jobs:** 7\n- **Leader**: node-1\n- **Waiting jobs:** 2', 'Cluster')} />
     ));
+    // Column by column, so a phone's single column keeps each one's facts together.
     expect([...facts.querySelectorAll('.sf-command-card__facts > div')].map((d) => [text(d, 'dt'), text(d, 'dd')])).toEqual([
-      ['Machines', '3 of 3 online'], ['Leader', 'node-1'], ['Waiting jobs', '2'],
+      ['Machines', '3 of 3 online'], ['Leader', 'node-1'], ['Running jobs', '7'], ['Waiting jobs', '2'],
     ]);
     expect(facts.querySelectorAll('.sf-cmd-state')).toHaveLength(1);
     // Any other list stays one.

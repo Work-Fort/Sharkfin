@@ -200,7 +200,7 @@ for (const [name, viewport, theme] of [
     await expect(roster.locator('.sf-cmd-state__warning')).toHaveCount(1);
     expect(await outside(roster)).toEqual([]);
     const cluster = await run(page, 'cluster');
-    await expect(cluster.locator('.sf-command-card__facts dd')).toHaveText(['3 of 3 online', '7', 'node-1', '2']);
+    await expect(cluster.locator('.sf-command-card__facts dd')).toHaveText(['3 of 3 online', 'node-1', '7', '2']);
     await expect(cluster.locator('.sf-command-card-tile')).toHaveText('N');
     expect(await outside(cluster)).toEqual([]);
     const empty = await run(page, 'workitem');

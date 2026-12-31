@@ -246,6 +246,15 @@ export function filterCommands(list: readonly SlashCommandDescriptor[], query: s
   return ranked.map((r) => r.match);
 }
 
+/**
+ * A command's argument hint in plain words: `<id or title>` is `id or title`. From the usage, without
+ * the command's own name, when there is no placeholder. '' when it takes no argument.
+ */
+export function argHint(command: Pick<SlashCommandDescriptor, 'argPlaceholder' | 'usage'>): string {
+  const hint = command.argPlaceholder?.trim() || (command.usage ?? '').trim().replace(/^\/\S+\s*/, '');
+  return hint.replace(/[[\]<>]/g, '').replace(/\s+/g, ' ').trim();
+}
+
 /** The command a typed name means, by name or alias (case-insensitive). */
 export function resolveCommand(
   list: readonly SlashCommandDescriptor[],
