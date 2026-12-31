@@ -103,7 +103,7 @@ function hostileFile(outside: string): ViewerFile {
   };
 }
 
-const tokens = () => getConfig().docTokens[test.info().project.name]!;
+const tokens = () => getConfig().htmlTokens[test.info().project.name]!;
 const SHOTS = process.env.HTML_VIEWER_SHOTS_DIR;
 
 const channels: string[] = [];
@@ -390,6 +390,7 @@ test.describe('HTML viewer', () => {
         await expect(warning(page)).toBeVisible();
         await shot(size, theme, '2-warning');
         await inWarning(page).getByRole('button', { name: 'Run scripts' }).click();
+        await expect(warning(page)).toBeHidden();
         await frameOf(viewer).getByRole('button', { name: 'Next step' }).click();
         await expect(frameOf(viewer).locator('#step')).toHaveText('Step 2 of 3');
         await barFits();

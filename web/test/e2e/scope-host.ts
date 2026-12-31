@@ -27,6 +27,7 @@ interface Config {
   askVideoTokens: Record<string, { asker: string; noteAsker: string; answerer: string }>;
   askGalleryTokens: Record<string, { asker: string; answerer: string; bystander: string }>;
   docTokens: Record<string, { reader: string; poster: string }>;
+  htmlTokens: Record<string, { reader: string; poster: string }>;
   modelTokens: Record<string, { reader: string; poster: string }>;
   videoTokens: Record<string, { reader: string; poster: string }>;
   teamMediaTokens: Record<string, { member: string; mate: string; outsider: string }>;
