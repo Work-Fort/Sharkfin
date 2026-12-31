@@ -14,12 +14,28 @@ const tokens = () => getConfig().statsTokens[test.info().project.name]!;
 const ZONES = ['America/Edmonton', 'Asia/Kathmandu', 'Europe/Oslo', 'Asia/Tokyo', 'America/New_York', 'Australia/Sydney'];
 test.use({ timezoneId: async ({}, use, info) => use(ZONES[info.workerIndex % ZONES.length]) });
 
+/** How many messages the last channel on the page has, or 0 while there is room for another. */
+async function tenthBusiest(): Promise<number> {
+  // Not a zone of the tests: they would get these counts again.
+  const zone = `Etc/GMT%2B${(test.info().workerIndex % 12) + 1}`;
+  const res = await fetch(`http://${getConfig().daemonAddr}/api/v1/stats/messages?days=30&tz=${zone}`, {
+    headers: { Authorization: `Bearer ${tokens().reader}` },
+  });
+  expect(res.ok, `message stats: ${res.status}`).toBe(true);
+  const { channels = [] } = (await res.json()) as { channels?: { count: number | string }[] };
+  return Number(channels[9]?.count ?? 0);
+}
+
 test.beforeAll(async () => {
   const { writer } = tokens();
   await request('user_list', {}, tokens().reader); // signs the reader up
   await request('channel_create', { name: BUSY, public: true }, getConfig().adminToken);
   await request('channel_join', { channel: BUSY }, writer);
   dm = (await request('dm_open', { username: `stats-reader-${test.info().project.name}` }, writer)).channel;
+  // The page lists the ten busiest channels, and the specs before this one share the server.
+  const more = Math.max(0, (await tenthBusiest()) + 5 - 40);
+  for (let i = 0; i < more; i++) await request('send_message', { channel: BUSY, body: `more ${i}` }, writer);
+  // Last, as the tests look for the newest one.
   for (let i = 0; i < 40; i++) await request('send_message', { channel: BUSY, body: `busy ${i}` }, writer);
   for (let i = 0; i < 41; i++) await request('send_message', { channel: dm, body: `direct ${i}` }, writer);
 });

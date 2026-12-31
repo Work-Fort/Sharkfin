@@ -19,6 +19,8 @@ export type RenderText = (text: string, ctx?: { inLink?: boolean }) => JSX.Eleme
 /** Draws an inline code span's text (never called inside a link or an inert control). */
 export type RenderCode = (code: string) => JSX.Element;
 
+export type RenderBlock = (block: BlockNode) => (() => JSX.Element) | undefined;
+
 export interface MarkdownContentProps {
   content: string;
   renderText?: RenderText;
@@ -27,6 +29,8 @@ export interface MarkdownContentProps {
   /** Applied to code and link addresses, when `content` was changed before parsing. */
   literal?: (text: string) => string;
   class?: string;
+  /** Draws a top-level block in place of the usual way; undefined leaves it as is. */
+  renderBlock?: RenderBlock;
   /** The tighter spacing of a message; on by default. */
   compact?: boolean;
 }
@@ -182,11 +186,13 @@ function BlockList(props: {
   renderText?: RenderText;
   renderCode?: RenderCode;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
+  renderBlock?: RenderBlock;
 }) {
   return (
     <For each={props.blocks}>
       {(block) => (
         <Switch>
+          <Match when={props.renderBlock?.(block)}>{(draw) => draw()()}</Match>
           <Match when={block.type === 'paragraph' && block}>
             {(b) => (
               <p>
@@ -305,7 +311,7 @@ export function MarkdownContent(props: MarkdownContentProps) {
   const plain = (el: HTMLElement) => props.compact === false && el.removeAttribute('compact');
   return (
     <void-prose compact width="full" class={props.class} ref={plain}>
-      <BlockList blocks={blocks()} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} renderCode={props.renderCode} />
+      <BlockList blocks={blocks()} renderBlock={props.renderBlock} renderText={props.renderText} onNavigateDeepLink={props.onNavigateDeepLink} renderCode={props.renderCode} />
     </void-prose>
   );
 }

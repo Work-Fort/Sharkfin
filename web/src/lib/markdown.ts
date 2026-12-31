@@ -784,3 +784,10 @@ function blockLines(block: BlockNode): InlineNode[][] {
       return [];
   }
 }
+
+/** The text of inline Markdown, without its formatting. */
+export function flattenInlines(nodes: InlineNode[]): string {
+  return nodes
+    .map((n) => (n.type === 'break' ? ' ' : 'value' in n ? n.value : flattenInlines(n.children)))
+    .join('');
+}

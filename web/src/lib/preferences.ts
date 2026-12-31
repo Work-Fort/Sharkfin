@@ -25,6 +25,7 @@ const NAMESPACE = 'sharkfin';
 export interface SharkfinPreferences {
   sound?: unknown;
   sidebarWidth?: unknown;
+  liveSearch?: unknown;
 }
 
 function bridge(): WorkFortPreferencesBridge | undefined {
@@ -42,7 +43,7 @@ export function readPreferences(): SharkfinPreferences {
 
 /** Stores preferences in the host; does nothing without one. */
 export function patchPreferences(
-  partial: { sound?: boolean; sidebarWidth?: number },
+  partial: { sound?: boolean; sidebarWidth?: number; liveSearch?: boolean },
   options?: { immediate?: boolean },
 ): void {
   try {

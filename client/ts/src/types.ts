@@ -102,7 +102,13 @@ export interface MessageMetadata {
 
 /** One bar of a slash command's summary. Fields the service left empty may be absent; times are ISO 8601. */
 export type SlashCommandMeter = Pick<ProtoSlashCommandMeter, "label"> &
-  Partial<Pick<ProtoSlashCommandMeter, "percent" | "targetPercent" | "detail" | "tone">> & { resetsAt?: string };
+  Partial<Pick<ProtoSlashCommandMeter, "percent" | "targetPercent" | "detail" | "tone">> & {
+    resetsAt?: string;
+    /** The state in words, such as `Under pace`. */
+    state?: string;
+    /** What the target mark means, such as `14 points over pace`. */
+    targetHint?: string;
+  };
 
 /** A titled group of meters. */
 export type SlashCommandGroup = Pick<ProtoSlashCommandGroup, "title"> &
@@ -123,6 +129,10 @@ export interface CommandCardMetadata {
   kind: string;
   title?: string;
   route?: string;
+  /** Icon of the app that answered: an http(s) URL or a path on the page's origin. */
+  serviceIcon?: string;
+  /** Name of the app that answered. */
+  serviceLabel?: string;
   /** When the result was fetched, ISO 8601. */
   fetched_at?: string;
   /** Kind-specific payload (e.g. Allot GET /v1/pools for "quotas"). */

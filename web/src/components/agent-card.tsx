@@ -5,7 +5,7 @@
 import { Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
 import { render, type JSX } from '@solidjs/web';
 import { html } from 'lit';
-import type { Attachment } from '@workfort/sharkfin-client';
+import type { Attachment, CallAgentFunctionMessage } from '@workfort/sharkfin-client';
 import { attachmentKind } from '../lib/attachments';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { parseMarkdown } from '../lib/markdown';
@@ -21,12 +21,19 @@ import { actionText, cardHasEvents, cleanText, newClickId, readersNotice } from 
 import { captureFocus, deepActive, restoreFocus, type CardFocus } from '../lib/card-focus';
 import { cardDataModel, formatUpdatedAt, keepTypedText } from '../lib/card-update';
 import { ErrorGate, INPUT_EVENTS, reportFromDetail, reportFromMessage, reportKey, type ErrorReport } from '../lib/card-errors';
+import { agentFunctions, cardHasLookups, failedLookup, lookupNotice } from '../lib/card-lookup';
+import { liveSearch } from '../lib/live-search';
 import { formatFullTimestamp } from '../lib/date';
 
 type SurfaceElement = HTMLElement & {
   payload: unknown;
   strict: boolean;
   allowPasswordFields: boolean;
+  /** When text goes to the agent for a lookup: on Enter or a lookup button, also after typing, or never. */
+  agentCalls: 'action' | 'live' | 'off';
+  /** The catalogs cards may name; without it, the basic ones. */
+  catalogs?: unknown[];
+  processPayload(messages: unknown[]): void;
   renderers?: Record<string, unknown>;
   markdownRenderer?: (text: string, node: { componentId: string }) => Node;
   updateComplete?: Promise<unknown>;
@@ -63,6 +70,9 @@ export interface AgentCardProps {
   /** Told when the card can't be shown, so its files can be listed as ordinary attachments. */
   onFailedChange?: (failed: boolean) => void;
 }
+
+/** A lookup got no answer: the card itself is fine and stays open. */
+const isLookupError = (error: unknown): boolean => !!(error as { functionCallId?: unknown } | undefined)?.functionCallId;
 
 export function AgentCard(props: AgentCardProps) {
   let host!: HTMLDivElement;
@@ -112,6 +122,60 @@ export function AgentCard(props: AgentCardProps) {
   let ignoreUntil = 0;
   const mayAct = () => !props.forUsers?.length || (!!props.currentUsername && props.forUsers.includes(props.currentUsername));
   const hasEvents = createMemo(() => cardHasEvents(props.card));
+  const mayLookUp = () =>
+    !props.readOnly && !props.closed && props.channel !== undefined && props.seq !== undefined && mayAct();
+  const hasLookups = createMemo(() => cardHasLookups(props.card));
+  /** Live search for this card only, while it is on screen. */
+  const [cardLive, setCardLive] = createSignal(false);
+  const agentCalls = createMemo((): SurfaceElement['agentCalls'] =>
+    !mayLookUp() ? 'off' : liveSearch() || cardLive() ? 'live' : 'action',
+  );
+  // The surface sends nothing because of the change itself, and drops what typing had queued when `live` ends.
+  createEffect(agentCalls, (mode) => {
+    if (surface) surface.agentCalls = mode;
+  });
+  // The setting for all cards replaces the choice made on this one, so that turning it off turns it off here too.
+  createEffect(liveSearch, () => {
+    setCardLive(false);
+  }, { defer: true });
+  /** Why the last lookup got no answer. */
+  const [lookupProblem, setLookupProblem] = createSignal<string | null>(null);
+  let lastLookup = '';
+
+  /**
+   * Asks the agent for a value for the card `el` draws, and hands it the answer: the card is neither submitted nor
+   * drawn again, so what the person typed stays.
+   */
+  function lookUp(el: SurfaceElement, revision: number, call: CallAgentFunctionMessage): void {
+    const { functionCallId } = call.callAgentFunction;
+    if (!mayLookUp()) {
+      // Only a button's own call gets here. It is ended without asking anyone: a call left open breaks the card.
+      if (!mayAct()) setNotice({ kind: 'error', text: `This card is for ${props.forUsers!.map((u) => '@' + u).join(', ')}: you can't act on it.` });
+      queueMicrotask(() => {
+        if (surface === el) el.processPayload([failedLookup(functionCallId, null)]);
+      });
+      return;
+    }
+    const requestId = newClickId();
+    lastLookup = requestId;
+    setLookupProblem(null);
+    void getClient()
+      .cardFunctionCall({ channel: props.channel!, seq: props.seq! }, { revision, requestId, call })
+      .then(
+        ({ response }) => ({ response, problem: lookupNotice(response) }),
+        (e: unknown) => {
+          const response = failedLookup(functionCallId, e);
+          const changed = e instanceof SharkfinError && e.body?.latest_revision !== undefined;
+          const refusal = changed ? 'The card was updated: look at it again before you act.' : e instanceof SharkfinError ? e.serverMessage : null;
+          return { response, problem: refusal ?? lookupNotice(response) };
+        },
+      )
+      .then(({ response, problem }) => {
+        if (surface !== el) return; // the card it was for is gone
+        if (lastLookup === requestId) setLookupProblem(problem);
+        el.processPayload([response]);
+      });
+  }
   /** What had the focus when the prompt opened (the button), so closing it puts the focus back there. */
   let opener: HTMLElement | null = null;
   const closePrompt = () => {
@@ -280,6 +344,20 @@ export function AgentCard(props: AgentCardProps) {
     surface = undefined;
   }
 
+  /** A press on something that opens an address: it is shown first. */
+  function offerUrl(value: unknown): void {
+    if (props.readOnly || props.closed) return;
+    if (Date.now() < ignoreUntil) {
+      setNotice({ kind: 'error', text: 'The card just changed: look at it and press again.' });
+      return;
+    }
+    const url = safeLinkUrl(value);
+    if (url) {
+      if (!pendingUrl()) opener = deepActive();
+      setPendingUrl(url);
+    }
+  }
+
   /**
    * Draws `card` as a new surface (its media stay in their kept hosts, so a pass never reloads them). `drawn` is
    * called once it is on screen.
@@ -293,6 +371,7 @@ export function AgentCard(props: AgentCardProps) {
     if (props.readOnly) el.inert = true; // an old revision: its fields take no text and its buttons do nothing
     el.strict = true;
     el.allowPasswordFields = false;
+    el.agentCalls = agentCalls();
     const mediaRenderer = (kind: 'image' | 'video' | 'audio', caption: string) =>
       (node: Node1, ctx: { componentAttrs: (node: never) => unknown }) => {
         const p = mod.readProps(node as never) as Record<string, unknown>;
@@ -314,24 +393,32 @@ export function AgentCard(props: AgentCardProps) {
     // cancelled; the address is checked again here because it can come from the data model.
     el.addEventListener('void-a2ui-open-url', (e) => {
       e.preventDefault();
-      if (props.readOnly || props.closed) return;
-      if (Date.now() < ignoreUntil) {
-        setNotice({ kind: 'error', text: 'The card just changed: look at it and press again.' });
+      offerUrl((e as CustomEvent<{ url?: unknown }>).detail?.url);
+    });
+    // The renderer refuses a call of a function it doesn't know, so the agent's are declared, by name: the server has
+    // checked the arguments. With catalogs of the app, `openUrl` fires no event and would open a tab at once, so it is
+    // handed over here.
+    const own = agentFunctions(card);
+    if (own.size > 0) {
+      const basic = mod.createVoidA2uiProcessor({ strict: true, openUrl: offerUrl }).catalogs;
+      el.catalogs = [...basic, ...[...own].map(([id, names]) => mod.agentCatalog(id, names))];
+    }
+    // Every message for the agent in the spec's envelope. Edits go out with the next action, or with a lookup:
+    // `agentCalls` says when the surface makes one.
+    el.addEventListener('void-a2ui-message', (e) => {
+      const message = (e as CustomEvent<{ message?: Record<string, unknown> }>).detail?.message;
+      if (message?.callAgentFunction) {
+        e.preventDefault();
+        lookUp(el, card.revision, message as unknown as CallAgentFunctionMessage);
         return;
       }
-      const url = safeLinkUrl((e as CustomEvent<{ url?: unknown }>).detail?.url);
-      if (url) {
-        if (!pendingUrl()) opener = deepActive();
-        setPendingUrl(url);
-      }
-    });
-    // Every message for the agent in the spec's envelope. Typing sends nothing: edits go out with the next action.
-    el.addEventListener('void-a2ui-message', (e) => {
+      if (isLookupError(message?.error)) return;
       reportError(reportFromMessage((e as CustomEvent<{ message?: Record<string, unknown> }>).detail?.message));
       const handled = onMessage((e as CustomEvent<{ message?: Record<string, unknown>; dataModel?: unknown }>).detail);
       if (handled) e.preventDefault();
     });
     el.addEventListener('void-a2ui-error', (e) => {
+      if (isLookupError((e as CustomEvent<unknown>).detail)) return;
       setFailed(true);
       reportError(reportFromDetail((e as CustomEvent<{ code?: unknown; componentId?: unknown }>).detail));
     });
@@ -385,6 +472,7 @@ export function AgentCard(props: AgentCardProps) {
       if (card.revision === shownCard.revision && closed === shownClosed) return;
       ignoreUntil = Date.now() + 1000;
       dropOpenConfirmations(closed);
+      setLookupProblem(null);
       if (closed) {
         shownClosed = true;
         shownCard = card;
@@ -430,17 +518,36 @@ export function AgentCard(props: AgentCardProps) {
           The agent&apos;s update replaced what you typed in {replaced().join(', ')}.
         </div>
       </Show>
-      <Show when={hasEvents() && ready() && !failed() && !props.readOnly && !props.closed}>
+      <Show when={(hasEvents() || hasLookups()) && ready() && !failed() && !props.readOnly && !props.closed}>
         <Show
           when={mayAct()}
           fallback={<div class="sf-agent-card__note" data-testid="agent-card-for">This card is for {props.forUsers!.map((u) => '@' + u).join(', ')}.</div>}
         >
           <div class="sf-agent-card__note" data-testid="agent-card-readers">
-            {readersNotice(props.senderName ?? 'the agent', props.readers ?? null)}
+            {readersNotice(props.senderName ?? 'the agent', props.readers ?? null, hasLookups() ? agentCalls() : 'off')}
           </div>
         </Show>
       </Show>
+      <Show when={hasLookups() && mayLookUp() && !liveSearch() && ready() && !failed()}>
+        <div class="sf-agent-card__live">
+          <void-switch
+            size="sm"
+            checked={cardLive() || undefined}
+            data-testid="agent-card-live"
+            ref={voidEvents('void-switch', { 'void-change': (e) => setCardLive(e.detail.checked) })}
+          >
+            Live search
+          </void-switch>
+        </div>
+      </Show>
       <div ref={host} class="sf-agent-card__surface" hidden={failed() || !ready()} data-sending={sending() ? 'true' : undefined} />
+      <Show when={lookupProblem()}>
+        {(text) => (
+          <div class="sf-agent-card__note" role="status" data-testid="agent-card-lookup-problem" data-kind="error">
+            {text()}
+          </div>
+        )}
+      </Show>
       <Show when={pendingAction()}>
         {(a) => (
           <div
