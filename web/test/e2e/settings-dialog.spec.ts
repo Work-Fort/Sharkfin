@@ -276,13 +276,14 @@ test.describe('SettingsDialogTabsClearCloseButtonAndServerControlsMatch', () => 
 
         const away = await box(panel.getByRole('combobox', { name: 'Mark people as away' }));
         expect(away.height).toBeCloseTo(height, 0);
-        const controls = [
-          add,
-          remove,
-          ...(await panel.locator('.sf-settings__row--channel select, .sf-settings__add select').all()),
-          ...(await panel.locator('.sf-settings__grid input').all()),
-        ];
-        expect(controls).toHaveLength(2 + 4 + 5);
+        // Other specs add default channels on the same server, so there can be any number of rows.
+        const levels = await panel.locator('.sf-settings__row--channel select').all();
+        expect(levels).toHaveLength(await panel.locator('.sf-settings__row--channel').count());
+        const adding = await panel.locator('.sf-settings__add select').all();
+        expect(adding).toHaveLength(2);
+        const overrides = await panel.locator('.sf-settings__grid input').all();
+        expect(overrides).toHaveLength(5);
+        const controls = [add, remove, ...levels, ...adding, ...overrides];
         for (const control of controls) expect((await box(control)).height).toBeCloseTo(away.height, 0);
         expect((await box(remove)).width).toBeGreaterThanOrEqual(height);
 
