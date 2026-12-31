@@ -16,7 +16,7 @@ import (
 func handleErrorStatus(err error) int {
 	switch {
 	case errors.Is(err, errHandleClaimDenied), errors.Is(err, errHandleReleaseDenied),
-		errors.Is(err, errHandleDeleteDenied), errors.Is(err, errHandleReserved):
+		errors.Is(err, errHandleDeleteDenied):
 		return http.StatusForbidden
 	case errors.Is(err, domain.ErrMentionGroupNotExclusive), errors.Is(err, domain.ErrHandleHeld), errors.Is(err, errHandleOwnedByTeam):
 		return http.StatusConflict

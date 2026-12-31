@@ -166,7 +166,7 @@ func (p *Policy) ruleIssues() []ValidationIssue {
 			at := fmt.Sprintf("%s.capabilities[%d]", where, j)
 			found := grantIssues(at, g)
 			out = append(out, found...)
-			if !HasErrors(found) && broad != "" && mayGrantProtected(g.Permission) {
+			if !HasErrors(found) && broad != "" && mayGrantSensitive(g.Permission) {
 				out = append(out, issue("privileged_principal", at, "rule %q: %s is privileged: name who gets it, not %s", r.ID, g.Permission, broad))
 			}
 		}
@@ -271,7 +271,7 @@ func grantIssues(at string, g Grant) []ValidationIssue {
 	}
 	for key, value := range g.Scope {
 		switch {
-		case c.ScopeKey == "" && c.Privileged:
+		case c.ScopeKey == "" && c.Sensitive:
 			out = append(out, issue("privileged_scoped", at, "%s is privileged and can't have a scope", c.Name))
 		case key != c.ScopeKey:
 			out = append(out, issue("unknown_scope_key", at, "%s has no scope key %q", c.Name, key))
@@ -322,7 +322,7 @@ func (p *Policy) ruleSources(s Subject, c *Capability, ch *ChannelInfo, anywhere
 		return nil
 	}
 	groups := p.ordinaryGroups(s.Person)
-	if c.Privileged {
+	if c.Sensitive {
 		groups = p.protectedGroups(s.Person)
 	}
 	var out []GrantSource
@@ -330,8 +330,8 @@ func (p *Policy) ruleSources(s Subject, c *Capability, ch *ChannelInfo, anywhere
 		out = append(out, ruleSource(ruleIDDefault, "*", c, nil))
 	}
 	for _, r := range p.Rules {
-		who := p.matchedPrincipal(r.Principals, s, groups, !c.Privileged)
-		if who == "" || (who == "*" && c.Privileged) {
+		who := p.matchedPrincipal(r.Principals, s, groups, !c.Sensitive)
+		if who == "" || (who == "*" && c.Sensitive) {
 			continue
 		}
 		for _, g := range r.Capabilities {
@@ -364,7 +364,7 @@ func (p *Policy) Holds(s Subject, capability string, ch *ChannelInfo) bool {
 	if p == nil || c == nil || (c.Internal && s.External) {
 		return false
 	}
-	if p.IsSuperAdmin(s.Person) && !c.ExplicitOnly {
+	if _, ok := p.holdsImplicitly(s.Person, c); ok {
 		return true
 	}
 	return len(p.ruleSources(s, c, ch, ch == nil)) > 0
@@ -376,7 +376,7 @@ func (p *Policy) HoldsInTeam(s Subject, capability, teamID string) bool {
 	if p == nil || c == nil || (c.Internal && s.External) {
 		return false
 	}
-	if p.IsSuperAdmin(s.Person) && !c.ExplicitOnly {
+	if _, ok := p.holdsImplicitly(s.Person, c); ok {
 		return true
 	}
 	return len(inTeam(p.ruleSources(s, c, nil, false), teamID)) > 0
@@ -399,7 +399,25 @@ func (p *Policy) IsAdmin(who Person) bool {
 		return true
 	}
 	s := Subject{Person: who}
-	return p.Holds(s, CapPolicyAdmin, nil) || p.Holds(s, CapPolicyDelegate, nil)
+	return p.Administers(s)
+}
+
+// Administers reports whether the subject may administer the server, as a super
+// admin or as an admin.
+func (p *Policy) Administers(s Subject) bool {
+	return p.Holds(s, CapPolicyDelegate, nil) || p.Holds(s, CapPolicyAdmin, nil)
+}
+
+// holdsImplicitly reports whether an administrative group gives the capability,
+// and which.
+func (p *Policy) holdsImplicitly(who Person, c *Capability) (group string, ok bool) {
+	switch {
+	case c.ExplicitOnly:
+		return "", false
+	case p.IsSuperAdmin(who):
+		return domain.RoleSuperAdmin, true
+	}
+	return domain.RoleAdmin, !c.SuperAdminOnly() && p.HoldsEverything(who)
 }
 
 // RolePermissions are the database permissions of one role, and who holds a
@@ -433,7 +451,7 @@ func RulesFromRoles(roles []RolePermissions) []Rule {
 		r := Rule{ID: "role-" + role.Role, Description: "From the database role " + role.Role, Principals: who}
 		for i := range Capabilities {
 			c := &Capabilities[i]
-			if c.section != "" || (c.Privileged && role.Role != domain.RoleAdmin) || !slices.Contains(role.Permissions, LegacyPermission(c.Name)) {
+			if c.section != "" || (c.Sensitive && role.Role != domain.RoleAdmin) || !slices.Contains(role.Permissions, LegacyPermission(c.Name)) {
 				continue
 			}
 			r.Capabilities = append(r.Capabilities, Grant{Permission: c.Name})
@@ -474,7 +492,10 @@ func InOtherSection(capability string) bool {
 // "sharkfin" section is limited to for the subject, or nil when it isn't.
 func (p *Policy) GrantedChannels(s Subject, capability string) []string {
 	c := FindCapability(capability)
-	if p == nil || c == nil || (p.IsSuperAdmin(s.Person) && !c.ExplicitOnly) {
+	if p == nil || c == nil {
+		return nil
+	}
+	if _, ok := p.holdsImplicitly(s.Person, c); ok {
 		return nil
 	}
 	var out []string

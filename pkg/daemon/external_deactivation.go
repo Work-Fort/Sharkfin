@@ -76,7 +76,7 @@ func (h *RESTHandler) handleAdminDeactivateExternalIdentity(w http.ResponseWrite
 
 	// The store only accepts the user role. Somebody may have made that one
 	// administrative; check can't look, because it must not use the store.
-	protected, err := isProtectedRole(h.store, domain.RoleUser)
+	protected, err := isAdministrativeRole(h.store, domain.RoleUser)
 	if err != nil {
 		log.Error("rest: deactivate external identity", "err", err)
 		http.Error(w, "update identity state failed", http.StatusInternalServerError)

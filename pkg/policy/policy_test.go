@@ -341,7 +341,9 @@ func TestSuperAdminPolicyAccess(t *testing.T) {
 	for _, act := range []string{"read", "write", "manage"} {
 		require.True(t, pol.CanChannelRef(Person{Username: "owner"}, "u1", "ops-restricted", act))
 		require.True(t, pol.CanChannelAccess(Person{Username: "owner"}, "u2", "secret", false, act))
-		require.False(t, pol.CanChannelRef(Person{Username: "infra"}, "u1", "ops-restricted", act))
+		// An admin reaches every channel too: only super_admin rights are kept from admins.
+		require.True(t, pol.CanChannelRef(Person{Username: "infra"}, "u1", "ops-restricted", act))
+		require.False(t, pol.CanChannelRef(Person{Username: "someone"}, "u1", "ops-restricted", act))
 	}
 
 	// Token-supplied super_admin group (e.g. from DB role hydration on sessions) grants full access.

@@ -68,13 +68,13 @@ func checkNamedPrincipals(list string, entries []string) error {
 }
 
 // CanResolvePrompt reports whether the caller may resolve questions asked by
-// other identities: super_admin or a prompts.resolvers principal. It fails
+// other identities: an admin, a super admin or a prompts.resolvers principal. It fails
 // closed on a nil policy, and login-token groups don't count.
 func (p *Policy) CanResolvePrompt(caller Person) bool {
 	if p == nil {
 		return false
 	}
-	if p.IsSuperAdmin(caller) {
+	if p.HoldsEverything(caller) {
 		return true
 	}
 	if p.Prompts == nil || len(p.Prompts.Resolvers) == 0 {
@@ -90,7 +90,7 @@ func (p *Policy) CanResolvePrompt(caller Person) bool {
 // direct messages of agents don't count here: a card in a direct message is
 // checked against those as well.
 func (p *Policy) CanAsk(from, to Person) bool {
-	if p == nil || p.IsSuperAdmin(from) {
+	if p == nil || p.HoldsEverything(from) {
 		return true
 	}
 	if p.Prompts != nil && p.matchesDirection(p.Prompts.Ask, from, to) {

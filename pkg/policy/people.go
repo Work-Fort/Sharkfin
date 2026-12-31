@@ -77,20 +77,20 @@ func (p *Policy) DeniesAll() bool { return p != nil && p.denyAll }
 // IsStrictSender reports whether strict_senders names the person: then only an
 // explicit rule lets them message somebody or send a card. Being teammates, the
 // defaults for a missing section, and dms rules for cards don't count for them.
-// Everybody else is unaffected by the section. Super admins are never strict.
+// Everybody else is unaffected by the section. Admins and super admins are never strict.
 func (p *Policy) IsStrictSender(from Person) bool {
-	return p != nil && !p.IsSuperAdmin(from) && len(p.StrictSenders) > 0 &&
+	return p != nil && !p.HoldsEverything(from) && len(p.StrictSenders) > 0 &&
 		p.matchesPrincipal(p.StrictSenders, from, p.ordinaryGroups(from))
 }
 
 // mayMessage is CanMessage without the rules for agents, which are only about
-// direct messages: cards in channels go by this (see CanAsk). Super admins
-// always may. Strict senders need a dms rule. Of the others, teammates always
+// direct messages: cards in channels go by this (see CanAsk). Admins and super
+// admins always may. Strict senders need a dms rule. Of the others, teammates always
 // may, and otherwise the dms rules decide; without a dms section, everyone may
 // except callers whose access comes only from a team or "*", unless the policy
 // lets "*" read every channel (see hasOwnGrant).
 func (p *Policy) mayMessage(from, to Person) bool {
-	if p == nil || p.IsSuperAdmin(from) {
+	if p == nil || p.HoldsEverything(from) {
 		return true
 	}
 	if !p.IsStrictSender(from) {
@@ -118,7 +118,7 @@ func (p *Policy) matchesDirection(rules []DMRule, from, to Person) bool {
 // directory section, everyone may except callers whose access comes only from a
 // team or "*", unless the policy lets "*" read every channel (see hasOwnGrant).
 func (p *Policy) CanReadDirectory(caller Person) bool {
-	if p == nil || p.IsSuperAdmin(caller) {
+	if p == nil || p.HoldsEverything(caller) {
 		return true
 	}
 	if p.Directory == nil {
@@ -134,10 +134,10 @@ func (p *Policy) ShareTeam(a, b Person) bool {
 }
 
 // HasOwnGrant reports whether the caller is more than an outsider to the
-// policy: a super admin, or someone with access of its own (see hasOwnGrant).
+// policy: an admin or super admin, or someone with access of its own (see hasOwnGrant).
 // Without a policy everyone is.
 func (p *Policy) HasOwnGrant(caller Person) bool {
-	return p == nil || p.IsSuperAdmin(caller) || p.hasOwnGrant(caller)
+	return p == nil || p.HoldsEverything(caller) || p.hasOwnGrant(caller)
 }
 
 // hasOwnGrant reports whether the caller has access of its own: a group the

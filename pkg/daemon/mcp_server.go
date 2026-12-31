@@ -954,13 +954,13 @@ func (s *SharkfinMCP) handleSetRole(ctx context.Context, req mcp.CallToolRequest
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
-	wasSuper := isStoredSuper(s.store, username)
+	oldRole := storedRole(s.store, username)
 	if err := s.store.SetUserRole(username, role); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 
 	s.broadcastCapabilities(role)
-	reconnectDemoted(s.hub, username, wasSuper, role)
+	reconnectDemoted(s.hub, username, oldRole, role)
 	return mcp.NewToolResultText(fmt.Sprintf("set %s role to %s", username, role)), nil
 }
 
@@ -968,7 +968,7 @@ func (s *SharkfinMCP) handleCreateRole(ctx context.Context, req mcp.CallToolRequ
 	if err := (authorizer{s.store, s.policy}).rolesWritable(); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	if _, err := requireSuperAdmin(authorizer{s.store, s.policy}, usernameFromCtx(ctx), policy.CapRoleManage, "create roles"); err != nil {
+	if _, err := requireAdmin(authorizer{s.store, s.policy}, usernameFromCtx(ctx), policy.CapRoleManage, "create roles"); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	name := req.GetString("name", "")
@@ -986,7 +986,7 @@ func (s *SharkfinMCP) handleDeleteRole(ctx context.Context, req mcp.CallToolRequ
 	if err := (authorizer{s.store, s.policy}).rolesWritable(); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	if _, err := requireSuperAdmin(authorizer{s.store, s.policy}, usernameFromCtx(ctx), policy.CapRoleManage, "delete roles"); err != nil {
+	if _, err := requireAdmin(authorizer{s.store, s.policy}, usernameFromCtx(ctx), policy.CapRoleManage, "delete roles"); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	name := req.GetString("name", "")
@@ -1003,11 +1003,18 @@ func (s *SharkfinMCP) handleGrantPermission(ctx context.Context, req mcp.CallToo
 	if err := (authorizer{s.store, s.policy}).rolesWritable(); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	if _, err := requireSuperAdmin(authorizer{s.store, s.policy}, usernameFromCtx(ctx), policy.CapRoleManage, "grant permissions"); err != nil {
+	if _, err := requireAdmin(authorizer{s.store, s.policy}, usernameFromCtx(ctx), policy.CapRoleManage, "grant permissions"); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	role := req.GetString("role", "")
 	permission := req.GetString("permission", "")
+	if role == domain.RoleSuperAdmin {
+		if ok, err := (authorizer{s.store, s.policy}).ManagesSuperAdmins(usernameFromCtx(ctx)); err != nil {
+			return nil, fmt.Errorf("check permission: %w", err)
+		} else if !ok {
+			return mcp.NewToolResultError("forbidden: only super_admin can change the super_admin role"), nil
+		}
+	}
 
 	if err := s.store.GrantPermission(role, permission); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
@@ -1021,7 +1028,7 @@ func (s *SharkfinMCP) handleRevokePermission(ctx context.Context, req mcp.CallTo
 	if err := (authorizer{s.store, s.policy}).rolesWritable(); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
-	if _, err := requireSuperAdmin(authorizer{s.store, s.policy}, usernameFromCtx(ctx), policy.CapRoleManage, "revoke permissions"); err != nil {
+	if _, err := requireAdmin(authorizer{s.store, s.policy}, usernameFromCtx(ctx), policy.CapRoleManage, "revoke permissions"); err != nil {
 		return mcp.NewToolResultError(err.Error()), nil
 	}
 	role := req.GetString("role", "")

@@ -41,7 +41,7 @@ func (h *RESTHandler) people(pol *policy.Policy) (*policyPeople, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list session groups: %w", err)
 	}
-	scopes, err := activeKeyScopes(h.store, time.Now().Unix)
+	scopes, err := activeKeyScopes(h.store, "", time.Now().Unix)
 	if err != nil {
 		return nil, err
 	}
@@ -238,7 +238,7 @@ type policyDraft struct {
 	pol    *policy.Policy // nil when the document can't be read
 	raw    []byte
 	report *policyv1.ValidationReport
-	// refused is why a delegated admin may not save it.
+	// refused is why an admin who isn't a super admin may not save it.
 	refused error
 	// invalid means that nobody may save it.
 	invalid bool
@@ -258,7 +258,7 @@ func sharedDraft(base *storedPolicy, draft *policyv1.PolicyDraft) ([]byte, uint3
 }
 
 // checkDraft validates a document that would replace base, runs its tests and
-// compares it with base for a delegated admin. Every way to save uses it.
+// compares it with base unless actor is a super admin. Every way to save uses it.
 func (h *RESTHandler) checkDraft(actor *domain.Identity, super bool, base *storedPolicy, raw []byte) (*policyDraft, error) {
 	d := &policyDraft{raw: raw, report: &policyv1.ValidationReport{Valid: true}}
 	pol, issues, err := policy.ParseDraft(raw)
@@ -271,7 +271,7 @@ func (h *RESTHandler) checkDraft(actor *domain.Identity, super bool, base *store
 	d.report.Valid = !policy.HasErrors(issues)
 	if !d.report.Valid {
 		if !super {
-			if d.refused = policy.CheckProtectedGrants(base.pol, pol); d.refused != nil {
+			if d.refused = policy.CheckDelegated(base.pol, pol); d.refused != nil {
 				d.fail("policy_admin_required", "", d.refused)
 			}
 		}
@@ -295,15 +295,7 @@ func (h *RESTHandler) checkDraft(actor *domain.Identity, super bool, base *store
 	}
 	d.invalid = !d.report.Valid
 	if !super {
-		ctx, err := h.delegatedContext(people, base.pol, pol)
-		if err != nil {
-			return nil, err
-		}
-		before := base.pol
-		if base.builtIn {
-			before = nil
-		}
-		if d.refused = policy.CheckDelegated(before, base.raw, pol, raw, ctx); d.refused != nil {
+		if d.refused = policy.CheckDelegated(base.pol, pol); d.refused != nil {
 			d.fail("policy_admin_required", "", d.refused)
 		}
 	}
@@ -317,39 +309,6 @@ func (h *RESTHandler) checkDraft(actor *domain.Identity, super bool, base *store
 	d.report.Tests = policy.AssertionsProto(results)
 	d.report.Valid = d.report.Valid && passed
 	return d, nil
-}
-
-// delegatedContext gathers who is an administrator, and which handles are taken.
-func (h *RESTHandler) delegatedContext(people *policyPeople, before, after *policy.Policy) (policy.DelegatedContext, error) {
-	ctx := policy.DelegatedContext{TeamsKnown: h.teams != nil && h.teams.Usable() == nil}
-	admins := map[string]bool{}
-	for i := range people.list {
-		ident := &people.list[i]
-		who := targetPerson(*ident)
-		who.TokenGroups, who.Granted = people.groups[ident.ID], people.scopes[ident.Username]
-		ctx.People = append(ctx.People, who)
-		privileged, err := isPrivilegedIdentity(h.store, h.bootstrap, h.policy, ident)
-		if err != nil {
-			return ctx, err
-		}
-		if privileged || before.IsAdmin(who) || after.IsAdmin(who) {
-			ctx.Admins = append(ctx.Admins, who)
-			admins[ident.AuthID], admins[ident.Username] = true, true
-		}
-	}
-	ctx.IsAdmin = func(entry string) bool {
-		who := policy.Person{Subject: entry, Username: entry}
-		return admins[entry] || before.IsAdmin(who) || after.IsAdmin(who) || h.bootstrap.Matches(entry, entry)
-	}
-	groups, err := h.store.ListMentionGroups()
-	if err != nil {
-		return ctx, fmt.Errorf("list handles: %w", err)
-	}
-	ctx.HandleTaken = func(handle string) bool {
-		return people.idents[handle] != nil || h.teams.HandleTeam(handle) != nil ||
-			slices.ContainsFunc(groups, func(g domain.MentionGroup) bool { return strings.EqualFold(g.Slug, handle) })
-	}
-	return ctx, nil
 }
 
 // policySaveError is a refused save, with text that is safe to show.
@@ -373,7 +332,7 @@ type policySave struct {
 }
 
 func (h *RESTHandler) isPolicyAdmin(actor *domain.Identity) (bool, error) {
-	return authorizer{h.store, h.policy}.Has(actor.Username, policy.CapPolicyAdmin)
+	return authorizer{h.store, h.policy}.ManagesSuperAdmins(actor.Username)
 }
 
 // savePolicy checks and saves a policy and puts it to use. Every route that
@@ -439,7 +398,7 @@ func (h *RESTHandler) savePolicy(actor *domain.Identity, in policySave) (*domain
 // applyRoles brings stored roles and connected clients in line with the
 // activated policy. A failure is logged only: the next sign-in corrects it.
 func (h *RESTHandler) applyRoles() {
-	scopes, err := activeKeyScopes(h.store, time.Now().Unix)
+	scopes, err := activeKeyScopes(h.store, "", time.Now().Unix)
 	if err != nil {
 		log.Error("policy: read API key scopes", "err", err)
 		return

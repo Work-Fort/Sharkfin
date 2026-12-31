@@ -196,7 +196,7 @@ type storageRights struct {
 
 // storageRight reports whether the caller holds a storage permission. A policy
 // rule counts before the policy's rules replace the database roles too, as for
-// the usage ranges: no database role gives it, except super_admin. One limited to
+// the usage ranges: no database role gives it, except admin and super_admin. One limited to
 // some channels counts for those, and when ch is nil.
 func (h *RESTHandler) storageRight(caller auth.Identity, identity *domain.Identity, capability string, ch *domain.Channel) (bool, error) {
 	if caller.External || identity.External {

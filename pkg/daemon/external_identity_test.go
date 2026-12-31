@@ -52,9 +52,10 @@ func TestExternalAccountIsNoAdministratorByName(t *testing.T) {
 	rel := policy.NewDynamicReloader(pol, nil)
 	boot := auth.ParseBootstrapSuperAdmins("kazw")
 
-	privileged, err := isPrivilegedIdentity(store, boot, rel, eve)
+	super, err := isSuperAdminIdentity(store, boot, rel, eve)
 	require.NoError(t, err)
-	require.False(t, privileged)
+	require.False(t, super)
+	require.False(t, rel.Current().HoldsEverything(targetPerson(*eve)))
 	require.Equal(t, "user", policyRole(rel.Current(), boot, eve, nil))
 	require.True(t, targetPerson(*eve).External)
 	stale := *eve

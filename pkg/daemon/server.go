@@ -53,9 +53,6 @@ type ServerConfig struct {
 	BootstrapSuperAdmins *auth.BootstrapSuperAdmins
 	// RequirePolicy refuses to start when no policy is loaded.
 	RequirePolicy bool
-	// LocalMode is set by --local-mode. It lets delegated admins make further
-	// keys for existing local-worker-* identities without protected rights.
-	LocalMode bool
 	// DenyWithoutPolicy starts without a policy, but then refuses everyone
 	// except bootstrap and stored super admins, who can set one.
 	DenyWithoutPolicy bool
@@ -327,7 +324,6 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 	rest.SetTeams(teamDir)
 	rest.SetSessions(sessions)
 	rest.SetBootstrapSuperAdmins(cfg.BootstrapSuperAdmins)
-	rest.SetLocalMode(cfg.LocalMode)
 	rest.SetPresence(presenceHandler)
 	rest.flow = flow
 	rest.SetPush(cfg.Push)

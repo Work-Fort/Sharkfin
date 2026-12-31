@@ -788,7 +788,7 @@ func classifyNotificationUrgency(store domain.Store, msg domain.MessageEvent, us
 	mention := fmt.Sprintf("Mention in #%s", ch.Label())
 
 	if !settings.Member {
-		if mentioned && ch.Type != "dm" && (ch.Access().Open() || storedSuperAdmin(store, identityID)) {
+		if mentioned && ch.Type != "dm" && (ch.Access().Open() || storedAdmin(store, identityID)) {
 			return notify(mention, domain.UrgencyActive)
 		}
 		return nil, 0, nil

@@ -161,243 +161,105 @@ func TestAPIKeyValidation(t *testing.T) {
 
 func TestAPIKeyEscalationGuards(t *testing.T) {
 	f := newKeyFixture(t)
-	_, err := f.store.UpsertIdentity("auth-boss", "boss", "boss", "user", domain.RoleAdmin)
+	const doc = `{"groups": {"super_admin": ["root", "human-sub", "key:by-subject"], "admin": ["listed-admin", "flow"], "ops": ["olga"]},
+		"sharkfin": [{"id": "x", "principals": ["group:ops", "zoe"], "capabilities": ["sharkfin:policy:admin"]}]}`
+	pol, err := policy.Parse([]byte(doc))
 	require.NoError(t, err)
-	require.NoError(t, f.store.SetUserRole("boss", domain.RoleAdmin))
+	f.policy.SetPolicy(pol, []byte(doc))
+	f.rest.SetBootstrapSuperAdmins(auth.ParseBootstrapSuperAdmins("booted"))
+	_, err = f.store.UpsertIdentity("auth-stored", "stored", "stored", "user", domain.RoleSuperAdmin)
+	require.NoError(t, err)
+	require.NoError(t, f.store.SetUserRole("stored", domain.RoleSuperAdmin))
 
-	for _, scope := range []string{"super_admin", "admin", "agent-operations", "anything"} {
-		code, _ := f.create(t, f.flow, "w", scope)
-		require.Equal(t, http.StatusForbidden, code, scope)
+	// Scopes that make a super admin, directly or through a rule.
+	for _, scopes := range [][]string{{"super_admin"}, {"agent-build", "super_admin"}, {"ops"}} {
+		code, _ := f.create(t, f.flow, "w", scopes...)
+		require.Equal(t, http.StatusForbidden, code, scopes)
 	}
-
-	// Privileged by stored role, or only by policy membership with no identity row.
-	for _, principal := range []string{"root", "boss", "human-sub", "listed-admin"} {
+	// Super admins by stored role, by the policy or by the bootstrap list, most
+	// of them without an identity yet.
+	for _, principal := range []string{"root", "stored", "human-sub", "by-subject", "olga", "zoe", "booted"} {
 		code, _ := f.create(t, f.flow, principal, "agent-build")
 		require.Equal(t, http.StatusForbidden, code, principal)
 	}
-	_, err = f.store.GetIdentityByUsername("human-sub")
-	require.Error(t, err, "a refused request must not create the identity")
+	for _, name := range []string{"w", "human-sub", "zoe"} {
+		_, err = f.store.GetIdentityByUsername(name)
+		require.Error(t, err, "a refused request must not create the identity %s", name)
+	}
 
-	// An admin may mint for itself, and super_admin may mint anything.
-	code, _ := f.create(t, f.flow, "flow", "agent-build")
+	// Anyone else, with any other scope.
+	for principal, scope := range map[string]string{"w": "admin", "listed-admin": "agent-operations", "flow": "anything"} {
+		code, key := f.create(t, f.flow, principal, scope)
+		require.Equal(t, http.StatusCreated, code, principal)
+		code, _ = f.do(f.flow, http.MethodDelete, "/api/v1/api-keys/"+key.Id, "")
+		require.Equal(t, http.StatusNoContent, code, principal)
+	}
+
+	// Keys of a super admin, or that make one, are for super admins to revoke.
+	for principal, scope := range map[string]string{"root": "agent-build", "w": "super_admin", "listed-admin": "ops"} {
+		code, key := f.create(t, f.root, principal, scope)
+		require.Equal(t, http.StatusCreated, code)
+		code, _ = f.do(f.flow, http.MethodDelete, "/api/v1/api-keys/"+key.Id, "")
+		require.Equal(t, http.StatusForbidden, code, principal)
+		code, _ = f.do(f.root, http.MethodDelete, "/api/v1/api-keys/"+key.Id, "")
+		require.Equal(t, http.StatusNoContent, code)
+	}
+}
+
+// A rule for sharkfin:key:admin gives no more than an admin has.
+func TestAPIKeyAdminCapabilityMakesNoSuperAdmin(t *testing.T) {
+	f := newKeyFixture(t)
+	const doc = `{"groups": {"super_admin": ["root"], "human": ["minter"]}, "sharkfin": [{"id": "x", "principals": ["minter"], "capabilities": ["sharkfin:key:admin"]}]}`
+	pol, err := policy.Parse([]byte(doc))
+	require.NoError(t, err)
+	f.policy.SetPolicy(pol, []byte(doc))
+	f.policy.SetUnified(true)
+	ident, err := f.store.UpsertIdentity("auth-minter", "minter", "minter", "user", domain.RoleUser)
+	require.NoError(t, err)
+	raw, _, err := f.sessions.CreateKey(ident.ID, "api_key", nil)
+	require.NoError(t, err)
+
+	code, _ := f.create(t, raw, "w", "agent-build")
 	require.Equal(t, http.StatusCreated, code)
-	code, rootMinted := f.create(t, f.root, "boss", "admin")
-	require.Equal(t, http.StatusCreated, code)
-	code, _ = f.do(f.flow, http.MethodDelete, "/api/v1/api-keys/"+rootMinted.Id, "")
+	code, _ = f.create(t, raw, "w", "super_admin")
 	require.Equal(t, http.StatusForbidden, code)
-	code, _ = f.do(f.root, http.MethodDelete, "/api/v1/api-keys/"+rootMinted.Id, "")
-	require.Equal(t, http.StatusNoContent, code)
+	code, _ = f.create(t, raw, "root", "agent-build")
+	require.Equal(t, http.StatusForbidden, code)
 }
 
 func TestAPIKeyExistingIdentityUnchanged(t *testing.T) {
 	f := newKeyFixture(t)
 	before, err := f.store.UpsertIdentity("oidc-sub", "carol", "Carol C", "user", domain.RoleUser)
 	require.NoError(t, err)
-
-	// A key signs in as its principal, so a delegated admin gets none for carol.
-	code, _ := f.create(t, f.flow, "carol", "agent-build")
-	require.Equal(t, http.StatusForbidden, code)
-	require.Empty(t, f.list(t, "carol"))
-	code, _ = f.create(t, f.root, "carol", "agent-build")
-	require.Equal(t, http.StatusCreated, code)
+	for _, token := range []string{f.flow, f.root} {
+		code, _ := f.create(t, token, "carol", "agent-build")
+		require.Equal(t, http.StatusCreated, code)
+	}
 	after, err := f.store.GetIdentityByUsername("carol")
 	require.NoError(t, err)
 	require.Equal(t, before, after)
 
 	_, err = f.store.SetIdentityDeactivated("carol", true)
 	require.NoError(t, err)
-	code, _ = f.create(t, f.root, "carol", "agent-build")
-	require.Equal(t, http.StatusForbidden, code)
-}
-
-func TestAPIKeyDelegatedOnlyFirstKey(t *testing.T) {
-	f := newKeyFixture(t)
-	code, first := f.create(t, f.flow, "worker", "agent-build")
-	require.Equal(t, http.StatusCreated, code)
-	code, _ = f.create(t, f.flow, "worker", "agent-build")
-	require.Equal(t, http.StatusForbidden, code, "a second key for the same identity")
-
-	// Revoking the key does not make the identity new again.
-	code, _ = f.do(f.flow, http.MethodDelete, "/api/v1/api-keys/"+first.Id, "")
-	require.Equal(t, http.StatusNoContent, code)
-	code, _ = f.create(t, f.flow, "worker", "agent-build")
-	require.Equal(t, http.StatusForbidden, code)
-	require.Len(t, f.list(t, "worker"), 1)
-
-	code, _ = f.create(t, f.root, "worker", "agent-build")
-	require.Equal(t, http.StatusCreated, code)
-	for range 2 {
-		code, _ = f.create(t, f.flow, "flow", "agent-build")
-		require.Equal(t, http.StatusCreated, code, "own keys")
-	}
-
-	// Of concurrent requests for one new name, one wins.
-	codes := make(chan int, 8)
-	for range cap(codes) {
-		go func() {
-			code, _ := f.do(f.flow, http.MethodPost, "/api/v1/api-keys", `{"name":"r","principal":"raced","scopes":["agent-build"]}`)
-			codes <- code
-		}()
-	}
-	created := 0
-	for range cap(codes) {
-		if code := <-codes; code == http.StatusCreated {
-			created++
-		} else {
-			require.Equal(t, http.StatusForbidden, code)
-		}
-	}
-	require.Equal(t, 1, created)
-}
-
-// A policy may name a principal before it exists. Its first key then carries
-// that right, so a delegated admin can't make it.
-func TestAPIKeyFirstKeyOfProtectedPrincipal(t *testing.T) {
-	rule := func(principal, capability string) string {
-		return `{"sharkfin": [{"id": "x", "principals": ["` + principal + `"], "capabilities": ["` + capability + `"]}]}`
-	}
-	for name, doc := range map[string]string{
-		"key admin":              rule("infra-bot", "sharkfin:key:admin"),
-		"key admin by subject":   rule("key:infra-bot", "sharkfin:key:admin"),
-		"settings admin":         rule("infra-bot", "sharkfin:settings:admin"),
-		"hold agents":            rule("infra-bot", "sharkfin:agent_control:hold"),
-		"share":                  `{"channels": [{"channel": "ops", "share": ["infra-bot"]}]}`,
-		"manage":                 `{"channels": [{"channel": "ops", "manage": ["infra-bot"]}]}`,
-		"wake subscriber":        `{"wake": {"subscribers": ["infra-bot"]}}`,
-		"wake caller":            `{"wake": {"callers": ["infra-bot"]}}`,
-		"prompt resolver":        `{"prompts": {"resolvers": ["infra-bot"]}}`,
-		"group":                  `{"groups": {"g": ["infra-bot"]}, "sharkfin": [{"id": "x", "principals": ["group:g"], "capabilities": ["sharkfin:key:admin"]}]}`,
-		"prefix share":           `{"channels": [{"channel": "ops", "share": ["infra-*"]}]}`,
-		"prefix manage":          `{"channels": [{"channel": "ops", "manage": ["infra-*"]}]}`,
-		"prefix wake":            `{"wake": {"callers": ["infra-*"]}}`,
-		"prefix prompt resolver": `{"prompts": {"resolvers": ["infra-*"]}}`,
-		"prefix in group":        `{"groups": {"g": ["infra-*"]}, "wake": {"subscribers": ["group:g"]}}`,
-		"scope key admin":        rule("group:agent-build", "sharkfin:key:admin"),
-		"scope share":            `{"channels": [{"channel": "ops", "share": ["group:agent-build"]}]}`,
-		"scope wake":             `{"wake": {"callers": ["group:agent-build"]}}`,
-		"scope wake subscriber":  `{"wake": {"subscribers": ["group:agent-build"]}}`,
-		"scope prompt resolver":  `{"prompts": {"resolvers": ["group:agent-build"]}}`,
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newKeyFixture(t)
-			pol, err := policy.Parse([]byte(doc))
-			require.NoError(t, err)
-			f.policy.SetPolicy(pol, []byte(doc))
-
-			code, _ := f.create(t, f.flow, "infra-bot", "agent-build")
-			require.Equal(t, http.StatusForbidden, code)
-			_, err = f.store.GetIdentityByUsername("infra-bot")
-			require.Error(t, err, "a refused request must not create the identity")
-
-			if !strings.HasPrefix(name, "scope ") {
-				code, _ = f.create(t, f.flow, "worker", "agent-build")
-				require.Equal(t, http.StatusCreated, code, "an ordinary principal")
-			}
-			code, _ = f.create(t, f.root, "infra-bot", "agent-build")
-			require.Equal(t, http.StatusCreated, code, "a super admin")
-		})
-	}
-}
-
-// A policy may give every agent-build key manage on channels. That must not
-// stop new agents from getting their first key, but a name that is listed in
-// the group already holds the right.
-func TestAPIKeyFirstKeyWithScopeManage(t *testing.T) {
-	const doc = `{"groups": {"agent-build": ["listed", "infra-*"]}, "channels": [{"channel": "ops", "manage": ["group:agent-build"]}]}`
-	f := newKeyFixture(t)
-	pol, err := policy.Parse([]byte(doc))
-	require.NoError(t, err)
-	f.policy.SetPolicy(pol, []byte(doc))
-
-	code, _ := f.create(t, f.flow, "newcomer", "agent-build")
-	require.Equal(t, http.StatusCreated, code, "a name the policy doesn't list")
-	for _, name := range []string{"listed", "infra-bot"} {
-		code, _ = f.create(t, f.flow, name, "agent-build")
-		require.Equal(t, http.StatusForbidden, code, name)
-		_, err = f.store.GetIdentityByUsername(name)
-		require.Error(t, err, "a refused request must not create the identity")
-	}
-}
-
-func TestAPIKeyLocalWorkerRetry(t *testing.T) {
-	const worker = "local-worker-wi-1"
-	// retry has the worker's first key made and revoked, as Flow does.
-	retry := func(t *testing.T, localMode bool) keyFixture {
-		t.Helper()
-		f := newKeyFixture(t)
-		f.rest.SetLocalMode(localMode)
-		code, first := f.create(t, f.flow, worker, "agent-build")
-		require.Equal(t, http.StatusCreated, code)
-		code, _ = f.do(f.flow, http.MethodDelete, "/api/v1/api-keys/"+first.Id, "")
-		require.Equal(t, http.StatusNoContent, code)
-		return f
-	}
-	refused := func(t *testing.T, f keyFixture, principal string, scopes ...string) {
-		t.Helper()
-		before := len(f.list(t, principal))
-		code, _ := f.create(t, f.flow, principal, scopes...)
+	for _, token := range []string{f.flow, f.root} {
+		code, _ := f.create(t, token, "carol", "agent-build")
 		require.Equal(t, http.StatusForbidden, code)
-		require.Len(t, f.list(t, principal), before)
 	}
+}
 
-	t.Run("local mode", func(t *testing.T) {
-		f := retry(t, true)
-		code, second := f.create(t, f.flow, worker, "agent-build")
+// Flow makes a further key for a worker that it retries.
+func TestAPIKeyWorkerRetry(t *testing.T) {
+	f := newKeyFixture(t)
+	const worker = "local-worker-wi-1"
+	for range 2 {
+		code, key := f.create(t, f.flow, worker, "agent-build")
 		require.Equal(t, http.StatusCreated, code)
-		require.Equal(t, worker, second.Principal)
-		code, _ = f.do(second.Key, http.MethodGet, "/api/v1/auth/session", "")
+		code, _ = f.do(key.Key, http.MethodGet, "/api/v1/auth/session", "")
 		require.Equal(t, http.StatusOK, code)
-	})
-	t.Run("outside local mode", func(t *testing.T) {
-		refused(t, retry(t, false), worker, "agent-build")
-	})
-	t.Run("scopes", func(t *testing.T) {
-		f := retry(t, true)
-		for _, scopes := range [][]string{nil, {}, {" "}, {"admin"}, {"super_admin"}, {"agent-build", "admin"}, {"other"}} {
-			refused(t, f, worker, scopes...)
-		}
-	})
-	t.Run("other names", func(t *testing.T) {
-		f := retry(t, true)
-		for _, name := range []string{"local-worker-", "local-worker", "worker", "my-local-worker-1"} {
-			code, _ := f.create(t, f.flow, name, "agent-build")
-			require.Equal(t, http.StatusCreated, code, name)
-			refused(t, f, name, "agent-build")
-		}
-	})
-	t.Run("deactivated", func(t *testing.T) {
-		f := retry(t, true)
-		_, err := f.store.SetIdentityDeactivated(worker, true)
-		require.NoError(t, err)
-		refused(t, f, worker, "agent-build")
-	})
-	t.Run("protected role", func(t *testing.T) {
-		f := retry(t, true)
-		require.NoError(t, f.store.CreateRole("keeper"))
-		require.NoError(t, f.store.GrantPermission("keeper", "manage_roles"))
-		for _, role := range []string{domain.RoleAdmin, domain.RoleSuperAdmin, "keeper"} {
-			require.NoError(t, f.store.SetUserRole(worker, role))
-			refused(t, f, worker, "agent-build")
-		}
-	})
-	for name, doc := range map[string]string{
-		"admin group":       `{"groups": {"admin": ["local-worker-*"]}}`,
-		"super_admin group": `{"groups": {"super_admin": ["key:local-worker-wi-1"]}}`,
-		"manage":            `{"groups": {"g": ["local-worker-*"]}, "channels": [{"channel": "ops-*", "manage": ["group:g"]}]}`,
-		"share":             `{"groups": {"g": ["local-worker-*"]}, "channels": [{"channel": "ops", "share": ["group:g"]}]}`,
-		"manage by scope":   `{"channels": [{"channel": "*", "manage": ["group:agent-build"]}]}`,
-		"wake subscriber":   `{"groups": {"g": ["local-worker-*"]}, "wake": {"subscribers": ["group:g"]}}`,
-		"wake caller":       `{"wake": {"callers": ["local-worker-wi-1"]}}`,
-		"prompt resolver":   `{"prompts": {"resolvers": ["local-worker-*"]}}`,
-	} {
-		t.Run("policy "+name, func(t *testing.T) {
-			f := retry(t, true)
-			pol, err := policy.Parse([]byte(doc))
-			require.NoError(t, err)
-			f.policy.SetPolicy(pol, []byte(doc))
-			refused(t, f, worker, "agent-build")
-		})
+		code, _ = f.do(f.flow, http.MethodDelete, "/api/v1/api-keys/"+key.Id, "")
+		require.Equal(t, http.StatusNoContent, code)
 	}
+	require.Len(t, f.list(t, worker), 2)
 }
 
 func TestSettingsReserveLocalOIDC(t *testing.T) {

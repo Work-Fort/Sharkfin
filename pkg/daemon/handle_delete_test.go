@@ -87,12 +87,12 @@ func TestHandles_Delete(t *testing.T) {
 	del("super", "team", http.StatusConflict)
 	exists("team")
 
-	// A handles rule reserves its handles for super admins; "*" does not.
+	// Also one that a handles rule reserves.
 	for _, slug := range []string{"ops", "sec-1"} {
 		free(slug)
-		del("boss", slug, http.StatusForbidden)
+		del("person", slug, http.StatusForbidden)
 		exists(slug)
-		del("super", slug, http.StatusNoContent)
+		del("boss", slug, http.StatusNoContent)
 	}
 
 	// The handle of a username can go; that is what this is for.

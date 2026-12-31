@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -89,6 +90,9 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 
 	if localIdent.Role == domain.RoleSuperAdmin {
 		caller = ensureSuperAdminGroups(caller)
+	} else if pol == nil && isStoredAdmin(localIdent) {
+		// With a policy, its groups say who is an admin.
+		caller.Granted = append(slices.Clone(caller.Granted), domain.RoleAdmin)
 	}
 
 	joinDefaultChannels(store, polRel, caller, localIdent)

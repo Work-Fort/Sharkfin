@@ -60,8 +60,6 @@ func TestExternalUsernameGivesNothing(t *testing.T) {
 				"public read":   func(p Person) bool { return pol.CanChannelAccess(p, "", "open", true, "read") },
 				"public write":  func(p Person) bool { return pol.CanChannelAccess(p, "", "open", true, "write") },
 				"any access":    pol.HasAnyAccess,
-				"protected":     pol.HasProtectedRight,
-				"privileged":    pol.HasPrivilegedRight,
 				"claim":         func(p Person) bool { return pol.CanClaimHandle(p, "king") },
 				"claim for all": func(p Person) bool { return pol.CanClaimHandle(p, "open") },
 				"decide claim":  func(p Person) bool { return len(pol.handleSources(Subject{Person: p}, "king", false)) > 0 },

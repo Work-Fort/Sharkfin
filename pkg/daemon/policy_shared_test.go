@@ -205,11 +205,11 @@ func TestSharedPolicyReadEditRollback(t *testing.T) {
 	require.EqualValues(t, 2, e.latest())
 	require.Contains(t, e.rel.Current().Groups["devs"], "carol")
 
-	// Rollback is for super admins, and runs the tests too.
+	// Rollback runs the tests too.
 	back := &policyv1.RollbackPolicyRequest{Revision: 1, BaseRevision: proto.Int64(2)}
-	e.call("infra", "POST", "/api/v1/policy/shared/rollback", back, nil, 403)
+	e.call("bob", "POST", "/api/v1/policy/shared/rollback", back, nil, 403)
 	var rolled policyv1.RollbackPolicyResponse
-	e.call("owner", "POST", "/api/v1/policy/shared/rollback", back, &rolled, 200)
+	e.call("infra", "POST", "/api/v1/policy/shared/rollback", back, &rolled, 200)
 	require.EqualValues(t, 3, rolled.GetRevision().GetRevision())
 	require.EqualValues(t, 1, rolled.GetRevision().GetRolledBackFrom())
 	require.Equal(t, sharedTestPolicy, string(e.rel.Raw()))
@@ -246,64 +246,109 @@ func TestSharedPolicyReadEditRollback(t *testing.T) {
 	require.Equal(t, 404, e.do("infra", "GET", "/api/v1/policy/shared/revisions/999", "").Code)
 }
 
-// The delegated tier's whole draft is refused, on every route that saves, and
-// validate says so beforehand.
-func TestSharedPolicyDelegatedRefusals(t *testing.T) {
-	e := newPolicyEnv(t, sharedTestPolicy)
-	_, err := e.store.CreateMentionGroup("held", e.ids["bob"].ID)
-	require.NoError(t, err)
-	routine := `"devs": ["bob", "carol"]` // part of each draft: nothing of it may be saved
+// An admin who isn't a super admin saves everything but a change to who is one,
+// on every route that saves, and validate says so beforehand.
+func TestSharedPolicyAdminBoundary(t *testing.T) {
 	draft := func(old, new string) string {
 		require.Contains(t, sharedTestPolicy, old)
-		return strings.Replace(strings.Replace(sharedTestPolicy, `"devs": ["bob"]`, routine, 1), old, new, 1)
+		return strings.Replace(sharedTestPolicy, old, new, 1)
 	}
+	section := func(json string) string { return draft(`"sharkfin_tests"`, json+`, "sharkfin_tests"`) }
 	rule := func(perm string) string {
-		return draft(`"sharkfin_tests"`, `"sharkfin": [{"id": "x", "principals": ["bob"], "capabilities": ["`+perm+`"]}], "sharkfin_tests"`)
+		return section(`"sharkfin": [{"id": "x", "principals": ["service-flow"], "capabilities": ["` + perm + `"]}]`)
 	}
-	for name, raw := range map[string]string{
-		"legacy manage_roles":   rule("manage_roles"),
-		"policy:admin":          rule("sharkfin:policy:admin"),
-		"bare wildcard":         rule("*"),
-		"service wildcard":      rule("sharkfin:*"),
-		"resource wildcard":     rule("sharkfin:policy:*"),
-		"action on everything":  rule("sharkfin:*:admin"),
-		"new admin":             draft(`"admin": ["infra"]`, `"admin": ["infra", "bob"]`),
-		"admin into a group":    draft(`"human": ["bob"`, `"human": ["infra", "bob"`),
-		"database-only admin":   draft(`"dbadmin", `, ``),
-		"share":                 draft(`{"channel": "general"`, `{"channel": "random", "share": ["carol"]}, {"channel": "general"`),
-		"held handle":           draft(`"sharkfin_tests"`, `"handles": [{"handle": "held", "claim": ["carol"]}], "sharkfin_tests"`),
-		"handle that is a name": draft(`"sharkfin_tests"`, `"handles": [{"handle": "bob", "claim": ["carol"]}], "sharkfin_tests"`),
-		"public_channels":       draft(`"sharkfin_tests"`, `"public_channels": {"read": ["*"], "write": ["*"]}, "sharkfin_tests"`),
-		"always public":         draft(`"sharkfin_tests"`, `"public_channels_always": {"read": ["carol"]}, "sharkfin_tests"`),
-		"wake":                  draft(`"sharkfin_tests"`, `"wake": {"callers": ["carol"]}, "sharkfin_tests"`),
-		"removed test":          draft(`{"name": "bob reads", "principal": "bob", "resource": {"channel": "general"}, "allow": ["sharkfin:channel:read"]}`, ``),
-		"changed test":          draft(`"allow": ["sharkfin:channel:read"]`, `"allow": ["sharkfin:channel:write"]`),
+	routes := map[string]func(e *policyEnv, raw string) *httptest.ResponseRecorder{
+		"shared": func(e *policyEnv, raw string) *httptest.ResponseRecorder {
+			body, err := wire.Marshal(&policyv1.ReplacePolicyRequest{Draft: hujsonDraft(raw)})
+			require.NoError(t, err)
+			return e.do("infra", "PUT", "/api/v1/policy/shared", string(body))
+		},
+		"admin": func(e *policyEnv, raw string) *httptest.ResponseRecorder {
+			body, err := json.Marshal(map[string]string{"policy": raw})
+			require.NoError(t, err)
+			return e.do("infra", "PUT", "/api/v1/admin/policy", string(body))
+		},
+	}
+	allowed := map[string]string{
+		"check_access":           rule("sharkfin:attachments:check_access"),
+		"live design access":     rule("sharkfin:live_designs:check_access"),
+		"provisioning":           rule("sharkfin:provisioning:delegate"),
+		"settings":               rule("sharkfin:settings:admin"),
+		"legacy manage_roles":    rule("manage_roles"),
+		"policy:delegate":        rule("sharkfin:policy:delegate"),
+		"new admin":              draft(`"admin": ["infra"]`, `"admin": ["infra", "bob"]`),
+		"admin into a group":     draft(`"human": ["bob"`, `"human": ["infra", "bob"`),
+		"share":                  draft(`{"channel": "general"`, `{"channel": "random", "share": ["carol"]}, {"channel": "general"`),
+		"handle":                 section(`"handles": [{"handle": "held", "claim": ["carol"]}, {"handle": "x-*", "claim": ["*"]}]`),
+		"dms":                    section(`"dms": [{"from": ["*"], "to": ["group:admin"]}], "strict_senders": ["bob"]`),
+		"autocomplete":           section(`"autocomplete": {"hide_handle_holders": true}`),
+		"public_channels_always": section(`"public_channels_always": {"read": ["carol"]}`),
+		"wake":                   section(`"wake": {"subscribers": ["service-flow"], "callers": ["carol"]}`),
+		"removed test":           draft(`{"name": "bob reads", "principal": "bob", "resource": {"channel": "general"}, "allow": ["sharkfin:channel:read"]}`, ``),
+	}
+	refused := map[string]string{
+		"new super admin":     draft(`"super_admin": ["owner"]`, `"super_admin": ["owner", "infra"]`),
+		"removed super admin": draft(`"super_admin": ["owner"]`, `"super_admin": ["dbsuper"]`),
+	}
+	for _, perm := range []string{"sharkfin:policy:admin", "*", "sharkfin:*", "sharkfin:policy:*", "*:policy:admin", "sharkfin:*:admin"} {
+		refused["grant "+perm] = rule(perm)
+	}
+	for route, save := range routes {
+		for name, raw := range allowed {
+			t.Run(route+" allows "+name, func(t *testing.T) {
+				e := newPolicyEnv(t, sharedTestPolicy)
+				rec := save(e, raw)
+				require.Equal(t, 200, rec.Code, rec.Body.String())
+				require.Equal(t, raw, string(e.rel.Raw()))
+				// The way back is a rollback.
+				e.call("infra", "POST", "/api/v1/policy/shared/rollback", &policyv1.RollbackPolicyRequest{Revision: 1}, nil, 200)
+				require.Equal(t, sharedTestPolicy, string(e.rel.Raw()))
+			})
+		}
+		for name, raw := range refused {
+			t.Run(route+" refuses "+name, func(t *testing.T) {
+				e := newPolicyEnv(t, sharedTestPolicy)
+				var v policyv1.ValidatePolicyResponse
+				e.call("infra", "POST", "/api/v1/policy/shared/validate", &policyv1.ValidatePolicyRequest{Draft: hujsonDraft(raw)}, &v, 200)
+				require.False(t, v.GetReport().GetValid())
+				require.Contains(t, v.String(), "policy_admin_required")
+				rec := save(e, raw)
+				require.Equal(t, 403, rec.Code, rec.Body.String())
+				require.Contains(t, rec.Body.String(), "only super_admin")
+				require.EqualValues(t, 1, e.latest())
+				require.Equal(t, sharedTestPolicy, string(e.rel.Raw()))
+			})
+		}
+	}
+}
+
+// Rolling back is a change like any other: an admin may not undo or redo what a
+// super admin changed about super admins.
+func TestSharedPolicyAdminRollsBackExceptSuperAdmins(t *testing.T) {
+	const superRule = `"sharkfin": [{"id": "root", "principals": ["group:devs"], "capabilities": ["sharkfin:policy:admin"]}], "sharkfin_tests"`
+	for name, changed := range map[string]string{
+		"group": strings.Replace(sharedTestPolicy, `["owner"]`, `["owner", "dbsuper"]`, 1),
+		"rule":  strings.Replace(sharedTestPolicy, `"sharkfin_tests"`, superRule, 1),
 	} {
 		t.Run(name, func(t *testing.T) {
-			var v policyv1.ValidatePolicyResponse
-			e.call("infra", "POST", "/api/v1/policy/shared/validate", &policyv1.ValidatePolicyRequest{Draft: hujsonDraft(raw)}, &v, 200)
-			require.False(t, v.GetReport().GetValid())
-			require.Contains(t, v.String(), "policy_admin_required")
-
-			require.Contains(t, e.put("infra", raw, proto.Int64(1), 403), "super_admin")
-			legacy, err := json.Marshal(map[string]string{"policy": raw})
-			require.NoError(t, err)
-			require.Equal(t, 403, e.do("infra", "PUT", "/api/v1/admin/policy", string(legacy)).Code, "the older route runs the same check")
-			require.EqualValues(t, 1, e.latest())
-			require.Equal(t, sharedTestPolicy, string(e.rel.Raw()))
+			e := newPolicyEnv(t, sharedTestPolicy)
+			e.put("owner", changed, nil, 200)
+			back := &policyv1.RollbackPolicyRequest{Revision: 1}
+			require.Contains(t, e.call("infra", "POST", "/api/v1/policy/shared/rollback", back, nil, 403), "only super_admin")
+			require.EqualValues(t, 2, e.latest())
+			e.put("infra", strings.Replace(changed, `{"channel": "general"`, `{"channel": "random", "share": ["bob"]}, {"channel": "general"`, 1), nil, 200)
+			e.call("infra", "POST", "/api/v1/policy/shared/rollback", &policyv1.RollbackPolicyRequest{Revision: 2}, nil, 200)
+			if name == "rule" { // the group that the rule names is locked with it
+				require.Contains(t, e.put("infra", strings.Replace(changed, `"devs": ["bob"]`, `"devs": ["bob", "infra"]`, 1), nil, 403), "groups.devs")
+			}
+			e.call("owner", "POST", "/api/v1/policy/shared/rollback", back, nil, 200)
 		})
 	}
-	// Routine changes together pass.
-	raw := draft(`{"channel": "general"`, `{"channel": "random", "read": ["carol"], "write": ["carol"]}, {"channel": "general"`)
-	raw = strings.Replace(raw, `"sharkfin_tests": [`, `"handles": [{"handle": "fresh", "claim": ["carol"]}], "dms": null, "sharkfin_tests": [{"name": "added", "principal": "carol", "deny": ["manage_roles"]}, `, 1)
-	raw = strings.Replace(raw, `"dms": null, `, ``, 1)
-	e.put("infra", raw, proto.Int64(1), 200)
-	require.EqualValues(t, 2, e.latest())
 }
 
 // A delegated admin manages the rules of every channel, for any group, on every
-// route that saves. Who is an administrator and the protected capabilities stay
-// with super admins, and others may save nothing.
+// route that saves. Who is a super admin stays with super admins, and others may
+// save nothing.
 func TestDelegatedAdminManagesChannelRules(t *testing.T) {
 	const anchor = `{"channel": "general"`
 	base := strings.Replace(sharedTestPolicy, `"devs": ["bob"]`, `"devs": ["bob"], "agent-operations": ["infra", "bob"]`, 1)
@@ -367,12 +412,8 @@ func TestDelegatedAdminManagesChannelRules(t *testing.T) {
 				with := strings.Replace(start, anchor, `{"channel": "trellis-*", "read": ["group:agent-operations"]}, `+anchor, 1)
 				before := e.latest()
 				for name, change := range map[string][2]string{
-					"new admin":            {`"admin": ["infra"]`, `"admin": ["infra", "bob"]`},
-					"removed admin":        {`"admin": ["infra"]`, `"admin": []`},
-					"new super admin":      {`"super_admin": ["owner"]`, `"super_admin": ["owner", "infra"]`},
-					"removed super admin":  {`"super_admin": ["owner"]`, `"super_admin": ["dbsuper"]`},
-					"share":                {`"trellis-*", `, `"trellis-*", "share": ["group:agent-operations"], `},
-					"protected capability": {`"sharkfin_tests"`, `"wake": {"callers": ["group:agent-operations"]}, "sharkfin_tests"`},
+					"new super admin":     {`"super_admin": ["owner"]`, `"super_admin": ["owner", "infra"]`},
+					"removed super admin": {`"super_admin": ["owner"]`, `"super_admin": ["dbsuper"]`},
 				} {
 					raw := strings.Replace(with, change[0], change[1], 1)
 					require.NotEqual(t, with, raw, name)
@@ -423,9 +464,10 @@ func TestSharedPolicyBuiltInRolesOnlyBeforeTheFirstSave(t *testing.T) {
 	require.EqualValues(t, 0, got.GetSnapshot().GetRevision().GetRevision())
 	require.True(t, got.GetCanReplace())
 	require.Contains(t, got.GetSnapshot().GetHujson(), "role-user")
-	require.False(t, e.get("infra").GetCanReplace(), "only a super admin saves the first policy")
-	e.put("infra", `{"groups": {"devs": ["bob"]}}`, proto.Int64(0), 403)
+	require.True(t, e.get("infra").GetCanReplace())
+	e.put("infra", `{"groups": {"super_admin": ["infra"]}}`, proto.Int64(0), 403)
 	require.Equal(t, 409, e.do("owner", "GET", "/api/v1/admin/policy/activation", "").Code)
+	e.put("infra", `{"groups": {"admin": ["infra"], "devs": ["bob"]}}`, proto.Int64(0), 200)
 
 	// A saved policy that doesn't parse is an error, never the built-in roles.
 	_, err := e.store.SavePolicyRevision(`{"groups": 3}`, "x", "")
@@ -471,8 +513,8 @@ func TestSharedPolicyEvalAndCapabilities(t *testing.T) {
 			aliases[a] = true
 		}
 	}
-	for _, name := range []string{"policy:admin", "policy:delegate", "role:manage", "key:admin", "settings:admin", "seq:rewrite", "prompt:resolve", "wake:subscribe", "wake:trigger", "channel:share", "agent_control:hold", "agent_control:release"} {
-		require.True(t, privileged["sharkfin:"+name], name)
+	for name, locked := range privileged {
+		require.Equal(t, name == policy.CapPolicyAdmin, locked, name)
 	}
 	perms, err := e.store.GetRolePermissions(domain.RoleSuperAdmin)
 	require.NoError(t, err)
@@ -500,8 +542,8 @@ func TestSharedPolicyEvalAndCapabilities(t *testing.T) {
 	require.True(t, res.GetDecisions()[0].GetAllowed())
 	require.Equal(t, "channels/general/read", res.GetDecisions()[0].GetSources()[0].GetRule())
 
-	// A rule for a private channel doesn't replace membership. Being a super
-	// admin does for reading, not for writing.
+	// A rule for a private channel doesn't replace membership. Being an admin
+	// or a super admin does for reading, not for writing.
 	d := eval(&policyv1.EvalPolicyRequest{Principal: proto.String("bob"), Permission: "sharkfin:channel:read", Resource: on("secret")}, 200).GetDecisions()[0]
 	require.False(t, d.GetAllowed())
 	require.Equal(t, "not_channel_member", d.GetDeniedReason())
@@ -512,7 +554,8 @@ func TestSharedPolicyEvalAndCapabilities(t *testing.T) {
 	require.False(t, d.GetAllowed())
 	require.Equal(t, "not_channel_member", d.GetDeniedReason())
 	d = eval(&policyv1.EvalPolicyRequest{Principal: proto.String("infra"), Permission: "sharkfin:channel:read", Resource: on("secret")}, 200).GetDecisions()[0]
-	require.False(t, d.GetAllowed(), "an admin with a rule for every channel")
+	require.True(t, d.GetAllowed())
+	require.Equal(t, "admin", d.GetSources()[0].GetKind())
 	d = eval(&policyv1.EvalPolicyRequest{Principal: proto.String("owner"), Permission: "sharkfin:channel:read", Resource: on("secret")}, 200).GetDecisions()[0]
 	require.True(t, d.GetAllowed())
 	require.Equal(t, "super_admin", d.GetSources()[0].GetKind())
@@ -576,13 +619,17 @@ func TestPolicyActivation(t *testing.T) {
 	require.True(t, hasDifference(r, "dbsuper", policy.CapKeyAdmin))
 	require.True(t, hasDifference(r, "dbsuper", "sharkfin:channel:manage on general"))
 	require.True(t, hasDifference(r, "dbadmin", policy.CapPolicyDelegate+" (manage_roles)"))
-	require.True(t, hasDifference(r, "infra", policy.CapChannelVisibility+" on the private channel secret"))
 	require.False(t, hasDifference(r, "owner", ""), "%+v", r.Differences)
 	require.False(t, hasDifference(r, "bob", ""), "the rules never let bob read or post to secret without joining: %+v", r.Differences)
-	require.Len(t, r.Differences, 3)
+	require.False(t, hasDifference(r, "infra", ""), "%+v", r.Differences)
+	require.Len(t, r.Differences, 2)
 
 	// Who may activate, and with what.
-	require.Equal(t, 403, e.activate("infra", r, true).Code)
+	require.Equal(t, 403, e.activate("bob", r, true).Code)
+	rec := e.activate("infra", r, true)
+	require.Equal(t, 403, rec.Code, "dbsuper would stop being a super admin")
+	require.Contains(t, rec.Body.String(), "dbsuper")
+	require.Equal(t, 409, e.activate("dbadmin", r, true).Code, "the actor would lose policy:delegate")
 	require.Equal(t, 409, e.activate("owner", r, false).Code, "differences must be accepted")
 	stale := *r
 	stale.ReportSHA256 = "0"
@@ -678,13 +725,49 @@ func TestPolicyPreviewComparesEveryPermission(t *testing.T) {
 	}
 }
 
-// Changing whom a private channel is for needs a super admin once active.
-func TestPrivateChannelChangesNeedSuperAdmin(t *testing.T) {
+// An admin may switch as long as that leaves the same super admins.
+func TestPolicyActivationByAdmin(t *testing.T) {
 	e := newPolicyEnv(t, sharedTestPolicy)
+	require.NoError(t, e.store.SetUserRole("dbsuper", domain.RoleUser))
+	off := func(who string) *httptest.ResponseRecorder {
+		return e.do(who, "DELETE", "/api/v1/admin/policy/activation", "")
+	}
+	rec := e.activate("infra", e.preview(), true)
+	require.Equal(t, 200, rec.Code, rec.Body.String())
+	require.True(t, e.rel.Unified())
+	require.Equal(t, 403, off("bob").Code)
+	require.Equal(t, 200, off("infra").Code)
+	require.False(t, e.rel.Unified())
+
+	// Such a rule only counts while the policy is active, so switching would
+	// make bob, and later the unknown zoe, super admins or take it away.
+	for _, who := range []string{"bob", "zoe"} {
+		raw := strings.Replace(string(e.rel.Raw()), `"sharkfin": [`, `"sharkfin": [{"id": "root", "principals": ["`+who+`"], "capabilities": ["sharkfin:policy:admin"]}, `, 1)
+		e.put("owner", raw, nil, 200)
+		rec = e.activate("infra", e.preview(), true)
+		require.Equal(t, 403, rec.Code, rec.Body.String())
+		require.Contains(t, rec.Body.String(), who)
+		e.mustActivate()
+		require.Equal(t, 403, off("infra").Code)
+		require.True(t, e.rel.Unified())
+		require.Equal(t, 200, off("owner").Code)
+		e.put("owner", strings.Replace(raw, `{"id": "root", "principals": ["`+who+`"], "capabilities": ["sharkfin:policy:admin"]}, `, ``, 1), nil, 200)
+	}
+}
+
+// Changing whom a private channel is for needs an admin once active, however
+// much the rules give to others.
+func TestPrivateChannelChangesNeedAdmin(t *testing.T) {
+	raw := strings.Replace(sharedTestPolicy, `"read": ["bob"], "write": ["bob"]}`, `"read": ["bob"], "write": ["bob"], "manage": ["bob"]}, {"channel": "random", "manage": ["bob"]}`, 1)
+	raw = strings.Replace(raw, `"sharkfin_tests"`, `"sharkfin": [
+		{"id": "admins", "principals": ["group:admin"], "capabilities": ["manage_roles"]},
+		{"id": "users", "principals": ["type:user"], "capabilities": ["change_channel_visibility", "set_channel_team", "set_default_channel", "history"]}
+	], "sharkfin_tests"`, 1)
+	e := newPolicyEnv(t, raw)
 	e.mustActivate()
 	az := authorizer{e.store, e.rel}
 	for _, perm := range []string{permChangeChannelVisibility, permSetChannelTeam, permSetDefaultChannel} {
-		for who, want := range map[string]map[string]bool{"infra": {"general": true, "secret": false}, "owner": {"general": true, "secret": true}} {
+		for who, want := range map[string]map[string]bool{"bob": {"random": true, "secret": false}, "infra": {"random": true, "secret": true}, "owner": {"random": true, "secret": true}} {
 			for name, ok := range want {
 				ch, err := e.store.GetChannelByRef(name)
 				require.NoError(t, err)
@@ -694,12 +777,12 @@ func TestPrivateChannelChangesNeedSuperAdmin(t *testing.T) {
 			}
 		}
 	}
-	caller := auth.Identity{ID: "uuid-infra", Username: "infra", Type: "user"}
 	secret, err := e.store.GetChannelByRef("secret")
 	require.NoError(t, err)
-	require.False(t, canReadChannel(e.store, e.rel, caller, secret, e.ids["infra"].ID), "the rule for * doesn't open a private channel")
-	require.NoError(t, e.store.AddChannelMember(secret.ID, e.ids["infra"].ID))
-	require.True(t, canReadChannel(e.store, e.rel, caller, secret, e.ids["infra"].ID))
+	for who, ok := range map[string]bool{"bob": false, "infra": true, "owner": true} {
+		caller := auth.Identity{ID: "uuid-" + who, Username: who, Type: "user"}
+		require.Equal(t, ok, canReadChannel(e.store, e.rel, caller, secret, e.ids[who].ID), who)
+	}
 }
 
 // A restart keeps the activation, and refuses to start with a policy that
@@ -802,18 +885,4 @@ func TestSharedPolicyEvalMatchesPureEvaluator(t *testing.T) {
 	}
 	require.Positive(t, allowed)
 	require.Positive(t, refused)
-}
-
-// The check knows the stored people, so a strict sender named by subject can't
-// be given a dms rule by username.
-func TestSharedPolicyDelegatedStrictDMs(t *testing.T) {
-	base := strings.Replace(sharedTestPolicy, `"sharkfin_tests"`, `"strict_senders": ["uuid-bob"], "dms": [], "sharkfin_tests"`, 1)
-	e := newPolicyEnv(t, base)
-	draft := func(from string) string {
-		return strings.Replace(base, `"dms": []`, `"dms": [{"from": ["`+from+`"], "to": ["carol"]}]`, 1)
-	}
-	require.Contains(t, e.put("infra", draft("bob"), proto.Int64(1), 403), "strict sender (bob)")
-	require.EqualValues(t, 1, e.latest())
-	e.put("infra", draft("dave"), proto.Int64(1), 200)
-	e.put("owner", draft("bob"), proto.Int64(2), 200)
 }

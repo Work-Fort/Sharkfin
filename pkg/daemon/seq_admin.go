@@ -51,7 +51,7 @@ func (h *RESTHandler) handleAdminRewriteRefs(w http.ResponseWriter, r *http.Requ
 	if actor == nil {
 		return
 	}
-	if status, err := requireSuperAdmin(authorizer{h.store, h.policy}, actor.Username, policy.CapSeqRewrite, "rewrite message references"); err != nil {
+	if status, err := requireAdmin(authorizer{h.store, h.policy}, actor.Username, policy.CapSeqRewrite, "rewrite message references"); err != nil {
 		http.Error(w, err.Error(), status)
 		return
 	}

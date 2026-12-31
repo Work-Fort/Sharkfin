@@ -85,7 +85,7 @@ func (h *RESTHandler) handleSharedCapabilities(w http.ResponseWriter, r *http.Re
 	}}
 	for _, c := range policy.Capabilities {
 		out := &policyv1.Capability{
-			Name: c.Name, Label: c.Label, Description: c.Description, Aliases: c.Aliases, Privileged: c.Privileged, Category: c.Category, ExplicitOnly: c.ExplicitOnly,
+			Name: c.Name, Label: c.Label, Description: c.Description, Aliases: c.Aliases, Privileged: c.SuperAdminOnly(), Category: c.Category, ExplicitOnly: c.ExplicitOnly,
 		}
 		if c.ScopeKey != "" {
 			out.ScopeKeys = []string{c.ScopeKey}
@@ -98,8 +98,7 @@ func (h *RESTHandler) handleSharedCapabilities(w http.ResponseWriter, r *http.Re
 // --- GET /api/v1/policy/shared ---
 
 func (h *RESTHandler) handleSharedGetPolicy(w http.ResponseWriter, r *http.Request) {
-	actor := h.requireManageRoles(w, r, policy.CapPolicyAdmin)
-	if actor == nil {
+	if h.requireManageRoles(w, r, policy.CapPolicyAdmin) == nil {
 		return
 	}
 	stored, err := h.latestPolicy()
@@ -112,14 +111,7 @@ func (h *RESTHandler) handleSharedGetPolicy(w http.ResponseWriter, r *http.Reque
 		policyFailed(w, "get policy", err)
 		return
 	}
-	super, err := h.isPolicyAdmin(actor)
-	if err != nil {
-		policyFailed(w, "get policy", err)
-		return
-	}
-	// Only a super admin may save the first policy.
-	can := h.policy.Path() == "" && (super || !stored.builtIn)
-	writeWire(w, http.StatusOK, &policyv1.GetPolicyResponse{Snapshot: snapshot, CanReplace: can})
+	writeWire(w, http.StatusOK, &policyv1.GetPolicyResponse{Snapshot: snapshot, CanReplace: h.policy.Path() == ""})
 }
 
 // --- PUT /api/v1/policy/shared ---
@@ -438,7 +430,7 @@ func (h *RESTHandler) handleSharedGetRevision(w http.ResponseWriter, r *http.Req
 
 func (h *RESTHandler) handleSharedRollbackPolicy(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxPolicyBody)
-	actor := h.requirePolicyAdmin(w, r, "roll back the policy")
+	actor := h.requireManageRoles(w, r, policy.CapPolicyAdmin)
 	if actor == nil {
 		return
 	}

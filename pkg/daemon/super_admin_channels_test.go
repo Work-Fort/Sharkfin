@@ -24,7 +24,7 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
-// holder has every channel rule there is, but isn't a super admin.
+// holder has every channel rule there is, but isn't an admin.
 const superChannelsPolicy = `{
 	"groups": {"super_admin": ["root"], "admin": ["adele"], "human": ["bob", "holder"], "agents": ["builder"]},
 	"channels": [
@@ -241,66 +241,72 @@ func (e *superChannelsEnv) privateChannels() map[string]string {
 	return files
 }
 
-func TestSuperAdminReadsAndJoinsPrivateChannels(t *testing.T) {
+func TestAdminsReadAndJoinPrivateChannels(t *testing.T) {
+	for _, who := range []string{"root", "adele"} {
+		t.Run(who, func(t *testing.T) { readsAndJoinsPrivateChannels(t, who) })
+	}
+}
+
+func readsAndJoinsPrivateChannels(t *testing.T, admin string) {
 	superChannelsModes(t, func(t *testing.T, e *superChannelsEnv) {
 		files := e.privateChannels()
 		urls := func(who, ch string) string {
 			return e.rest(who, "POST", "/api/v1/attachments/urls", fmt.Sprintf(`{"ids":[%q]}`, files[ch]), 200)
 		}
-		root := e.dial("root")
+		conn := e.dial(admin)
 		for _, ch := range []string{"den", "den-lab"} {
 			name := `"name":"` + ch + `"`
 			ref := map[string]any{"channel": ch}
 
-			require.Contains(t, e.rest("root", "GET", "/api/v1/channels", "", 200), name)
-			e.rest("root", "GET", "/api/v1/channels/"+ch, "", 200)
-			require.Contains(t, e.rest("root", "GET", "/api/v1/channels/"+ch+"/messages", "", 200), "hush "+ch)
-			e.rest("root", "GET", "/api/v1/channels/"+ch+"/read-cursors", "", 200)
-			require.Contains(t, urls("root", ch), files[ch])
+			require.Contains(t, e.rest(admin, "GET", "/api/v1/channels", "", 200), name)
+			e.rest(admin, "GET", "/api/v1/channels/"+ch, "", 200)
+			require.Contains(t, e.rest(admin, "GET", "/api/v1/channels/"+ch+"/messages", "", 200), "hush "+ch)
+			e.rest(admin, "GET", "/api/v1/channels/"+ch+"/read-cursors", "", 200)
+			require.Contains(t, urls(admin, ch), files[ch])
 
-			ok, list := e.call(root, "channel_list", nil)
+			ok, list := e.call(conn, "channel_list", nil)
 			require.True(t, ok)
 			require.Contains(t, list, name)
 			for typ, want := range map[string]string{"history": "hush " + ch, "unread_messages": "hush " + ch, "read_cursors": ""} {
-				ok, d := e.call(root, typ, ref)
+				ok, d := e.call(conn, typ, ref)
 				require.True(t, ok, "%s: %s", typ, d)
 				require.Contains(t, d, want, typ)
 			}
 
-			ok, list = e.tool("root", e.mcp.handleChannelList, nil)
+			ok, list = e.tool(admin, e.mcp.handleChannelList, nil)
 			require.True(t, ok)
 			require.Contains(t, list, name)
 			for _, fn := range []func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error){e.mcp.handleHistory, e.mcp.handleUnreadMessages, e.mcp.handleReadCursors, e.mcp.handleMarkRead} {
-				ok, d := e.tool("root", fn, ref)
+				ok, d := e.tool(admin, fn, ref)
 				require.True(t, ok, d)
 			}
-			e.rest("root", "POST", "/api/v1/channels/"+ch+"/read", "", 200)
+			e.rest(admin, "POST", "/api/v1/channels/"+ch+"/read", "", 200)
 
 			// Reading isn't joining, and posting over WebSocket and MCP needs joining.
-			require.False(t, e.member("root", ch))
-			ok, _ = e.call(root, "send_message", map[string]any{"channel": ch, "body": "hi"})
+			require.False(t, e.member(admin, ch))
+			ok, _ = e.call(conn, "send_message", map[string]any{"channel": ch, "body": "hi"})
 			require.False(t, ok)
 		}
 
 		// Joining takes no invite, on any transport.
-		e.rest("root", "POST", "/api/v1/channels/den/join", "", 200)
-		ok, d := e.call(root, "channel_join", map[string]any{"channel": "den-lab"})
+		e.rest(admin, "POST", "/api/v1/channels/den/join", "", 200)
+		ok, d := e.call(conn, "channel_join", map[string]any{"channel": "den-lab"})
 		require.True(t, ok, d)
 		e.rest("builder", "POST", "/api/v1/channels", `{"name":"nook","public":false}`, 201)
-		ok, d = e.tool("root", e.mcp.handleChannelJoin, map[string]any{"channel": "nook"})
+		ok, d = e.tool(admin, e.mcp.handleChannelJoin, map[string]any{"channel": "nook"})
 		require.True(t, ok, d)
 		for _, ch := range []string{"den", "den-lab", "nook"} {
-			require.True(t, e.member("root", ch), ch)
+			require.True(t, e.member(admin, ch), ch)
 		}
-		ok, d = e.call(root, "send_message", map[string]any{"channel": "den", "body": "hi"})
+		ok, d = e.call(conn, "send_message", map[string]any{"channel": "den", "body": "hi"})
 		require.True(t, ok, d)
 	})
 }
 
-func TestOnlySuperAdminsSeePrivateChannels(t *testing.T) {
+func TestOnlyAdminsSeePrivateChannels(t *testing.T) {
 	superChannelsModes(t, func(t *testing.T, e *superChannelsEnv) {
 		files := e.privateChannels()
-		for _, who := range []string{"adele", "holder", "bob"} {
+		for _, who := range []string{"holder", "bob"} {
 			conn := e.dial(who)
 			require.NotContains(t, e.rest(who, "GET", "/api/v1/channels", "", 200), `"den`, who)
 			_, list := e.call(conn, "channel_list", nil)
@@ -366,7 +372,7 @@ func TestSuperAdminCannotReadDMs(t *testing.T) {
 	})
 }
 
-func TestPrivateChannelEventsReachSuperAdmins(t *testing.T) {
+func TestPrivateChannelEventsReachAdmins(t *testing.T) {
 	superChannelsModes(t, func(t *testing.T, e *superChannelsEnv) {
 		e.privateChannels()
 		conns := map[string]*websocket.Conn{}
@@ -390,17 +396,17 @@ func TestPrivateChannelEventsReachSuperAdmins(t *testing.T) {
 		require.NoError(t, err)
 
 		e.ws.hub.BroadcastChannelUpdated(ch, ch.Access(), e.store)
-		check("channel.updated", "root", "builder")
+		check("channel.updated", "root", "builder", "adele")
 		e.ws.hub.BroadcastChannelRenamed(ch.ID, ch.UUID, ch.Access(), "den-old", "den", e.store)
-		check("channel.renamed", "root", "builder")
+		check("channel.renamed", "root", "builder", "adele")
 		e.ws.hub.BroadcastReaction(domain.ReactionEvent{ChannelID: ch.ID, ChannelUUID: ch.UUID, ChannelName: ch.Name, ChannelType: ch.Type, MessageID: 1, Emoji: "👍", Username: "builder", Added: true}, e.store)
-		check(domain.EventReactionAdded, "root", "builder")
+		check(domain.EventReactionAdded, "root", "builder", "adele")
 
 		// Like in a public channel, a non-member only gets messages that mention them.
 		e.rest("builder", "POST", "/api/v1/channels/den/messages", `{"body":"plain"}`, 201)
 		check("message.new", "builder")
 		e.rest("builder", "POST", "/api/v1/channels/den/messages", `{"body":"@root @adele @holder @bob look"}`, 201)
-		check("message.new", "root", "builder")
+		check("message.new", "root", "builder", "adele")
 
 		mentions := func(who string) (counts, since int) {
 			t.Helper()
@@ -414,7 +420,7 @@ func TestPrivateChannelEventsReachSuperAdmins(t *testing.T) {
 			require.NoError(t, err)
 			return counts, len(missed)
 		}
-		for who, want := range map[string]int{"root": 1, "adele": 0, "holder": 0, "bob": 0} {
+		for who, want := range map[string]int{"root": 1, "adele": 1, "holder": 0, "bob": 0} {
 			counts, since := mentions(who)
 			require.Equal(t, want, counts, who)
 			require.Equal(t, want, since, who)
@@ -422,26 +428,31 @@ func TestPrivateChannelEventsReachSuperAdmins(t *testing.T) {
 	})
 }
 
-// A demoted super admin's open connection must not keep reading every channel.
-func TestDemotedSuperAdminStopsReading(t *testing.T) {
-	store, err := infra.Open(t.TempDir() + "/sharkfin.db")
-	require.NoError(t, err)
-	t.Cleanup(func() { store.Close() })
-	e := newSuperChannelsEnv(t, store, "active policy")
-	e.privateChannels()
-	require.NoError(t, store.SetUserRole("bob", domain.RoleSuperAdmin)) // only in the database
-	bob := e.dial("bob")
-	ok, _ := e.call(bob, "history", map[string]any{"channel": "den"})
-	require.True(t, ok)
+// The open connection of a demoted admin or super admin must not keep reading
+// every channel.
+func TestDemotedAdminStopsReading(t *testing.T) {
+	for role, mode := range map[string]string{domain.RoleSuperAdmin: "active policy", domain.RoleAdmin: "no policy"} {
+		t.Run(role, func(t *testing.T) {
+			store, err := infra.Open(t.TempDir() + "/sharkfin.db")
+			require.NoError(t, err)
+			t.Cleanup(func() { store.Close() })
+			e := newSuperChannelsEnv(t, store, mode)
+			e.privateChannels()
+			require.NoError(t, store.SetUserRole("bob", role)) // only in the database
+			bob := e.dial("bob")
+			ok, _ := e.call(bob, "history", map[string]any{"channel": "den"})
+			require.True(t, ok)
 
-	e.rest("root", "PUT", "/api/v1/admin/identities/bob/role", `{"role":"user"}`, 200)
-	require.NoError(t, bob.SetReadDeadline(time.Now().Add(5*time.Second)))
-	for err == nil {
-		_, _, err = bob.ReadMessage()
+			e.rest("root", "PUT", "/api/v1/admin/identities/bob/role", `{"role":"user"}`, 200)
+			require.NoError(t, bob.SetReadDeadline(time.Now().Add(5*time.Second)))
+			for err == nil {
+				_, _, err = bob.ReadMessage()
+			}
+			require.NotContains(t, err.Error(), "timeout", "the connection is closed")
+			ok, _ = e.call(e.dial("bob"), "history", map[string]any{"channel": "den"})
+			require.False(t, ok)
+		})
 	}
-	require.NotContains(t, err.Error(), "timeout", "the connection is closed")
-	ok, _ = e.call(e.dial("bob"), "history", map[string]any{"channel": "den"})
-	require.False(t, ok)
 }
 
 func TestTopLevelChannelsArePublicByDefault(t *testing.T) {

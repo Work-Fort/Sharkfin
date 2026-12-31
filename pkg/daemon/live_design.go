@@ -385,7 +385,7 @@ func (l liveDesigns) publish(who liveDesignCaller, id string, req *sharkfinv1.Pu
 // admin of the Fort, or whoever manages the channel.
 func (l liveDesigns) mayEnd(who liveDesignCaller, ch *domain.Channel) (bool, error) {
 	a := authorizer{l.store, l.policy}
-	if ok, err := a.Has(who.stored.Username, policy.CapPolicyAdmin); err != nil || ok {
+	if ok, err := a.Administers(who.stored.Username); err != nil || ok {
 		return ok, err
 	}
 	if ch.Type == "dm" {

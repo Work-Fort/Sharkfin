@@ -137,25 +137,3 @@ func TestPublicAlwaysSharedRoundTrip(t *testing.T) {
 	require.False(t, HasErrors(issues))
 	require.True(t, sameJSON(pol, parsePeople(t, string(out))), "%s", out)
 }
-
-func TestPublicAlwaysNeedsSuperAdmin(t *testing.T) {
-	const section = `"public_channels_always": {"read": ["group:devs"]}, "other"`
-	with := strings.Replace(delegatedBase, `"other"`, section, 1)
-	for name, tc := range map[string]struct{ before, after, reason string }{
-		"add":            {delegatedBase, with, "public_channels_always"},
-		"remove":         {with, delegatedBase, "public_channels_always"},
-		"change":         {with, strings.Replace(with, `{"read": ["group:devs"]}`, `{"read": ["group:devs", "bob"]}`, 1), "public_channels_always"},
-		"join its group": {with, strings.Replace(with, `"devs": ["ann"]`, `"devs": ["ann", "bob"]`, 1), "every public channel"},
-		"routine change": {with, strings.Replace(with, `{"channel": "secret"`, `{"channel": "random", "read": ["bob"]}, {"channel": "secret"`, 1), ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			require.NotEqual(t, tc.before, tc.after)
-			err := CheckDelegated(parsePeople(t, tc.before), []byte(tc.before), parsePeople(t, tc.after), []byte(tc.after), delegatedCtx())
-			if tc.reason == "" {
-				require.NoError(t, err)
-				return
-			}
-			require.ErrorContains(t, err, tc.reason)
-		})
-	}
-}

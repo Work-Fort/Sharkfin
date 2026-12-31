@@ -14,7 +14,7 @@ import (
 )
 
 // authorizer is the one place that decides about role permissions and
-// administrative capabilities, for REST, WebSocket and MCP. Until a super admin
+// administrative capabilities, for REST, WebSocket and MCP. Until an admin
 // activates the policy's rules, the database roles decide; from then on the
 // rules do. Access to single channels, handles, direct messages, wake and
 // prompts always comes from the policy's other sections.
@@ -58,6 +58,12 @@ func subjectOf(ident *domain.Identity) policy.Subject {
 	return s
 }
 
+// isStoredAdmin reports whether the stored role is admin or super_admin.
+// Accounts of additional OIDC issuers never count.
+func isStoredAdmin(ident *domain.Identity) bool {
+	return !ident.External && (ident.Role == domain.RoleSuperAdmin || ident.Role == domain.RoleAdmin)
+}
+
 func subjectKind(ident *domain.Identity) string {
 	role := ident.Role
 	if role != domain.RoleUser && role != domain.RoleAgent && role != domain.RoleBot {
@@ -80,16 +86,32 @@ func (a authorizer) Has(username, permission string) (bool, error) {
 }
 
 // HasOn is Has for one channel. While the database roles decide, those are the
-// same. Changing who a private channel belongs to or is for needs policy:admin.
+// same. Changing who a private channel belongs to or is for needs an admin.
 func (a authorizer) HasOn(username, permission string, ch *domain.Channel) (bool, error) {
 	ok, err := a.has(username, permission, &policy.ChannelInfo{UUID: ch.UUID, Name: ch.Name, Public: ch.Public})
 	if err != nil || !ok || a.unified() == nil || ch.Public {
 		return ok, err
 	}
 	if c := policy.FindCapability(permission); c != nil && policy.ProtectedOnPrivateChannels(c.Name) {
-		return a.Has(username, policy.CapPolicyAdmin)
+		return a.Administers(username)
 	}
 	return true, nil
+}
+
+// Administers reports whether username may administer the server, as a super
+// admin or as an admin.
+func (a authorizer) Administers(username string) (bool, error) {
+	ok, err := a.Has(username, policy.CapPolicyDelegate)
+	if err != nil || ok {
+		return ok, err
+	}
+	return a.ManagesSuperAdmins(username)
+}
+
+// ManagesSuperAdmins reports whether username may grant and revoke super admin
+// rights: the one thing that an admin can't do.
+func (a authorizer) ManagesSuperAdmins(username string) (bool, error) {
+	return a.Has(username, policy.CapPolicyAdmin)
 }
 
 func (a authorizer) has(username, permission string, ch *policy.ChannelInfo) (bool, error) {
@@ -120,7 +142,10 @@ func (a authorizer) has(username, permission string, ch *policy.ChannelInfo) (bo
 			if err != nil {
 				return false, fmt.Errorf("get identity: %w", err)
 			}
-			return ident.Role == domain.RoleSuperAdmin, nil
+			if c.ExplicitOnly {
+				return false, nil
+			}
+			return ident.Role == domain.RoleSuperAdmin || (!c.SuperAdminOnly() && isStoredAdmin(ident)), nil
 		}
 	}
 	return a.store.HasPermission(username, permission)
@@ -158,7 +183,7 @@ func (a authorizer) Permissions(username string) ([]string, error) {
 	for _, c := range policy.Capabilities {
 		held := pol.Holds(s, c.Name, nil)
 		if c.Name == policy.CapChannelShare {
-			held = pol.IsSuperAdmin(s.Person) || slices.ContainsFunc(pol.Channels, func(r policy.ChannelRule) bool {
+			held = pol.HoldsEverything(s.Person) || slices.ContainsFunc(pol.Channels, func(r policy.ChannelRule) bool {
 				return pol.CanChannel(s.Person, r.Channel, "share")
 			})
 		}
@@ -215,9 +240,10 @@ func policyRole(pol *policy.Policy, boot *auth.BootstrapSuperAdmins, ident *doma
 	return pol.ResolvedRole(who, ident.Type)
 }
 
-// activeKeyScopes returns the scopes of every usable API key by username.
-func activeKeyScopes(store domain.Store, now func() int64) (map[string][]string, error) {
-	keys, err := store.ListAPIKeys("")
+// activeKeyScopes returns the scopes of the usable API keys of principal, or of
+// everyone when it is "", by username.
+func activeKeyScopes(store domain.Store, principal string, now func() int64) (map[string][]string, error) {
+	keys, err := store.ListAPIKeys(principal)
 	if err != nil {
 		return nil, fmt.Errorf("list api keys: %w", err)
 	}

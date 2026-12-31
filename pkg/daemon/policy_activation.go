@@ -17,7 +17,7 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
-// Until a super admin activates the policy's rules, the database roles decide
+// Until an admin activates the policy's rules, the database roles decide
 // about role permissions. These endpoints show what would change for every
 // identity, and switch. They are Sharkfin's own and have no Proto types.
 
@@ -247,14 +247,14 @@ func (c *rightsComparison) compare(ident *domain.Identity, channels []domain.Cha
 			}
 			one(label, slices.Contains(c.perms, name))
 		}
-		if what.Privileged && held && !after {
+		if what.Sensitive && held && !after {
 			c.databaseOnly = append(c.databaseOnly, what.Name)
 		}
 	}
 
 	section := func(name string, before, after bool) {
 		c.add(name, before, after)
-		if before && !after && policy.FindCapability(name).Privileged {
+		if before && !after && policy.FindCapability(name).Sensitive {
 			c.databaseOnly = append(c.databaseOnly, name)
 		}
 	}
@@ -268,8 +268,8 @@ func (c *rightsComparison) compare(ident *domain.Identity, channels []domain.Cha
 
 func (c *rightsComparison) compareChannels(ident *domain.Identity, channels []domain.Channel) error {
 	var lostShare bool
-	policyAdmin := c.new.Holds(c.is, policy.CapPolicyAdmin, nil)
-	wasSuper, isSuper := c.old.IsSuperAdmin(c.was.Person), c.new.IsSuperAdmin(c.is.Person)
+	administers := c.new.Administers(c.is)
+	wasAdmin, isAdmin := c.old.HoldsEverything(c.was.Person), c.new.HoldsEverything(c.is.Person)
 	for i := range channels {
 		ch := &channels[i]
 		for _, action := range []string{"read", "write", "manage", "share"} {
@@ -281,19 +281,19 @@ func (c *rightsComparison) compareChannels(ident *domain.Identity, channels []do
 			right := "sharkfin:channel:" + action + " on " + ch.Name
 			c.add(right, before, after)
 			lostShare = lostShare || action == "share" && before && !after
-			// Of those who don't belong to a private channel, only super admins
-			// read it, whatever the rules give.
-			if before && after && !ch.Public && action == "read" && wasSuper != isSuper {
+			// Of those who don't belong to a private channel, only admins and
+			// super admins read it, whatever the rules give.
+			if before && after && !ch.Public && action == "read" && wasAdmin != isAdmin {
 				member, err := c.h.store.IsChannelMember(ch.ID, ident.ID)
 				if err != nil {
 					return fmt.Errorf("check membership: %w", err)
 				}
 				if !member {
-					c.add(right+" as a non-member", wasSuper, isSuper)
+					c.add(right+" as a non-member", wasAdmin, isAdmin)
 				}
 			}
 		}
-		if ch.Public || policyAdmin || !c.new.CanChannelRef(c.is.Person, ch.UUID, ch.Name, "manage") || !c.old.CanChannelRef(c.was.Person, ch.UUID, ch.Name, "manage") {
+		if ch.Public || administers || !c.new.CanChannelRef(c.is.Person, ch.UUID, ch.Name, "manage") || !c.old.CanChannelRef(c.was.Person, ch.UUID, ch.Name, "manage") {
 			continue
 		}
 		info := &policy.ChannelInfo{UUID: ch.UUID, Name: ch.Name}
@@ -329,7 +329,7 @@ func (h *RESTHandler) handleGetPolicyActivation(w http.ResponseWriter, r *http.R
 
 func (h *RESTHandler) handleActivatePolicy(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
-	actor := h.requirePolicyAdmin(w, r, "activate the policy")
+	actor := h.requireManageRoles(w, r, policy.CapPolicyAdmin)
 	if actor == nil {
 		return
 	}
@@ -359,18 +359,39 @@ func (h *RESTHandler) writeActivation(w http.ResponseWriter) {
 	writeJSON(w, http.StatusOK, map[string]any{"active": h.policy.Unified(), "revision": revision})
 }
 
-// requirePolicyAdmin returns the caller if it may administer the policy, and
-// has answered the request otherwise.
-func (h *RESTHandler) requirePolicyAdmin(w http.ResponseWriter, r *http.Request, action string) *domain.Identity {
-	actor := h.requireManageRoles(w, r, policy.CapPolicyAdmin)
-	if actor == nil {
-		return nil
+// requireSameSuperAdmins refuses an admin who isn't a super admin when switching
+// between the rules of pol and the database roles would make or unmake one.
+func (h *RESTHandler) requireSameSuperAdmins(actor *domain.Identity, pol *policy.Policy) error {
+	if super, err := h.isPolicyAdmin(actor); err != nil || super {
+		return err
 	}
-	if status, err := requireSuperAdmin(authorizer{h.store, h.policy}, actor.Username, policy.CapPolicyAdmin, action); err != nil {
-		http.Error(w, err.Error(), status)
-		return nil
+	refused := func(who string) error {
+		return &policySaveError{http.StatusForbidden, "forbidden: only super_admin can do this: it would change whether " + who + " is a super admin"}
 	}
-	return actor
+	people, err := h.people(pol)
+	if err != nil {
+		return err
+	}
+	supers := map[string]bool{}
+	for i := range people.list {
+		ident := &people.list[i]
+		who := targetPerson(*ident)
+		who.Granted = people.scopes[ident.Username]
+		boot := h.bootstrap.MatchesStored(ident)
+		byRole := boot || pol.IsSuperAdmin(who) || (ident.Role == domain.RoleSuperAdmin && !ident.External)
+		byRules := boot || pol.ManagesSuperAdmins(who)
+		if byRole != byRules {
+			return refused(ident.Username)
+		}
+		supers[ident.Username], supers[ident.AuthID] = byRole, byRole
+	}
+	// Rules may also name somebody who never signed in.
+	for _, entry := range pol.SuperAdminPrincipals() {
+		if !supers[entry] && !h.bootstrap.Matches(entry, entry) && !pol.IsSuperAdmin(policy.Person{Subject: entry, Username: entry}) {
+			return refused(entry)
+		}
+	}
+	return nil
 }
 
 func (h *RESTHandler) activatePolicy(actor *domain.Identity, req activatePolicyRequest) error {
@@ -399,8 +420,17 @@ func (h *RESTHandler) activatePolicy(actor *domain.Identity, req activatePolicyR
 		return err
 	}
 	people = people.under(plan.pol)
-	if !plan.pol.Holds(people.Subject(actor.Username), policy.CapPolicyAdmin, nil) {
+	super, err := h.isPolicyAdmin(actor)
+	if err != nil {
+		return err
+	}
+	if self := people.Subject(actor.Username); super && !plan.pol.Holds(self, policy.CapPolicyAdmin, nil) {
 		return conflict("you would lose policy:admin: add yourself to groups.super_admin first")
+	} else if !plan.pol.Administers(self) {
+		return conflict("you would lose policy:delegate: add yourself to groups.admin first")
+	}
+	if err := h.requireSameSuperAdmins(actor, plan.pol); err != nil {
+		return err
 	}
 	if results, passed := plan.pol.RunAssertions(people); !passed {
 		for _, r := range results {
@@ -443,7 +473,7 @@ func (h *RESTHandler) setUnified(on bool) error {
 // handleDeactivatePolicy lets the database roles decide again, the way back
 // when activation went wrong. Roles that activation took away stay away.
 func (h *RESTHandler) handleDeactivatePolicy(w http.ResponseWriter, r *http.Request) {
-	actor := h.requirePolicyAdmin(w, r, "deactivate the policy")
+	actor := h.requireManageRoles(w, r, policy.CapPolicyAdmin)
 	if actor == nil {
 		return
 	}
@@ -451,6 +481,14 @@ func (h *RESTHandler) handleDeactivatePolicy(w http.ResponseWriter, r *http.Requ
 	defer h.policyMu.Unlock()
 	if !h.policy.Unified() {
 		http.Error(w, "the policy is not active", http.StatusConflict)
+		return
+	}
+	current, err := h.latestPolicy()
+	if err == nil {
+		err = h.requireSameSuperAdmins(actor, current.pol)
+	}
+	if err != nil {
+		policyFailed(w, "deactivate policy", err)
 		return
 	}
 	if err := h.setUnified(false); err != nil {

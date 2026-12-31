@@ -18,29 +18,29 @@ var (
 	errInviteDM           = errors.New("cannot invite to a direct message")
 )
 
-// readsEveryChannel reports whether caller is a super admin: every channel is
-// like a public one to them, so they find, read and join it without an invite.
-// Direct messages are never included (see readableWithoutJoining). An active
-// policy says who is a super admin, otherwise the stored role does. The admin
-// role and rules for channel "*" don't count.
+// readsEveryChannel reports whether caller is an admin or a super admin: every
+// channel is like a public one to them, so they find, read and join it without
+// an invite. Direct messages are never included (see readableWithoutJoining).
+// An active policy says who is one, otherwise the stored role does. Rules for
+// channel "*" don't count.
 func readsEveryChannel(store domain.IdentityStore, polRel *policy.Reloader, caller auth.Identity, identityID string) bool {
 	if pol := polRel.Current(); pol != nil {
-		return pol.IsSuperAdmin(caller.Principal())
+		return pol.HoldsEverything(caller.Principal())
 	}
-	return storedSuperAdmin(store, identityID)
+	return storedAdmin(store, identityID)
 }
 
-// storedSuperAdmin is readsEveryChannel by the stored role alone, which
+// storedAdmin is readsEveryChannel by the stored role alone, which
 // provisionCaller keeps in line with the policy. The store's own queries use
 // the same role.
-func storedSuperAdmin(store domain.IdentityStore, identityID string) bool {
+func storedAdmin(store domain.IdentityStore, identityID string) bool {
 	ident, err := store.GetIdentityByID(identityID)
-	return err == nil && ident.Role == domain.RoleSuperAdmin
+	return err == nil && isStoredAdmin(ident)
 }
 
 // readableWithoutJoining reports whether caller may read ch as a non-member:
-// open channels (see domain.ChannelAccess.Open), and for a super admin every
-// channel. Never direct messages. Callers check checkPolicyChannelAccess as well.
+// open channels (see domain.ChannelAccess.Open), and for an admin or super
+// admin every channel. Never direct messages. Callers check checkPolicyChannelAccess as well.
 func readableWithoutJoining(store domain.IdentityStore, polRel *policy.Reloader, caller auth.Identity, ch *domain.Channel, identityID string) bool {
 	return ch.Type != "dm" && (ch.Access().Open() || readsEveryChannel(store, polRel, caller, identityID))
 }
@@ -76,7 +76,7 @@ func readableChannels(store domain.IdentityStore, polRel *policy.Reloader, calle
 // requireWriteMembership refuses a post to a DM or private channel by a
 // non-member, and to a DM whose other participant the policy doesn't let the
 // caller message (see requireDMPeer). A policy's write rule comes on top of
-// membership and never replaces it, also for a super admin, who can join by
+// membership and never replaces it, also for an admin, who can join by
 // themselves first. On refusal it returns the HTTP status.
 func requireWriteMembership(store domain.Store, polRel *policy.Reloader, caller auth.Identity, ch *domain.Channel, identityID string) (int, error) {
 	if ch.Type != "dm" && ch.Access().Open() {

@@ -40,7 +40,7 @@ type EvalDecision struct {
 
 // GrantSource is a grant that allows something, and where it comes from.
 type GrantSource struct {
-	Kind             string // "rule", "audience" or "super_admin"
+	Kind             string // "rule", "audience", "super_admin" or "admin"
 	Rule             string // the ID of the rule, for that kind
 	MatchedPrincipal string // the entry that names the principal
 	Grant            Grant
@@ -92,17 +92,15 @@ func (p *Policy) Decide(s Subject, c *Capability, resource map[string]string, an
 			return allow(sources, denied)
 		}
 	}
-	// Membership comes on top of every grant. Only a super admin reads private
-	// channels without it, and joins them to write.
-	needsMember := c.Name == CapChannelWrite || (c.Name == CapChannelRead && !p.IsSuperAdmin(s.Person))
+	// Membership comes on top of every grant. Only an admin or a super admin reads
+	// private channels without it, and joins them to write.
+	needsMember := c.Name == CapChannelWrite || (c.Name == CapChannelRead && !p.HoldsEverything(s.Person))
 	if ch != nil && !ch.Public && needsMember && !res.IsMember(*ch, s.Username) {
 		d.DeniedReason = deniedNotMember
 		return d
 	}
-	if p.IsSuperAdmin(s.Person) && !c.ExplicitOnly {
-		return allow([]GrantSource{{
-			Kind: "super_admin", MatchedPrincipal: groupPrefix + domain.RoleSuperAdmin, Grant: Grant{Permission: "*"},
-		}}, "")
+	if group, ok := p.holdsImplicitly(s.Person, c); ok {
+		return allow([]GrantSource{groupSource(group)}, "")
 	}
 
 	switch c.section {
@@ -131,7 +129,7 @@ func (p *Policy) Decide(s Subject, c *Capability, resource map[string]string, an
 		if len(p.channelSources(s, FindCapability(CapChannelManage), ch, false)) == 0 {
 			return allow(nil, deniedNoGrant)
 		}
-		if !ch.Public && ProtectedOnPrivateChannels(c.Name) && !p.Holds(s, CapPolicyAdmin, nil) {
+		if !ch.Public && ProtectedOnPrivateChannels(c.Name) && !p.Administers(s) {
 			return allow(nil, deniedNeedsAdmin)
 		}
 	}
@@ -150,8 +148,8 @@ func (p *Policy) audienceSources(s Subject, c *Capability, ch ChannelInfo, res R
 	if ch.Audience != domain.AudienceTeam && ch.Audience != domain.AudienceMembers {
 		return nil, "", false
 	}
-	if c.Name == CapChannelRead && p.IsSuperAdmin(s.Person) {
-		return source(groupPrefix + domain.RoleSuperAdmin), "", true
+	if group, ok := p.holdsImplicitly(s.Person, c); ok && c.Name == CapChannelRead {
+		return source(groupPrefix + group), "", true
 	}
 	if ch.Audience == domain.AudienceTeam {
 		if inTeamID(p.teams, ch.AudienceTeamID, s.Person) {
@@ -165,10 +163,15 @@ func (p *Policy) audienceSources(s Subject, c *Capability, ch ChannelInfo, res R
 	return nil, deniedNotMember, true
 }
 
-// ProtectedOnPrivateChannels reports whether a capability needs policy:admin as
-// well when the channel is private.
+// ProtectedOnPrivateChannels reports whether a capability needs an admin (see
+// Administers) as well when the channel is private.
 func ProtectedOnPrivateChannels(capability string) bool {
 	return capability == CapChannelVisibility || capability == CapChannelTeam || capability == CapChannelDefault
+}
+
+// groupSource is the grant that an administrative group has without a rule.
+func groupSource(group string) GrantSource {
+	return GrantSource{Kind: group, MatchedPrincipal: groupPrefix + group, Grant: Grant{Permission: "*"}}
 }
 
 func ruleSource(id, who string, c *Capability, scope map[string]string) GrantSource {

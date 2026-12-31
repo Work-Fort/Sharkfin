@@ -125,6 +125,10 @@ func (a storedAccess) Cleans(ch *domain.Channel) (bool, error) {
 }
 
 func (a storedAccess) AdministersPolicy() (bool, error) {
+	ok, err := a.h.storageRight(a.caller, a.identity, policy.CapPolicyDelegate, nil)
+	if err != nil || ok {
+		return ok, err
+	}
 	return a.h.storageRight(a.caller, a.identity, policy.CapPolicyAdmin, nil)
 }
 
