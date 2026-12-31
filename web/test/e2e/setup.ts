@@ -240,6 +240,14 @@ export default async function globalSetup() {
       poster: await signJWT(`doc-poster-${i}-id`, `doc-poster-${browser}`, 'Dana Poster', 'user'),
     };
   }
+  // HTML files: a reader and a poster of their own, in each browser, as uploads are limited per user and minute.
+  const htmlTokens: Record<string, { reader: string; poster: string }> = {};
+  for (const [i, browser] of ['chromium', 'webkit'].entries()) {
+    htmlTokens[browser] = {
+      reader: await signJWT(`html-reader-${i}-id`, `html-reader-${browser}`, 'Html Reader', 'user'),
+      poster: await signJWT(`html-poster-${i}-id`, `html-poster-${browser}`, 'Hana Poster', 'user'),
+    };
+  }
   // 3D models: who reads them and who posts them, in each browser, with uploads of their own.
   const modelTokens: Record<string, { reader: string; poster: string }> = {};
   for (const [i, browser] of ['chromium', 'webkit'].entries()) {
@@ -420,7 +428,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, holdsDaemonAddr, passportUrl: `http://127.0.0.1:${jwksPort}`, adminToken, aliceToken, agentToken, superAdminToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, modelTokens, videoTokens, teamMediaTokens, statsTokens, newcomerTokens, flowUrl: flow.url, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, holdsDaemonAddr, passportUrl: `http://127.0.0.1:${jwksPort}`, adminToken, aliceToken, agentToken, superAdminToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, htmlTokens, modelTokens, videoTokens, teamMediaTokens, statsTokens, newcomerTokens, flowUrl: flow.url, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.
