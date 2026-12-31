@@ -4,7 +4,7 @@ import { watchBottomList } from '../../src/lib/bottom-list';
 const VIEW = 300;
 
 /** A list with a layout: jsdom has none. As in WebKit, it only scrolls to whole pixels. */
-function setup(heights: number[]) {
+function setup(heights: number[], loadOlder?: () => void) {
   const scroller = document.createElement('div');
   const content = document.createElement('div');
   scroller.append(content);
@@ -28,7 +28,7 @@ function setup(heights: number[]) {
   rows.forEach((row, i) => {
     row.getBoundingClientRect = () => new DOMRect(0, sizes.slice(0, i).reduce((sum, h) => sum + h, 0) - top, 400, sizes[i]);
   });
-  const watch = watchBottomList(scroller, content, { rows: '.row', canLoadOlder: () => false, loadOlder: vi.fn() });
+  const watch = watchBottomList(scroller, content, { rows: '.row', canLoadOlder: () => !!loadOlder, loadOlder: loadOlder ?? vi.fn() });
   const scrolled = () => scroller.dispatchEvent(new Event('scroll'));
   watch.settle();
   scrolled();
@@ -44,6 +44,12 @@ function setup(heights: number[]) {
       scroller.scrollTop = value;
       scrolled();
     },
+    /** The wheel moves the list. The scroll event comes later, with the next frame. */
+    wheel: (by: number) => {
+      scroller.dispatchEvent(new WheelEvent('wheel', { deltaY: by }));
+      scroller.scrollTop += by;
+    },
+    atEnd: () => scroller.scrollTop + VIEW === scroller.scrollHeight,
     topOf: (i: number) => rows[i]!.getBoundingClientRect().top,
     /** The mouse moves onto a row, or off the list. */
     mouse: (i: number | null, pointerType = 'mouse') => {
@@ -110,6 +116,48 @@ describe('watchBottomList', () => {
     expect(list.scroller.scrollTop).toBe(560);
     list.stop();
     vi.useRealTimers();
+  });
+
+  it('lets the wheel scroll away from the row under the mouse while the list changes', () => {
+    vi.useFakeTimers();
+    const loadOlder = vi.fn();
+    const list = setup([200, 200, 200, 200, 200, 200], loadOlder);
+    loadOlder.mockClear();
+    list.mouse(4);
+    list.wheel(-1_000_000);
+    list.sizes[5] = 260;
+    list.frame();
+    expect(list.scroller.scrollTop).toBe(0);
+    expect(loadOlder).toHaveBeenCalled();
+    vi.advanceTimersByTime(1000);
+    expect(list.scroller.scrollTop).toBe(0);
+
+    list.mouse(1);
+    list.wheel(1_000_000);
+    list.sizes[0] = 700;
+    list.frame();
+    expect(list.atEnd()).toBe(true);
+    vi.advanceTimersByTime(1000);
+    list.mouse(null);
+    vi.advanceTimersByTime(1000);
+    expect(list.atEnd()).toBe(true);
+    list.sizes[5] = 400;
+    list.frame();
+    expect(list.atEnd()).toBe(true);
+    list.stop();
+    vi.useRealTimers();
+  });
+
+  it('keeps what the wheel shows in place while rows come in above', () => {
+    const list = setup([200, 200, 200, 200, 200, 200]);
+    list.scrollTo(450);
+    list.mouse(3);
+    const place = list.topOf(3);
+    list.wheel(-100);
+    list.sizes[0] = 500;
+    list.frame();
+    expect(list.topOf(3)).toBe(place + 100);
+    list.stop();
   });
 
   it('does not hold for a finger', () => {
