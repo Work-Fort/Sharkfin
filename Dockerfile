@@ -3,7 +3,7 @@
 FROM --platform=$BUILDPLATFORM node:22-alpine AS web-build
 RUN npm install -g pnpm@9.15.9
 WORKDIR /src
-COPY pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY client/ts/package.json client/ts/package.json
 COPY web/package.json web/package.json
 RUN pnpm install --frozen-lockfile

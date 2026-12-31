@@ -4,6 +4,7 @@ import type { Channel, User } from '@workfort/sharkfin-client';
 import { getApiBaseUrl, getClient } from '../client';
 import { identityTypeLabel } from '../lib/identity-type';
 import { IMAGE_SIZES, imageSize, parseImageSize, setImageSize } from '../lib/image-size';
+import { liveSearch, setLiveSearch } from '../lib/live-search';
 import type { CustomMediaStore } from '../stores/custom-media';
 import { ApiKeysSettings } from './api-keys-settings';
 import { ChannelNotifySettings } from './channel-notify-settings';
@@ -820,6 +821,16 @@ export function SettingsDialog(props: SettingsDialogProps) {
                   </For>
                 </void-segmented-control>
                 <void-field-helper>How large images are in messages, on this device.</void-field-helper>
+              </void-field>
+              <void-field>
+                <void-switch
+                  checked={liveSearch() || undefined}
+                  data-testid="live-search-setting"
+                  ref={voidEvents('void-switch', { 'void-change': (e) => setLiveSearch(e.detail.checked) })}
+                >
+                  Live search while typing in cards
+                </void-switch>
+                <void-field-helper>Sends text you type in card search fields to the card's agent before you press Enter or Submit.</void-field-helper>
               </void-field>
             </void-stack>
           </void-tabs-content>

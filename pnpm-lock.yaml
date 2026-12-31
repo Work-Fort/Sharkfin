@@ -6,6 +6,8 @@ settings:
 
 importers:
 
+  .: {}
+
   client/ts:
     dependencies:
       '@workfort/proto':
@@ -34,8 +36,8 @@ importers:
         specifier: ^2.0.5
         version: 2.0.5(solid-js@2.0.5)
       '@voidable/a2ui':
-        specifier: 0.82.1
-        version: 0.82.1(@a2ui/web_core@0.18.0)(@voidable/ui@0.82.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)
+        specifier: 0.83.0
+        version: 0.83.0(@a2ui/web_core@0.18.0)(@voidable/ui@0.82.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)
       '@voidable/highlight':
         specifier: 0.82.1
         version: 0.82.1(@voidable/ui@0.82.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)
@@ -1186,11 +1188,11 @@ packages:
   '@vitest/utils@3.2.4':
     resolution: {integrity: sha512-fB2V0JFrQSMsCo9HiSq3Ezpdv4iYaXRG1Sx8edX3MwxfyNn83mKiGzOcH+Fkxt4MHxr3y42fQi1oeAInqgX2QA==}
 
-  '@voidable/a2ui@0.82.1':
-    resolution: {integrity: sha512-Ft2CcvgXoQaVT4NZQOzzUsszA0v8IMEsq7J41X8SiDenc4qJtWhB3X7Ak/5WC/4gDYXR6GVEz6CiLiUKlpBEew==}
+  '@voidable/a2ui@0.83.0':
+    resolution: {integrity: sha512-woSu5lcg+EYikZHkL53QbgFLeoHRJ7332C9VPDABJQS8onbbTdfUkK6LJIRpGExXN4uAkiiHE1VQ9MISV+LD2g==}
     peerDependencies:
       '@a2ui/web_core': '>=0.18.0 <1.0.0'
-      '@voidable/ui': 0.82.1
+      '@voidable/ui': 0.83.0
       lit: ^3.3.0
 
   '@voidable/highlight@0.82.1':
@@ -3464,7 +3466,7 @@ snapshots:
       loupe: 3.2.1
       tinyrainbow: 2.0.0
 
-  '@voidable/a2ui@0.82.1(@a2ui/web_core@0.18.0)(@voidable/ui@0.82.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)':
+  '@voidable/a2ui@0.83.0(@a2ui/web_core@0.18.0)(@voidable/ui@0.82.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5))(lit@3.3.3)':
     dependencies:
       '@a2ui/web_core': 0.18.0
       '@voidable/ui': 0.82.1(@solidjs/web@2.0.5(solid-js@2.0.5))(lit@3.3.3)(solid-js@2.0.5)
