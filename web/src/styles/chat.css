@@ -474,6 +474,325 @@ void-drawer .sf-sidebar__order-error {
   min-height: 0;
 }
 
+/* A channel with its live design: beside the conversation, or between the channel's header and the conversation on a
+   phone. The tracks keep a dragged size in bounds, whatever the window's size. */
+.sf-channel-view {
+  display: grid;
+  flex: 1;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  grid-template-areas: 'head' 'chat';
+  min-width: 0;
+  min-height: 0;
+}
+.sf-channel-view[data-design] {
+  grid-template-columns: minmax(0, 1fr) 0 clamp(18rem, var(--sf-design-width, 60%), calc(100% - 20rem));
+  grid-template-areas: 'head handle design' 'chat handle design';
+}
+.sf-channel-view__head {
+  grid-area: head;
+  min-width: 0;
+}
+.sf-channel-view > .sf-chat-body {
+  grid-area: chat;
+}
+.sf-design-pane {
+  display: flex;
+  flex-direction: column;
+  grid-area: design;
+  min-width: 0;
+  min-height: 0;
+  border-inline-start: 1px solid var(--void-color-border);
+  background: var(--void-color-bg);
+  color: var(--void-color-text);
+}
+/* Full screen: the pane is a popover then, so the browser's own popover box is undone. */
+.sf-design-pane[data-full] {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  inline-size: 100%;
+  block-size: 100%;
+  max-inline-size: none;
+  max-block-size: none;
+  margin: 0;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  border: 0;
+  overflow: hidden;
+}
+.sf-design-pane__head {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--void-space-sm);
+  box-sizing: border-box;
+  padding: var(--void-space-sm) var(--void-space-lg);
+}
+.sf-design-pane__title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--void-text-base);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-design-pane__status {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--void-space-2);
+  color: var(--void-color-text-secondary);
+  font-size: var(--void-text-sm);
+}
+.sf-design-pane__button {
+  flex-shrink: 0;
+}
+.sf-design-pane__button svg {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+.sf-design-dot {
+  flex: none;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+  background: var(--void-color-text-muted);
+}
+.sf-design-dot[data-live] {
+  background: var(--void-color-success);
+}
+.sf-design-icon {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+
+/* The handle lies over the line between the two, wider than it looks. */
+.sf-design-handle {
+  position: relative;
+  z-index: 1;
+  grid-area: handle;
+  justify-self: center;
+  inline-size: 0.75rem;
+  cursor: col-resize;
+  touch-action: none;
+}
+.sf-design-handle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  inline-size: 0.25rem;
+  block-size: 2.5rem;
+  margin: auto;
+  border-radius: 999px;
+  background: var(--void-color-text-muted);
+}
+.sf-design-handle:is(:hover, :focus-visible, [data-dragging])::after {
+  background: var(--void-color-accent);
+}
+.sf-design-handle:focus-visible {
+  outline: var(--void-focus-ring-width) solid var(--void-focus-ring-color);
+  outline-offset: calc(-1 * var(--void-focus-ring-width));
+}
+
+/* Which design the pane shows */
+.sf-design-menu {
+  min-width: 0;
+  margin-inline-start: calc(-1 * var(--void-space-2));
+}
+.sf-design-menu__button {
+  max-inline-size: 100%;
+}
+.sf-design-menu__chevron {
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+.sf-design-menu__list {
+  inline-size: min(20rem, calc(100vw - 2rem));
+  max-block-size: min(28rem, 70dvh);
+  padding: var(--void-space-1);
+  overflow-y: auto;
+}
+.sf-design-menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-3);
+  padding: var(--void-space-2);
+  border-radius: calc(var(--void-float-radius) - var(--void-space-1));
+}
+.sf-design-menu__item[aria-current] {
+  background: color-mix(in srgb, var(--void-color-text) 12%, transparent);
+}
+.sf-design-menu__text,
+.sf-design-card__text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--void-space-1);
+  min-width: 0;
+}
+.sf-design-menu__title,
+.sf-design-card__title {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-design-menu__status,
+.sf-design-card__status {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--void-space-2);
+  color: var(--void-color-text-secondary);
+  font-size: var(--void-text-sm);
+}
+/* In the middle of the first line, when the words need two. */
+:is(.sf-design-menu__status, .sf-design-card__status) > .sf-design-dot {
+  margin-block-start: calc((1lh - 0.5rem) / 2);
+}
+.sf-design-menu__check {
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  color: var(--void-color-accent);
+}
+
+/* The message that announces a design */
+.sf-design-card {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-3);
+  box-sizing: border-box;
+  max-inline-size: 32rem;
+  margin-block: var(--void-space-2);
+  padding: var(--void-space-3);
+  border: 1px solid var(--void-color-border);
+  border-radius: var(--void-container-radius);
+  background: var(--void-container-surface);
+}
+.sf-design-card__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border-radius: var(--void-radius-md);
+  background: var(--void-color-bg-hover);
+}
+.sf-design-card__open {
+  flex: none;
+}
+
+/* What the pane shows */
+.sf-design-view {
+  position: relative;
+  flex: 1;
+  min-block-size: 0;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 35%, var(--void-color-bg-hover), var(--void-color-bg));
+}
+.sf-design-view > * {
+  position: absolute;
+  inset: 0;
+}
+.sf-design-view__empty {
+  display: grid;
+  place-items: center;
+  color: var(--void-color-text-secondary);
+}
+.sf-design-view__empty > .sf-design-icon {
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  opacity: 0.5;
+}
+.sf-design-view__model {
+  container-type: size;
+}
+.sf-design-view__model > void-model-viewer {
+  --void-model-viewer-height: 100cqb;
+  --void-model-viewer-surface: transparent;
+  --void-model-viewer-plate-surface: transparent;
+  --void-model-viewer-border: transparent;
+  --void-model-viewer-radius: 0;
+  --void-model-viewer-body-surface: color-mix(in srgb, var(--void-color-info) 65%, white);
+  border: 0;
+  padding: 0;
+}
+/* All gestures turn and zoom the model: there is nothing to scroll here. */
+.sf-design-view__model > void-model-viewer > canvas {
+  touch-action: none;
+}
+/* What is wrong with a file is for its owner. */
+.sf-design-view__model > void-model-viewer > [data-void-model-viewer='problem'] {
+  display: none;
+}
+.sf-design-view__still {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  background: var(--void-color-bg);
+  pointer-events: none;
+}
+.sf-design-view__hint {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: var(--void-space-4);
+  margin: 0;
+  color: var(--void-color-text-secondary);
+  font-size: var(--void-text-sm);
+  text-align: center;
+  pointer-events: none;
+}
+.sf-design-view__image {
+  box-sizing: border-box;
+  inline-size: 100%;
+  block-size: 100%;
+  padding: var(--void-space-4);
+  object-fit: contain;
+}
+.sf-design-view__page {
+  inline-size: 100%;
+  block-size: 100%;
+  border: 0;
+  background: #fff;
+  color-scheme: light;
+}
+
+@media (max-width: 640px) {
+  .sf-channel-view[data-design] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto clamp(7rem, calc(var(--sf-design-height, 55%) - var(--sf-keyboard, 0px)), calc(100% - 17rem)) 0 minmax(0, 1fr);
+    grid-template-areas: 'head' 'design' 'handle' 'chat';
+    /* The keyboard lies over the page. */
+    margin-block-end: var(--sf-keyboard, 0px);
+  }
+  .sf-design-pane {
+    border-inline-start: 0;
+    border-block-end: 1px solid var(--void-color-border);
+  }
+  .sf-design-pane__head {
+    padding: 0 var(--void-space-xs) 0 var(--void-space-md);
+  }
+  .sf-design-handle {
+    align-self: center;
+    justify-self: stretch;
+    inline-size: auto;
+    block-size: 1.25rem;
+    cursor: row-resize;
+  }
+  .sf-design-handle::after {
+    inline-size: 2.75rem;
+    block-size: 0.25rem;
+  }
+  .sf-design-pane__button,
+  .sf-design-menu__button,
+  .sf-design-card__open {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+}
+
 /* Stats page */
 .sf-stats {
   flex: 1;

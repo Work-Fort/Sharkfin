@@ -10,6 +10,7 @@ import { dropRoom, scrollIntoPlace, watchHoverTarget } from '../lib/hover-target
 import { imageSize } from '../lib/image-size';
 import type { CustomMediaStore } from '../stores/custom-media';
 import type { AttachmentShares } from '../stores/attachment-shares';
+import type { LiveDesignStore } from '../stores/live-designs';
 import type { RefreshLink } from './attachments';
 import { parseCommandCard } from '../lib/commands';
 import { Message } from './message';
@@ -66,6 +67,8 @@ interface MessageAreaProps {
   currentUserType?: string;
   refreshLink?: RefreshLink;
   shares?: AttachmentShares;
+  /** Shows live designs as cards; missing leaves the text of their messages. */
+  liveDesigns?: LiveDesignStore;
   readCursors?: ReadCursor[];
   currentUsername?: string;
   highlightMessageId?: number | null;
@@ -1129,6 +1132,7 @@ export function MessageArea(props: MessageAreaProps) {
                     attachments={row().attachments}
                     refreshLink={props.refreshLink}
                     shares={props.shares}
+                    liveDesigns={props.liveDesigns}
                     sentAt={row().sentAt}
                     continuation={isContinuation()}
                     mentions={row().mentions}

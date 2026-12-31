@@ -15,7 +15,17 @@ function box([x, y, z]: Point, [w, d, h]: Point): Triangle[] {
 
 /** An angle bracket, as a binary STL. */
 export function modelStl(): Buffer {
-  const triangles = [...box([0, 0, 0], [40, 24, 4]), ...box([0, 0, 4], [4, 24, 26]), ...box([4, 10, 4], [16, 4, 12])];
+  return stl([...box([0, 0, 0], [40, 24, 4]), ...box([0, 0, 4], [4, 24, 26]), ...box([4, 10, 4], [16, 4, 12])]);
+}
+
+/** A phone stand whose front lip is `lip` mm high, as a binary STL. */
+export function modelStand(lip: number): Buffer {
+  const lean = ([x, y, z]: Point): Point => [x, y + 0.35 * (z - 6), z];
+  const back = box([0, 34, 6], [60, 6, 84]).map((t) => t.map(lean) as Triangle);
+  return stl([...box([0, 0, 0], [60, 70, 6]), ...box([0, 0, 6], [60, 6, lip]), ...back]);
+}
+
+function stl(triangles: Triangle[]): Buffer {
   const out = Buffer.alloc(84 + 50 * triangles.length);
   out.write('bracket');
   out.writeUInt32LE(triangles.length, 80);
