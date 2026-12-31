@@ -258,7 +258,7 @@ for (const theme of ['dark', 'light']) {
     await expect(cards(page)).toHaveCount(0);
   });
 
-  test(`/quotas shows a pacing card only you see; refresh, share, dismiss (${theme})`, async ({ page }) => {
+  test(`/quotas shows a pacing card only you see; refresh, share, close (${theme})`, async ({ page }) => {
     await installBridge(page);
     await open(page, theme);
     const messages = page.locator('.sf-msg:not(.sf-msg--ephemeral)');
@@ -268,8 +268,8 @@ for (const theme of ['dark', 'light']) {
     await page.keyboard.press('Enter');
     await expect(cards(page)).toHaveCount(1);
     const card = cards(page).first();
-    await expect(card.locator('.sf-command-card__note')).toHaveText('Only visible to you');
-    await expect(card.locator('.sf-quotas__pool')).toHaveCount(2);
+    await expect(card.locator('.sf-command-card__note')).toHaveText('Only you can see this');
+    await expect(card.locator('.sf-meters__group')).toHaveCount(2);
     const bars = card.locator('void-progress');
     await expect(bars).toHaveCount(5);
     expect(await bars.evaluateAll((els) => els.map((e) => [e.getAttribute('color'), (e as any).target ?? null]))).toEqual([
@@ -277,10 +277,11 @@ for (const theme of ['dark', 'light']) {
       ['success', 40],
       ['default', null],
       ['error', 70],
-      ['info', 50],
+      ['success', 50],
     ]);
-    await expect(card.locator('.sf-quotas__delta').first()).toHaveText('+14% vs pace');
-    await expect(card.locator('.sf-quotas__pool').nth(1).locator('void-badge')).toHaveText('stale');
+    await expect(card.locator('.sf-meters__state')).toHaveText(['Over pace', 'Under pace', 'Over pace', 'On pace']);
+    await expect(card.locator('.sf-meters__bar').first()).toHaveAttribute('title', '+14% vs pace');
+    await expect(card.locator('.sf-meters__group').nth(1).locator('void-badge')).toHaveText('stale');
     await expect(card.locator('.sf-command-card__route')).toHaveCount(0);
     await expect(box(page)).toHaveValue('');
     expect(await messages.count()).toBe(before);
@@ -294,21 +295,21 @@ for (const theme of ['dark', 'light']) {
     await expect(cards(page)).toHaveCount(0);
     const shared = page.locator('.sf-command-card--snapshot').last();
     await expect(shared).toBeVisible();
-    await expect(shared.locator('.sf-command-card__time')).toContainText('Snapshot');
+    await expect(shared.locator('.sf-command-card__time')).toHaveText(/\d/);
     await expect(shared.locator('void-button')).toHaveCount(0);
-    await expect(shared.locator('.sf-quotas__window')).toHaveCount(5);
+    await expect(shared.locator('.sf-meters__meter')).toHaveCount(5);
     await shot(page, 'd-quotas-shared', theme);
 
     // The shared card survives a reload (it is a real message); ephemeral ones don't.
     await page.reload();
-    await expect(page.locator('.sf-command-card--snapshot').last().locator('.sf-quotas__pool')).toHaveCount(2);
+    await expect(page.locator('.sf-command-card--snapshot').last().locator('.sf-meters__group')).toHaveCount(2);
 
     await box(page).click();
     await page.keyboard.type('/quotas');
     await page.keyboard.press('Escape');
     await page.keyboard.press('Enter');
     await expect(cards(page)).toHaveCount(1);
-    await cards(page).first().locator('.sf-command-card__dismiss').click();
+    await cards(page).first().locator('.sf-command-card__close').click();
     await expect(cards(page)).toHaveCount(0);
   });
 
@@ -358,7 +359,7 @@ for (const theme of ['dark', 'light']) {
     // --share is ignored: the card stays ephemeral and nothing reaches the channel.
     await expect(card).toHaveClass(/sf-command-card--ephemeral/);
     await expect(card.locator('.sf-command-card__title')).toHaveText('Equip your Fort');
-    await expect(card.locator('.sf-command-card__note')).toHaveText('Only visible to you');
+    await expect(card.locator('.sf-command-card__note')).toHaveText('Only you can see this');
     await expect(card.locator('.sf-command-card__share')).toHaveCount(0);
     expect(await messages.count()).toBe(before);
 
@@ -421,7 +422,7 @@ for (const theme of ['dark', 'light']) {
     await search.fill('show');
     await card.locator('.sf-command-card__refresh').click();
     await expect.poll(() => page.evaluate(() => (window as any).__cmd.execute.at(-1))).toEqual(['armory', 'show']);
-    await expect(card.locator('.sf-command-card__command')).toHaveText('/armory show');
+    await expect(card.locator('.sf-command-card__title')).toHaveAttribute('title', '/armory show');
     await expect(rows).toHaveCount(1);
     await expect(rows.first().locator('.sf-armory__status')).toHaveText('Installed');
     await expect(rows.first().locator('.sf-armory__action')).toHaveText('Open');
@@ -429,7 +430,7 @@ for (const theme of ['dark', 'light']) {
     await expect(card.locator('.sf-command-card__share')).toHaveCount(0);
     expect(await messages.count()).toBe(before);
 
-    await card.locator('.sf-command-card__dismiss').click();
+    await card.locator('.sf-command-card__close').click();
     await expect(cards(page)).toHaveCount(0);
   });
 }
@@ -446,31 +447,26 @@ test.describe('/quotas window names and resets', () => {
         await page.keyboard.type('/agy ');
         await page.keyboard.press('Enter');
         const card = cards(page).first();
-        await expect(card.locator('.sf-quotas__window')).toHaveCount(4);
+        await expect(card.locator('.sf-meters__meter')).toHaveCount(4);
         await shot(page, `g-quotas-antigravity-${device}`, theme);
-        await expect(card.locator('.sf-quotas__label')).toHaveText([
+        await expect(card.locator('.sf-meters__label')).toHaveText([
           'gemini 5-hour', 'gemini weekly', 'claude/gpt 5-hour', 'claude/gpt weekly',
         ]);
-        await expect(card.locator('.sf-quotas__resets')).toHaveText([
-          /^resets in 3 hours 12 minutes · .*\d:\d\d [AP]M$/,
-          /^resets in 6 days 23 hours · \w{3} \d+, .*\d:\d\d [AP]M$/,
-          /^resets in 4 minutes · .*\d:\d\d [AP]M$/,
-        ]);
-        // The time shown is Edmonton's, not UTC or the machine's.
-        const [shown, title] = await card.locator('.sf-quotas__resets').last().evaluate((el) => [el.textContent!, (el as HTMLElement).title]);
+        await expect(card.locator('.sf-meters__resets')).toHaveText(['Resets in 3 hours', 'Resets in 6 days', 'Resets in 4 minutes']);
+        // The exact time, over the text, is Edmonton's, not UTC or the machine's.
+        const title = await card.locator('.sf-meters__resets').last().evaluate((el) => (el as HTMLElement).title);
         // Formatted in the page, so both sides use the browser's zone data.
         const edmonton = await page.evaluate(() =>
           new Intl.DateTimeFormat('en-US', { timeZone: 'America/Edmonton', hour: 'numeric', minute: '2-digit' }).format((window as any).__agyResetMs));
         const plain = (s: string) => s.replace(/\s/g, ' ');
-        expect(plain(shown)).toContain(plain(edmonton));
-        expect(title).not.toBe('');
-        // Nothing sticks out of the card, and no name, time left or local time wraps inside itself.
+        expect(plain(title)).toContain(plain(edmonton).split(' ')[0]);
+        // Nothing sticks out of the card, and no name or time left wraps inside itself.
         const frame = (await card.boundingBox())!;
-        for (const el of await card.locator('.sf-quotas__label, .sf-quotas__resets, .sf-quotas__resets-part').all()) {
+        for (const el of await card.locator('.sf-meters__label, .sf-meters__usage, .sf-meters__state, .sf-meters__resets').all()) {
           const b = (await el.boundingBox())!;
           expect(b.x + b.width).toBeLessThanOrEqual(frame.x + frame.width);
         }
-        for (const el of await card.locator('.sf-quotas__label, .sf-quotas__resets-part').all()) {
+        for (const el of await card.locator('.sf-meters__label, .sf-meters__resets').all()) {
           expect((await el.boundingBox())!.height).toBeLessThan(24);
         }
       });

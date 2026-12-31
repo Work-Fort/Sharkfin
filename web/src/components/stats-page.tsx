@@ -15,6 +15,22 @@ function change({ count: now, previous }: MessageStatsTotal): string {
   return now < previous ? `−${count(previous - now)}` : `+${count(now - previous)}`;
 }
 
+/** The day with the most messages as `Peak: Dec 17 · 2,240`, the first one on a tie; nothing when no day has any. */
+function peakDay(daily: MessageStats['daily']): string | undefined {
+  const top = daily.reduce<MessageStats['daily'][number] | undefined>((a, b) => (a && a.count >= b.count ? a : b), undefined);
+  return top && top.count > 0 ? `Peak: ${formatCalendarDate(top.date)} · ${count(top.count)}` : undefined;
+}
+
+/** Each kind of sender with its count, and its bar's length as a share of the longest. */
+function senderBars({ people, agents, services }: MessageStats['senders']) {
+  const most = Math.max(people, agents, services);
+  return [
+    { name: 'People', count: people },
+    { name: 'Agents', count: agents },
+    { name: 'Services', count: services },
+  ].map((sender) => ({ ...sender, share: most > 0 ? sender.count / most : 0 }));
+}
+
 interface StatsPageProps {
   /** The name to show for a channel. */
   channelLabel: (name: string) => string;
@@ -127,6 +143,7 @@ export function StatsPage(props: StatsPageProps) {
                 <void-card variant="bordered">
                   <void-card-header>
                     <void-card-title>Messages per day</void-card-title>
+                    <Show when={peakDay(s().daily)}>{(peak) => <span class="sf-stats__peak">{peak()}</span>}</Show>
                   </void-card-header>
                   <void-card-body>
                     <void-bar-chart
@@ -167,16 +184,28 @@ export function StatsPage(props: StatsPageProps) {
                     <void-card-title>People and agents</void-card-title>
                   </void-card-header>
                   <void-card-body>
-                    <void-bar-chart
+                    {/* Voidable's bar chart has no horizontal form. */}
+                    <ul
+                      class="sf-stats__senders"
                       aria-label={`Messages from people, agents and services, last ${s().days} days`}
-                      show-value
-                      stagger={0}
-                      prop:data={chart(
-                        'Messages',
-                        [s().senders.people, s().senders.agents, s().senders.services],
-                        ['People', 'Agents', 'Services'],
-                      )}
-                    />
+                    >
+                      <For each={senderBars(s().senders)}>
+                        {(sender) => (
+                          <li>
+                            <span>{sender.name}</span>
+                            <span class="sf-stats__sender-value">
+                              <span
+                                class="sf-stats__sender-bar"
+                                data-empty={sender.count === 0 ? '' : undefined}
+                                style={{ width: `${sender.share * 100}%` }}
+                                aria-hidden="true"
+                              />
+                              <span class="sf-stats__sender-count">{count(sender.count)}</span>
+                            </span>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
                   </void-card-body>
                 </void-card>
                 <void-card variant="bordered" class="sf-stats__channels">

@@ -1,7 +1,9 @@
 // The Stats page (#sharkfin#998): opened from the sidebar and by its own path, standalone and in Scope.
 import { test, expect, type Page } from '@playwright/test';
 import { request } from './files';
+import { routeUntilClosed } from './route';
 import { getConfig, openScopeHost } from './scope-host';
+import { busyStats, PEAK_LABEL } from './stats-fixture';
 
 const run = Date.now().toString(36);
 const BUSY = `stats-busy-${run}`;
@@ -12,12 +14,28 @@ const tokens = () => getConfig().statsTokens[test.info().project.name]!;
 const ZONES = ['America/Edmonton', 'Asia/Kathmandu', 'Europe/Oslo', 'Asia/Tokyo', 'America/New_York', 'Australia/Sydney'];
 test.use({ timezoneId: async ({}, use, info) => use(ZONES[info.workerIndex % ZONES.length]) });
 
+/** How many messages the last channel on the page has, or 0 while there is room for another. */
+async function tenthBusiest(): Promise<number> {
+  // Not a zone of the tests: they would get these counts again.
+  const zone = `Etc/GMT%2B${(test.info().workerIndex % 12) + 1}`;
+  const res = await fetch(`http://${getConfig().daemonAddr}/api/v1/stats/messages?days=30&tz=${zone}`, {
+    headers: { Authorization: `Bearer ${tokens().reader}` },
+  });
+  expect(res.ok, `message stats: ${res.status}`).toBe(true);
+  const { channels = [] } = (await res.json()) as { channels?: { count: number | string }[] };
+  return Number(channels[9]?.count ?? 0);
+}
+
 test.beforeAll(async () => {
   const { writer } = tokens();
   await request('user_list', {}, tokens().reader); // signs the reader up
   await request('channel_create', { name: BUSY, public: true }, getConfig().adminToken);
   await request('channel_join', { channel: BUSY }, writer);
   dm = (await request('dm_open', { username: `stats-reader-${test.info().project.name}` }, writer)).channel;
+  // The page lists the ten busiest channels, and the specs before this one share the server.
+  const more = Math.max(0, (await tenthBusiest()) + 5 - 40);
+  for (let i = 0; i < more; i++) await request('send_message', { channel: BUSY, body: `more ${i}` }, writer);
+  // Last, as the tests look for the newest one.
   for (let i = 0; i < 40; i++) await request('send_message', { channel: BUSY, body: `busy ${i}` }, writer);
   for (let i = 0; i < 41; i++) await request('send_message', { channel: dm, body: `direct ${i}` }, writer);
 });
@@ -50,9 +68,11 @@ test('opens from the sidebar, counts messages, and links to a channel', async ({
   await expect(today).toBeVisible();
   const shown = Number((await today.getAttribute('value'))!.replace(/\D/g, ''));
   expect(shown).toBeGreaterThanOrEqual(81);
-  for (const name of [/^Messages per day/, /^Messages per hour/, /^Messages from people/]) {
+  for (const name of [/^Messages per day/, /^Messages per hour/]) {
     expect(await chartTotal(page, name), String(name)).toBeGreaterThanOrEqual(81);
   }
+  const senders = await stats(page).getByRole('list', { name: /^Messages from people/ }).locator('.sf-stats__sender-count').allTextContents();
+  expect(senders.reduce((sum, v) => sum + Number(v.replace(/\D/g, '')), 0)).toBeGreaterThanOrEqual(81);
   // Direct messages count, but are never listed.
   await expect(stats(page).getByRole('link', { name: `#${BUSY}` })).toBeVisible();
   await expect(stats(page).locator(`a[href*="${dm}"]`)).toHaveCount(0);
@@ -103,6 +123,58 @@ test('StatsPageUsesFullAvailableWidth', async ({ page }) => {
   await expect(cards).toHaveCount(4);
   const lefts = await cards.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
   expect(new Set(lefts).size).toBe(2);
+});
+
+test('StatsPageShowsPeakDayHorizontalSendersAndUniformGaps', async ({ page }) => {
+  let empty = false;
+  await routeUntilClosed(page, '**/api/v1/stats/messages**', (route) => {
+    const json = busyStats(Number(new URL(route.request().url()).searchParams.get('days') ?? 30));
+    if (empty) {
+      json.daily = json.daily.map((d) => ({ ...d, count: 0 }));
+      json.senders = { people: 0, agents: 0, services: 0 };
+    }
+    return route.fulfill({ json });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openStandalone(page, '/stats');
+  await expect(stats(page).locator('.sf-stats__peak')).toHaveText(PEAK_LABEL);
+
+  // One bar per row, all from the same left edge, as long as its share of the largest, with its count right after it.
+  const { senders } = busyStats(30);
+  const expected = [['People', senders.people], ['Agents', senders.agents], ['Services', senders.services]] as const;
+  const rows = stats(page).getByRole('list', { name: /^Messages from people/ }).getByRole('listitem');
+  await expect(rows).toHaveText(expected.map(([name, n]) => `${name}${n.toLocaleString('en-US')}`));
+  const bars = await rows.evaluateAll((els) =>
+    els.map((el) => {
+      const box = (selector: string) => el.querySelector(selector)!.getBoundingClientRect();
+      const [name, bar, value] = [box(':scope > span'), box('.sf-stats__sender-bar'), box('.sf-stats__sender-count')];
+      const card = el.closest('void-card')!.getBoundingClientRect();
+      return { top: bar.top, left: bar.left, width: bar.width, height: bar.height, nameGap: bar.left - name.right, countGap: value.left - bar.right, room: card.right - value.right };
+    }),
+  );
+  const longest = Math.max(...bars.map((b) => b.width));
+  expect(longest).toBeGreaterThan(200);
+  for (const [i, bar] of bars.entries()) {
+    expect(bar.left).toBeCloseTo(bars[0]!.left, 0);
+    if (i > 0) expect(bar.top).toBeGreaterThan(bars[i - 1]!.top + bar.height);
+    expect(Math.abs(bar.width - (longest * expected[i]![1]) / senders.agents)).toBeLessThanOrEqual(1);
+    expect(bar.nameGap).toBeGreaterThan(0);
+    expect(bar.countGap).toBeGreaterThan(0);
+    expect(bar.countGap).toBeLessThanOrEqual(16);
+    expect(bar.room).toBeGreaterThan(0);
+  }
+
+  for (const part of ['content', 'totals', 'grid']) {
+    const locator = stats(page).locator(`.sf-stats__${part}`);
+    await expect(locator, part).toHaveCSS('row-gap', '24px');
+    await expect(locator, part).toHaveCSS('column-gap', '24px');
+  }
+
+  empty = true;
+  await page.getByRole('radio', { name: '7 days' }).click();
+  await expect(stats(page).getByRole('table', { name: 'Messages per day, last 7 days' })).toBeAttached();
+  await expect(stats(page).locator('.sf-stats__peak')).toHaveCount(0);
+  await expect(rows).toHaveText(['People0', 'Agents0', 'Services0']);
 });
 
 for (const scopeVoidable of [false, true]) {

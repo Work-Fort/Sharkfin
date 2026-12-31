@@ -14,7 +14,7 @@
   "dependencies": {
     "@a2ui/web_core": "^0.18.0",
     "@solidjs/web": "^2.0.5",
-    "@voidable/a2ui": "0.82.1",
+    "@voidable/a2ui": "0.83.0",
     "@voidable/highlight": "0.82.1",
     "@voidable/mermaid": "0.82.1",
     "@voidable/model-viewer": "0.82.1",

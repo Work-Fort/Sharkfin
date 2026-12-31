@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "pnpm": {
+    "peerDependencyRules": {
+      "allowedVersions": {
+        "@voidable/a2ui@0.83.0>@voidable/ui": "0.82.1"
+      }
+    }
+  }
+}

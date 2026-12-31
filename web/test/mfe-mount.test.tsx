@@ -16,7 +16,7 @@ vi.mock('../src/stores', () => ({
 }));
 vi.mock('../src/client', () => ({ getClient: () => ({}) }));
 
-import { mount, unmount } from '../src/index';
+import { manifest, mount, unmount } from '../src/index';
 
 const settle = () => new Promise<void>((r) => setTimeout(r, 0));
 
@@ -40,5 +40,13 @@ describe('MFE mount/unmount data-wf-busy', () => {
 
     unmount(el);
     expect(el.hasAttribute('data-wf-busy')).toBe(false);
+  });
+});
+
+describe('MFE manifest', () => {
+  it('ManifestAdvertisesSharkfinLabel', () => {
+    expect(manifest.label).toBe('Sharkfin');
+    expect(manifest.name).toBe('sharkfin');
+    expect(manifest.route).toBe('/chat');
   });
 });
