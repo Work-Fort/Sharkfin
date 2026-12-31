@@ -371,19 +371,26 @@ export function InputBar(props: InputBarProps) {
       const compose = composeEl;
       const list = compose?.querySelector<HTMLElement>('void-compose-input-suggestions');
       if (!open || !list) return;
+      const viewport = window.visualViewport;
       const place = () => {
         const box = compose.getBoundingClientRect();
         list.style.setProperty('--sf-slash-left', `${box.left}px`);
         list.style.setProperty('--sf-slash-width', `${box.width}px`);
         list.style.setProperty('--sf-slash-above', `${box.top}px`);
+        // A phone keyboard can scroll the visible part of the page down: the room above starts there.
+        list.style.setProperty('--sf-slash-room', `${box.top - (viewport?.offsetTop ?? 0)}px`);
       };
       place();
       const resized = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : undefined;
       resized?.observe(compose);
       window.addEventListener('resize', place);
+      viewport?.addEventListener('resize', place);
+      viewport?.addEventListener('scroll', place);
       return () => {
         resized?.disconnect();
         window.removeEventListener('resize', place);
+        viewport?.removeEventListener('resize', place);
+        viewport?.removeEventListener('scroll', place);
       };
     },
   );
