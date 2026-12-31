@@ -357,7 +357,7 @@ test.describe('HTML viewer', () => {
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/phone-long-name.png` });
   });
 
-  test('the bar is one line on a phone and a desktop, in both themes', async ({ page }) => {
+  test('the bar is one line on a desktop and never cut off, also on a phone, in both themes', async ({ page }) => {
     test.slow();
     await page.setViewportSize({ width: 1280, height: 800 });
     await openStandalone(page, await channelWithFiles([GUIDE]));
@@ -374,17 +374,17 @@ test.describe('HTML viewer', () => {
           document.documentElement.dataset.theme = t;
         }, theme);
         const viewer = await view(page, GUIDE.name);
-        const oneLine = async () => {
+        const barFits = async () => {
           const status = viewer.locator('.sf-html-bar__status');
           expect(await status.evaluate((el) => el.scrollWidth - el.clientWidth), `${size}: status cut off`).toBeLessThanOrEqual(0);
-          expect((await viewer.locator('.sf-html-bar').boundingBox())!.height).toBeLessThan(64);
+          expect((await viewer.locator('.sf-html-bar').boundingBox())!.height).toBeLessThan(size === 'phone' ? 64 : 50);
           const button = (await viewer.locator('.sf-html-bar void-button').boundingBox())!;
           const text = (await status.boundingBox())!;
           expect(button.x).toBeGreaterThanOrEqual(text.x + text.width);
           expect(button.x + button.width).toBeLessThanOrEqual(width);
         };
         await expect(frameOf(viewer).locator('#mode')).toHaveText('static');
-        await oneLine();
+        await barFits();
         await shot(size, theme, '1-scripts-off');
         await viewer.getByRole('button', { name: 'Run scripts' }).click();
         await expect(warning(page)).toBeVisible();
@@ -392,7 +392,7 @@ test.describe('HTML viewer', () => {
         await inWarning(page).getByRole('button', { name: 'Run scripts' }).click();
         await frameOf(viewer).getByRole('button', { name: 'Next step' }).click();
         await expect(frameOf(viewer).locator('#step')).toHaveText('Step 2 of 3');
-        await oneLine();
+        await barFits();
         await shot(size, theme, '3-scripts-on');
         await viewer.getByRole('button', { name: 'Close' }).click();
         await expect(viewer).toBeHidden();

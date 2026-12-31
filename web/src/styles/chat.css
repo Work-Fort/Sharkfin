@@ -3462,10 +3462,11 @@ void-compose-input-suggestions > void-option[active] {
   flex: none;
 }
 @media (pointer: coarse), (max-width: 480px) {
+  /* Not the hit target's token: without a touch screen that is smaller, or nothing. */
   .sf-html-ask__actions > void-button {
-    --void-button-height: var(--void-hit-target, 2.75rem);
+    --void-button-height: 2.75rem;
     flex: 1 1 0;
-    min-height: var(--void-hit-target, 2.75rem);
+    min-height: 2.75rem;
   }
 }
 /* The page's own background, or a browser's white: not the scrim or the app's theme. */
