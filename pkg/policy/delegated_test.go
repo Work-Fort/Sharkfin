@@ -27,111 +27,171 @@ const delegatedBase = `{
 	"other": {"x": 1}
 }`
 
-func delegatedCtx() DelegatedContext {
-	return DelegatedContext{
-		Admins:      []Person{{Subject: "owner", Username: "owner"}, {Subject: "infra", Username: "infra", TokenGroups: []string{"sso-ops"}}},
-		IsAdmin:     func(e string) bool { return e == "owner" || e == "infra" },
-		HandleTaken: func(h string) bool { return h == "held" },
-	}
-}
-
+// An admin changes everything in the policy but who is a super admin.
 func TestCheckDelegated(t *testing.T) {
-	tests := []struct {
-		name, old, new string // replaced in the base; empty old means no change
-		refused        string // part of the reason, "" when it may be saved
-	}{
-		{"unchanged", "", "", ""},
-		// Routine changes.
-		{"add an ordinary member", `"devs": ["ann"]`, `"devs": ["ann", "bob"]`, ""},
-		{"new group", `"devs": ["ann"]`, `"devs": ["ann"], "ops": ["bob"]`, ""},
-		{"public channel rule", `{"channel": "secret"`, `{"channel": "random", "read": ["bob"], "write": ["bob"], "manage": ["bob"]}, {"channel": "secret"`, ""},
-		{"change a public channel rule", `"write": ["group:devs"]`, `"write": ["group:devs", "bob"]`, ""},
-		{"named dm rule", `"to": ["bob"]}`, `"to": ["bob"]}, {"from": ["cat"], "to": ["bob"]}`, ""},
-		{"free handle", `"claim": ["ann"]}`, `"claim": ["ann"]}, {"handle": "newone", "claim": ["bob"]}`, ""},
-		{"hide from autocomplete", `"other"`, `"autocomplete": {"hide": ["bot-x"]}, "other"`, ""},
-		{"add a test", `"sharkfin_tests": [`, `"sharkfin_tests": [{"name": "new", "principal": "bob", "deny": ["policy_x"]}, `, ""},
-
-		// Every channel rule, whatever the channel and whoever it names.
-		{"pattern", `{"channel": "secret"`, `{"channel": "trellis-*", "read": ["bob"], "write": ["bob"], "manage": ["bob"]}, {"channel": "secret"`, ""},
-		{"admin group in a rule", `{"channel": "secret"`, `{"channel": "trellis", "read": ["group:mixed"], "write": ["group:mixed"], "manage": ["group:mixed"]}, {"channel": "secret"`, ""},
-		{"admin group in a pattern", `{"channel": "secret"`, `{"channel": "trellis-*", "read": ["group:mixed"], "write": ["group:mixed"]}, {"channel": "secret"`, ""},
-		{"sign-in group of an admin", `{"channel": "secret"`, `{"channel": "trellis-*", "read": ["group:sso-ops"]}, {"channel": "secret"`, ""},
-		{"an admin by name", `{"channel": "secret"`, `{"channel": "random", "read": ["infra", "owner"]}, {"channel": "secret"`, ""},
-		{"locked groups in a rule", `{"channel": "secret"`, `{"channel": "trellis-*", "read": ["group:admin", "group:super_admin"]}, {"channel": "secret"`, ""},
-		{"everyone in a rule", `{"channel": "secret"`, `{"channel": "random", "read": ["*"]}, {"channel": "secret"`, ""},
-		{"private channel rule", `{"channel": "secret", "read": ["ann"]}`, `{"channel": "secret", "read": ["ann", "bob"]}`, ""},
-		{"rule for all channels", `"manage": ["group:admin"]}`, `"manage": ["group:admin", "group:mixed"]}`, ""},
-		{"remove a rule", `{"channel": "general", "read": ["group:devs"], "write": ["group:devs"]},`, ``, ""},
-
-		// Rule 1: protected capabilities.
-		{"grant by legacy name", `["sharkfin:message:send"]`, `["sharkfin:message:send", "manage_roles"]`, "super_admin"},
-		{"grant *", `"sharkfin": [`, `"sharkfin": [{"id": "x", "principals": ["bob"], "capabilities": ["*"]},`, "protected capability *"},
-		{"grant sharkfin:*", `"sharkfin": [`, `"sharkfin": [{"id": "x", "principals": ["bob"], "capabilities": ["sharkfin:*:admin"]},`, "protected capability"},
-		{"grant by alias", `"sharkfin": [`, `"sharkfin": [{"id": "x", "principals": ["bob"], "capabilities": ["manage_roles"]},`, "protected capability manage_roles"},
-		{"share", `{"channel": "secret"`, `{"channel": "random", "share": ["bob"]}, {"channel": "secret"`, "protected capability"},
-		{"share on a pattern", `{"channel": "secret"`, `{"channel": "trellis-*", "read": ["bob"], "share": ["group:mixed"]}, {"channel": "secret"`, "protected capability"},
-		{"wake", `"subscribers": ["ann"]`, `"subscribers": ["ann", "bob"]`, "super_admin"},
-		{"take wake away", `"subscribers": ["ann"]`, `"subscribers": []`, "super_admin"},
-		{"join a protected group", `"wake": {"subscribers": ["ann"]}`, `"wake": {"subscribers": ["ann", "group:devs"]}`, "super_admin"},
-
-		// Rule 2: anything that applies to an administrator.
-		{"add an admin to a group", `"devs": ["ann"]`, `"devs": ["ann", "infra"]`, "devs"},
-		{"add the super admin to a group", `"devs": ["ann"]`, `"devs": ["ann", "owner"]`, "devs"},
-		{"remove an admin from a group", `"mixed": ["infra", "ann"]`, `"mixed": ["ann"]`, "mixed"},
-		{"change a group that has an admin", `"mixed": ["infra", "ann"]`, `"mixed": ["infra", "ann", "bob"]`, "mixed"},
-		{"dm to an admin", `"to": ["bob"]`, `"to": ["bob", "infra"]`, "administrator"},
-
-		// Rule 3: who is an administrator.
-		{"new admin", `"admin": ["infra"]`, `"admin": ["infra", "bob"]`, "only super_admin can modify groups.admin"},
-		{"new super admin", `"super_admin": ["owner"]`, `"super_admin": ["owner", "infra"]`, "only super_admin can modify groups.super_admin"},
-		{"remove the admins' rule", `{"id": "admins", "principals": ["group:admin"], "capabilities": ["sharkfin:policy:delegate"]},`, ``, "super_admin"},
-
-		// Outside the routine boundary.
-		{"held handle", `"claim": ["ann"]}`, `"claim": ["ann"]}, {"handle": "held", "claim": ["bob"]}`, "held or reserved"},
-		{"reserved handle", `"claim": ["ann"]}`, `"claim": ["ann", "bob"]}`, "reserved"},
-		{"wildcard handle", `"claim": ["ann"]}`, `"claim": ["ann"]}, {"handle": "new-*", "claim": ["bob"]}`, "pattern"},
-		{"wildcard dm", `"to": ["bob"]`, `"to": ["*"]`, "everyone"},
-		{"public_channels", `"other"`, `"public_channels": {"read": ["*"], "write": []}, "other"`, "public_channels"},
-		{"directory", `"other"`, `"directory": {"read": ["*"]}, "other"`, "directory"},
-		{"strict_senders", `"other"`, `"strict_senders": [], "other"`, "strict_senders"},
-		{"prompts.ask", `"other"`, `"prompts": {"ask": [{"from": ["bob"], "to": ["ann"]}]}, "other"`, "prompts"},
-		{"prompts.untargeted", `"other"`, `"prompts": {"untargeted": ["bob"]}, "other"`, "prompts"},
-		{"prompts", `"other"`, `"prompts": {"resolvers": ["bob"]}, "other"`, "prompts"},
-		{"another service's key", `{"x": 1}`, `{"x": 2}`, "other"},
-		{"ordinary rule", `"principals": ["type:user"]`, `"principals": ["type:user", "bob"]`, "super_admin"},
-		{"change a test", `"allow": ["sharkfin:channel:write"]`, `"allow": ["sharkfin:channel:read"]`, "test"},
-		{"remove a test", `{"name": "ann writes", "principal": "ann", "resource": {"channel": "general"}, "allow": ["sharkfin:channel:write"]}`, ``, "test"},
+	const (
+		superRule = `{"id": "root", "principals": ["group:ops", "zoe"], "capabilities": ["sharkfin:policy:admin", "sharkfin:message:send"]}`
+		noGroup   = "only super_admin can modify groups."
+		noRule    = "only super_admin can add, change or remove a rule that gives sharkfin:policy:admin"
+	)
+	withRule := strings.Replace(strings.Replace(delegatedBase, `"sharkfin": [`, `"sharkfin": [`+superRule+`, `, 1), `"devs": ["ann"]`, `"devs": ["ann"], "ops": ["olga"]`, 1)
+	grant := func(perm string) [2]string {
+		return [2]string{`"sharkfin": [`, `"sharkfin": [{"id": "x", "principals": ["service-flow"], "capabilities": ["` + perm + `"]}, `}
 	}
-	before, err := Parse([]byte(delegatedBase))
-	require.NoError(t, err)
+	type change struct {
+		name, base string
+		edit       [2]string // replaced in the base
+		refused    string    // part of the reason, "" when it may be saved
+	}
+	tests := []change{
+		{"unchanged", delegatedBase, [2]string{`"other"`, `"other"`}, ""},
+		{"unchanged with a super admin rule", withRule, [2]string{`"other"`, `"other"`}, ""},
+
+		// Groups, administrators included.
+		{"new admin", delegatedBase, [2]string{`"admin": ["infra"]`, `"admin": ["infra", "bob"]`}, ""},
+		{"removed admin", delegatedBase, [2]string{`"admin": ["infra"]`, `"admin": []`}, ""},
+		{"new group", delegatedBase, [2]string{`"devs": ["ann"]`, `"devs": ["ann"], "ops": ["bob"]`}, ""},
+		{"an admin in a group", delegatedBase, [2]string{`"devs": ["ann"]`, `"devs": ["ann", "infra", "owner"]`}, ""},
+		{"wildcard member", delegatedBase, [2]string{`"devs": ["ann"]`, `"devs": ["ann", "dev-*"]`}, ""},
+		{"another group beside a super admin rule", withRule, [2]string{`"devs": ["ann"]`, `"devs": ["ann", "bob"]`}, ""},
+		{"same members in another order", strings.Replace(delegatedBase, `["owner"]`, `["owner", "olga"]`, 1), [2]string{`["owner", "olga"]`, `["olga", "owner"]`}, ""},
+
+		// Every other section.
+		{"share", delegatedBase, [2]string{`{"channel": "secret"`, `{"channel": "random", "share": ["bob"]}, {"channel": "secret"`}, ""},
+		{"private channel rule", delegatedBase, [2]string{`"read": ["ann"]}`, `"read": ["ann", "bob"], "manage": ["*"]}`}, ""},
+		{"remove a channel rule", delegatedBase, [2]string{`{"channel": "general", "read": ["group:devs"], "write": ["group:devs"]},`, ``}, ""},
+		{"reserved handle", delegatedBase, [2]string{`"claim": ["ann"]}`, `"claim": ["bob"]}`}, ""},
+		{"handle pattern first", delegatedBase, [2]string{`"handles": [`, `"handles": [{"handle": "new-*", "claim": ["*"]}, `}, ""},
+		{"wildcard dm", delegatedBase, [2]string{`"to": ["bob"]`, `"to": ["*", "infra", "owner"]`}, ""},
+		{"no dms section", delegatedBase, [2]string{`"dms": [{"from": ["ann"], "to": ["bob"]}],`, ``}, ""},
+		{"agent_dms", delegatedBase, [2]string{`"other"`, `"agent_dms": [{"from": ["type:agent"], "to": ["type:agent"]}], "other"`}, ""},
+		{"autocomplete", delegatedBase, [2]string{`"other"`, `"autocomplete": {"hide_handle_holders": true}, "other"`}, ""},
+		{"public_channels", delegatedBase, [2]string{`"other"`, `"public_channels": {"read": ["*"], "write": []}, "other"`}, ""},
+		{"public_channels_always", delegatedBase, [2]string{`"other"`, `"public_channels_always": {"read": ["group:devs"]}, "other"`}, ""},
+		{"directory", delegatedBase, [2]string{`"other"`, `"directory": {"read": ["*"]}, "other"`}, ""},
+		{"strict_senders", delegatedBase, [2]string{`"other"`, `"strict_senders": ["bot"], "other"`}, ""},
+		{"prompts", delegatedBase, [2]string{`"other"`, `"prompts": {"resolvers": ["bob"], "untargeted": ["bob"]}, "other"`}, ""},
+		{"wake", delegatedBase, [2]string{`"wake": {"subscribers": ["ann"]}`, `"wake": {"subscribers": ["bob"], "callers": ["group:devs"]}`}, ""},
+		{"another service's key", delegatedBase, [2]string{`{"x": 1}`, `{"x": 2}`}, ""},
+		{"add a test", delegatedBase, [2]string{`"sharkfin_tests": [`, `"sharkfin_tests": [{"name": "new", "principal": "bob", "deny": ["manage_roles"]}, `}, ""},
+		{"change a test", delegatedBase, [2]string{`"allow": ["sharkfin:channel:write"]`, `"allow": ["sharkfin:channel:read"]`}, ""},
+		{"remove a test", delegatedBase, [2]string{`{"name": "ann writes", "principal": "ann", "resource": {"channel": "general"}, "allow": ["sharkfin:channel:write"]}`, ``}, ""},
+
+		// Rules without super admin rights.
+		{"ordinary rule", delegatedBase, [2]string{`"principals": ["type:user"]`, `"principals": ["type:user", "bob"]`}, ""},
+		{"remove the admins' rule", delegatedBase, [2]string{`{"id": "admins", "principals": ["group:admin"], "capabilities": ["sharkfin:policy:delegate"]},`, ``}, ""},
+		{"harmless wildcard", delegatedBase, grant("sharkfin:*:read"), ""},
+		{"rule beside a super admin rule", withRule, grant("sharkfin:key:admin"), ""},
+
+		// Who is a super admin.
+		{"new super admin", delegatedBase, [2]string{`"super_admin": ["owner"]`, `"super_admin": ["owner", "infra"]`}, noGroup + "super_admin"},
+		{"removed super admin", delegatedBase, [2]string{`"super_admin": ["owner"]`, `"super_admin": []`}, noGroup + "super_admin"},
+		{"no super_admin group", delegatedBase, [2]string{`"super_admin": ["owner"], `, ``}, noGroup + "super_admin"},
+		{"join a group with a super admin rule", withRule, [2]string{`"ops": ["olga"]`, `"ops": ["olga", "infra"]`}, noGroup + "ops"},
+		{"leave a group with a super admin rule", withRule, [2]string{`"ops": ["olga"]`, `"ops": []`}, noGroup + "ops"},
+		{"define a group that a super admin rule names", strings.Replace(withRule, `, "ops": ["olga"]`, ``, 1), [2]string{`"devs": ["ann"]`, `"devs": ["ann"], "ops": ["infra"]`}, noGroup + "ops"},
+		{"remove a super admin rule", withRule, [2]string{superRule + `, `, ``}, noRule},
+		{"add a principal to a super admin rule", withRule, [2]string{`["group:ops", "zoe"]`, `["group:ops", "zoe", "infra"]`}, noRule},
+		{"take super admin rights out of a rule", withRule, [2]string{`"sharkfin:policy:admin", `, ``}, noRule},
+		{"another right in a super admin rule", withRule, [2]string{`"sharkfin:policy:admin", `, `"sharkfin:policy:admin", "sharkfin:channel:join", `}, noRule},
+		{"copy a super admin rule", withRule, [2]string{superRule, superRule + `, ` + superRule}, noRule},
+	}
+	for i := range Capabilities {
+		c := &Capabilities[i]
+		if c.section != "" {
+			continue
+		}
+		want := ""
+		if c.Name == CapPolicyAdmin {
+			want = noRule
+		}
+		for _, name := range append([]string{c.Name}, c.Aliases...) {
+			tests = append(tests, change{"grant " + name, delegatedBase, grant(name), want})
+		}
+	}
+	for _, perm := range []string{"*", "sharkfin:*", "sharkfin:policy:*", "*:policy:admin", "*:*:admin", "sharkfin:*:admin", "*:*:*", "*:*", "sharkfin:pol*:adm*"} {
+		tests = append(tests, change{"grant " + perm, delegatedBase, grant(perm), noRule})
+	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			raw := delegatedBase
-			if tc.old != "" {
-				require.Contains(t, raw, tc.old)
-				raw = strings.Replace(raw, tc.old, tc.new, 1)
-			}
-			after, _, err := ParseDraft([]byte(raw))
+			require.Contains(t, tc.base, tc.edit[0])
+			before, _, err := ParseDraft([]byte(tc.base))
 			require.NoError(t, err)
-			err = CheckDelegated(before, []byte(delegatedBase), after, []byte(raw), delegatedCtx())
-			if tc.refused == "" {
-				require.NoError(t, err)
-				return
+			after, _, err := ParseDraft([]byte(strings.Replace(tc.base, tc.edit[0], tc.edit[1], 1)))
+			require.NoError(t, err)
+			// Undoing a change, as a rollback does, needs the same right.
+			for _, err := range []error{CheckDelegated(before, after), CheckDelegated(after, before)} {
+				if tc.refused == "" {
+					require.NoError(t, err)
+				} else {
+					require.ErrorContains(t, err, tc.refused)
+				}
 			}
-			require.Error(t, err)
-			require.Contains(t, err.Error(), tc.refused)
 		})
 	}
-	require.Error(t, CheckDelegated(nil, nil, before, []byte(delegatedBase), delegatedCtx()), "only a super admin saves the first policy")
 }
 
-// Every way to write a protected grant is recognized, whatever the name.
-func TestMayGrantProtected(t *testing.T) {
+func TestCheckDelegated_FirstPolicy(t *testing.T) {
+	for raw, ok := range map[string]bool{
+		`{"groups": {"admin": ["infra"], "devs": ["ann"]}, "sharkfin": [{"id": "a", "principals": ["group:admin"], "capabilities": ["sharkfin:policy:delegate"]}]}`: true,
+		`{"groups": {"super_admin": []}}`:        true,
+		`{"groups": {"super_admin": ["infra"]}}`: false,
+		`{"sharkfin": [{"id": "a", "principals": ["infra"], "capabilities": ["sharkfin:policy:admin"]}]}`: false,
+	} {
+		err := CheckDelegated(nil, parsePeople(t, raw))
+		require.Equal(t, ok, err == nil, "%s: %v", raw, err)
+	}
+}
+
+func TestSuperAdminPrincipals(t *testing.T) {
+	p := parsePeople(t, `{"groups": {"super_admin": ["owner"], "ops": ["olga", "zoe"]}, "sharkfin": [
+		{"id": "a", "principals": ["group:ops", "group:sso", "zoe", "group:super_admin"], "capabilities": ["sharkfin:policy:admin"]},
+		{"id": "b", "principals": ["infra"], "capabilities": ["sharkfin:policy:delegate"]}
+	]}`)
+	require.Equal(t, []string{"group:sso", "olga", "zoe"}, p.SuperAdminPrincipals())
+}
+
+// The admin group has what super admins have, except for making them, and what
+// both need by name.
+func TestAdminGroupHoldsEverythingElse(t *testing.T) {
+	p := parsePeople(t, `{"groups": {"super_admin": ["owner"], "admin": ["infra", "uuid-out"]}, "strict_senders": ["infra"], "dms": [], "directory": {"read": []},
+		"sharkfin": [{"id": "users", "principals": ["type:user"], "capabilities": ["sharkfin:message:send"]}]}`)
+	infra, owner := Subject{Person: user("infra")}, Subject{Person: user("owner")}
+	for i := range Capabilities {
+		c := &Capabilities[i]
+		require.Equal(t, !c.ExplicitOnly, p.Holds(owner, c.Name, nil), c.Name)
+		require.Equal(t, !c.ExplicitOnly && c.Name != CapPolicyAdmin, p.Holds(infra, c.Name, nil), c.Name)
+		d := p.Decide(infra, c, nil, true, strictResolver{})
+		require.Equal(t, p.Holds(infra, c.Name, nil), d.Allowed, c.Name)
+		if d.Allowed {
+			require.Equal(t, "group:admin", d.Sources[0].MatchedPrincipal, c.Name)
+		}
+	}
+	ann := user("ann")
+	require.True(t, p.CanMessage(infra.Person, ann))
+	require.True(t, p.CanReadDirectory(infra.Person))
+	require.True(t, p.CanSubscribeWake(infra.Person))
+	require.False(t, p.CanTriggerWake(infra.Person))
+	require.True(t, p.CanResolvePrompt(infra.Person))
+	for _, action := range []string{"read", "write", "manage", "share"} {
+		require.True(t, p.CanChannel(infra.Person, "secret", action), action)
+		require.False(t, p.CanChannel(ann, "secret", action), action)
+	}
+	// Neither a sign-in group nor an account of another issuer counts.
+	for _, who := range []Person{{Username: "eve", TokenGroups: []string{"admin"}}, {Subject: "uuid-out", Username: "infra", External: true}} {
+		require.False(t, p.HoldsEverything(who))
+		require.False(t, p.CanChannel(who, "secret", "read"))
+		require.False(t, p.Holds(Subject{Person: who}, CapStorageView, nil))
+	}
+}
+
+// Every way to write a sensitive grant is recognized, whatever the name.
+func TestMayGrantSensitive(t *testing.T) {
 	for _, p := range []string{"*", "sharkfin:*:admin", "sharkfin:policy:admin", "manage_roles", "sharkfin:policy:delegate", "sharkfin:policy:*", "sharkfin:*", "*:key:admin", "share_media", "agent_control:hold"} {
-		require.True(t, mayGrantProtected(p), p)
+		require.True(t, mayGrantSensitive(p), p)
 	}
 	for _, p := range []string{"sharkfin:message:send", "send_message", "history"} {
-		require.False(t, mayGrantProtected(p), p)
+		require.False(t, mayGrantSensitive(p), p)
 	}
 }
 
@@ -222,137 +282,4 @@ func TestApplySharedKeepsCommentsAndOtherKeys(t *testing.T) {
 	require.NoError(t, err)
 	require.EqualValues(t, 1, dropped)
 	require.NotContains(t, string(out), "general")
-}
-
-// Membership of a group that the card and strict sender rules name is as
-// protected as the rules.
-func TestCheckDelegated_StrictGroups(t *testing.T) {
-	for name, section := range map[string]string{
-		"strict_senders":     `"strict_senders": ["group:devs"]`,
-		"prompts.ask from":   `"prompts": {"ask": [{"from": ["group:devs"], "to": ["bob"]}]}`,
-		"prompts.ask to":     `"prompts": {"ask": [{"from": ["bob"], "to": ["group:devs"]}]}`,
-		"prompts.untargeted": `"prompts": {"untargeted": ["group:devs"]}`,
-	} {
-		base := strings.Replace(delegatedBase, `"other"`, section+`, "other"`, 1)
-		before, err := Parse([]byte(base))
-		require.NoError(t, err)
-		for _, members := range []string{`[]`, `["ann", "bob"]`} {
-			raw := strings.Replace(base, `"devs": ["ann"]`, `"devs": `+members, 1)
-			after, err := Parse([]byte(raw))
-			require.NoError(t, err)
-			err = CheckDelegated(before, []byte(base), after, []byte(raw), delegatedCtx())
-			require.ErrorContains(t, err, "only super_admin can modify groups.devs", "%s %s", name, members)
-			require.ErrorContains(t, err, strings.Fields(name)[0])
-		}
-	}
-}
-
-// A dms rule is all that lets a strict sender message somebody, so a delegated
-// admin may not touch those of strict senders, nor the groups they name.
-func TestCheckDelegated_StrictDMs(t *testing.T) {
-	const (
-		groups = `"groups": {"super_admin": ["owner"], "restricted": ["bot"], "devs": ["ann"], "crew": ["cat", "bot"], "globs": ["agent-x*"], "to": ["bob"]}`
-		refuse = "only super_admin can change a dms rule for a strict sender"
-	)
-	ctx := delegatedCtx()
-	ctx.TeamsKnown = true
-	ctx.People = []Person{
-		{Subject: "uuid-bot", Username: "bot"}, {Subject: "uuid-ann", Username: "ann"}, {Subject: "uuid-eve", Username: "eve", TokenGroups: []string{"restricted"}},
-		{Subject: "uuid-key", Username: "key", Granted: []string{"restricted"}},
-	}
-	check := func(t *testing.T, before, after string) error {
-		t.Helper()
-		b, a := parsePeople(t, before), parsePeople(t, after)
-		return CheckDelegated(b, []byte(before), a, []byte(after), ctx)
-	}
-	for _, tc := range []struct{ name, strict, from, refused string }{
-		{"direct", `"bot"`, `"bot"`, refuse + " (bot)"},
-		{"one of several", `"bot"`, `"ann", "bot"`, refuse + " (bot)"},
-		{"through a group of the rule", `"bot"`, `"group:crew"`, refuse + " (group:crew)"},
-		{"prefix", `"agent-*"`, `"agent-1"`, refuse + " (agent-1)"},
-		{"group member in a prefix", `"b*"`, `"group:crew"`, refuse},
-		{"overlapping prefixes", `"agent-*"`, `"group:globs"`, refuse},
-		{"member of a strict group", `"group:restricted"`, `"bot"`, refuse},
-		{"strict group itself", `"group:restricted"`, `"group:restricted"`, refuse},
-		{"group sharing a member with a strict group", `"group:restricted"`, `"group:crew"`, refuse},
-		{"everyone is strict", `"*"`, `"ann"`, refuse},
-		{"team", `"bot"`, `"team:t1"`, refuse + " (team:t1)"},
-		{"sign-in group in the rule", `"bot"`, `"group:sso"`, refuse + " (group:sso)"},
-		{"strict sign-in group", `"group:sso"`, `"ann"`, refuse},
-		{"username of a strict subject", `"uuid-bot"`, `"bot"`, refuse},
-		{"subject of a strict username", `"bot"`, `"uuid-bot"`, refuse},
-		{"strict through a sign-in", `"group:restricted"`, `"eve"`, refuse},
-		{"strict through an API key", `"group:restricted"`, `"key"`, refuse},
-
-		{"unrelated name", `"bot", "agent-*", "group:restricted"`, `"ann"`, ""},
-		{"unrelated group", `"bot", "agent-*", "group:restricted"`, `"group:devs"`, ""},
-		{"nobody is strict", ``, `"bot"`, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			without := `{` + groups + `, "strict_senders": [` + tc.strict + `], "dms": []}`
-			with := strings.Replace(without, `"dms": []`, `"dms": [{"from": [`+tc.from+`], "to": ["bob"]}]`, 1)
-			for _, err := range []error{check(t, without, with), check(t, with, without)} {
-				if tc.refused == "" {
-					require.NoError(t, err)
-				} else {
-					require.ErrorContains(t, err, tc.refused)
-				}
-			}
-		})
-	}
-
-	// Changing a group in a rule has the same effect as changing the rule.
-	doc := `{` + groups + `, "strict_senders": ["bot"], "dms": [{"from": ["group:devs"], "to": ["bob"]}, {"from": ["bot"], "to": ["group:to"]}]}`
-	for _, tc := range []struct{ name, old, new, refused string }{
-		{"strict sender joins the from group", `"devs": ["ann"]`, `"devs": ["ann", "bot"]`, "only super_admin can modify groups.devs"},
-		{"new target for a strict sender", `"to": ["bob"]}`, `"to": ["bob", "cat"]}`, "only super_admin can modify groups.to"},
-		{"others may still join", `"devs": ["ann"]`, `"devs": ["ann", "cat"]`, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			require.Contains(t, doc, tc.old)
-			err := check(t, doc, strings.Replace(doc, tc.old, tc.new, 1))
-			if tc.refused == "" {
-				require.NoError(t, err)
-				return
-			}
-			require.ErrorContains(t, err, tc.refused)
-			require.ErrorContains(t, err, "strict sender")
-		})
-	}
-}
-
-// Adding, changing and removing channel rules is the same routine change, and
-// so is editing the members of a group that those rules name.
-func TestCheckDelegated_ChannelRules(t *testing.T) {
-	const anchor = `{"channel": "secret"`
-	doc := func(rules string) string { return strings.Replace(delegatedBase, anchor, rules+anchor, 1) }
-	check := func(before, after string) error {
-		return CheckDelegated(parsePeople(t, before), []byte(before), parsePeople(t, after), []byte(after), delegatedCtx())
-	}
-	for _, channel := range []string{"trellis", "trellis-*", "secret", "*"} {
-		t.Run(channel, func(t *testing.T) {
-			without := doc("")
-			with := doc(`{"channel": "` + channel + `", "read": ["group:mixed", "group:devs"], "write": ["group:mixed"], "manage": ["group:devs"]}, `)
-			changed := strings.Replace(with, `"write": ["group:mixed"]`, `"write": ["group:mixed", "bob"]`, 1)
-			require.NotEqual(t, with, changed)
-			require.NoError(t, check(without, with), "add")
-			require.NoError(t, check(with, changed), "change")
-			require.NoError(t, check(with, without), "remove")
-			require.NoError(t, check(with, strings.Replace(with, `"devs": ["ann"]`, `"devs": ["ann", "bob"]`, 1)), "member of a group it names")
-		})
-	}
-
-	// Who may share stays, but the rest of such a rule may change.
-	shared := doc(`{"channel": "trellis-*", "read": ["ann"], "share": ["group:devs"]}, `)
-	require.NoError(t, check(shared, strings.Replace(shared, `"read": ["ann"], "share"`, `"read": ["ann", "group:mixed"], "share"`, 1)))
-	for name, after := range map[string]string{
-		"remove the rule":       doc(""),
-		"take share away":       strings.Replace(shared, `"share": ["group:devs"]`, `"share": []`, 1),
-		"give share to more":    strings.Replace(shared, `"share": ["group:devs"]`, `"share": ["group:devs", "bob"]`, 1),
-		"widen the pattern":     strings.Replace(shared, `"trellis-*"`, `"t*"`, 1),
-		"join the shared group": strings.Replace(shared, `"devs": ["ann"]`, `"devs": ["ann", "bob"]`, 1),
-	} {
-		require.NotEqual(t, shared, after, name)
-		require.ErrorContains(t, check(shared, after), "protected capability "+CapChannelShare, name)
-	}
 }

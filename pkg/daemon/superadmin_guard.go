@@ -7,29 +7,32 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Work-Fort/sharkfin/pkg/auth"
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/policy"
 )
 
-// requireSuperAdmin refuses a caller without a protected capability: until the
-// policy's rules decide, everyone but a stored super_admin. manage_roles alone
-// makes a delegated admin, who may not do these actions.
-func requireSuperAdmin(az authorizer, username, capability, action string) (int, error) {
+// requireAdmin refuses a caller that neither holds the capability nor
+// administers the server.
+func requireAdmin(az authorizer, username, capability, action string) (int, error) {
 	ok, err := az.Has(username, capability)
+	if err == nil && !ok {
+		ok, err = az.Administers(username)
+	}
 	if err != nil {
 		return http.StatusInternalServerError, fmt.Errorf("check permission: %w", err)
 	}
 	if !ok {
-		return http.StatusForbidden, errors.New("forbidden: only super_admin can " + action)
+		return http.StatusForbidden, errors.New("forbidden: only an admin can " + action)
 	}
 	return 0, nil
 }
 
-// isProtectedRole reports whether a role is one that only a super_admin may
-// assign or take away: super_admin, admin, or any role with manage_roles.
-func isProtectedRole(store domain.Store, role string) (bool, error) {
+// isAdministrativeRole reports whether a role gives administrative rights:
+// super_admin, admin, or any role with manage_roles.
+func isAdministrativeRole(store domain.Store, role string) (bool, error) {
 	switch role {
 	case "":
 		return false, nil
@@ -43,18 +46,23 @@ func isProtectedRole(store domain.Store, role string) (bool, error) {
 	return slices.Contains(perms, "manage_roles"), nil
 }
 
-// isPrivilegedIdentity reports whether an identity has administrative rights:
-// from the bootstrap allowlist, from policy membership (which matches username
-// or subject, so ident may be one that isn't stored yet), or from its stored
-// role.
-func isPrivilegedIdentity(store domain.Store, boot *auth.BootstrapSuperAdmins, polRel *policy.Reloader, ident *domain.Identity) (bool, error) {
-	if boot.MatchesStored(ident) {
+// isSuperAdminIdentity reports whether an identity is a super admin, so that
+// only another one may change it or its keys: by the bootstrap list, its stored
+// role, the policy (which matches username or subject, so ident may be one that
+// isn't stored yet), or the scopes of one of its keys. moreScopes are those of a
+// key that it doesn't have yet. A rule of the policy counts before the policy is
+// activated too.
+func isSuperAdminIdentity(store domain.Store, boot *auth.BootstrapSuperAdmins, polRel *policy.Reloader, ident *domain.Identity, moreScopes ...string) (bool, error) {
+	if boot.MatchesStored(ident) || ident.Role == domain.RoleSuperAdmin {
 		return true, nil
 	}
-	if policyPrivileged(polRel, ident) {
-		return true, nil
+	scopes, err := activeKeyScopes(store, ident.Username, time.Now().Unix)
+	if err != nil {
+		return false, err
 	}
-	return isProtectedRole(store, ident.Role)
+	who := targetPerson(*ident)
+	who.Granted = slices.Concat(scopes[ident.Username], moreScopes)
+	return slices.Contains(who.Granted, domain.RoleSuperAdmin) || polRel.Current().ManagesSuperAdmins(who), nil
 }
 
 // policyPrivileged reports whether the policy gives an identity administrative
@@ -114,14 +122,8 @@ func validateRoleAssignment(store domain.Store, boot *auth.BootstrapSuperAdmins,
 	if status, err := validateTargetIdentityMutation(store, boot, polRel, actorRole, target); err != nil {
 		return status, err
 	}
-	if actorRole != domain.RoleSuperAdmin {
-		protected, err := isProtectedRole(store, newRole)
-		if err != nil {
-			return http.StatusInternalServerError, err
-		}
-		if protected {
-			return http.StatusForbidden, fmt.Errorf("forbidden: only super_admin can assign the %s role", newRole)
-		}
+	if actorRole != domain.RoleSuperAdmin && newRole == domain.RoleSuperAdmin {
+		return http.StatusForbidden, fmt.Errorf("forbidden: only super_admin can assign the %s role", newRole)
 	}
 
 	if target.External && newRole == domain.RoleSuperAdmin {
@@ -144,8 +146,8 @@ func validateRoleAssignment(store domain.Store, boot *auth.BootstrapSuperAdmins,
 	return 0, nil
 }
 
-// validateTargetIdentityMutation lets only a super_admin change an identity
-// with administrative rights.
+// validateTargetIdentityMutation lets only a super_admin change another
+// super admin.
 func validateTargetIdentityMutation(store domain.Store, boot *auth.BootstrapSuperAdmins, polRel *policy.Reloader, actorRole string, target *domain.Identity) (int, error) {
 	if target == nil {
 		return http.StatusNotFound, errors.New("user not found")
@@ -153,12 +155,12 @@ func validateTargetIdentityMutation(store domain.Store, boot *auth.BootstrapSupe
 	if actorRole == domain.RoleSuperAdmin {
 		return 0, nil
 	}
-	privileged, err := isPrivilegedIdentity(store, boot, polRel, target)
+	super, err := isSuperAdminIdentity(store, boot, polRel, target)
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
-	if privileged {
-		return http.StatusForbidden, errors.New("forbidden: only super_admin can modify an administrator")
+	if super {
+		return http.StatusForbidden, errors.New("forbidden: only super_admin can modify a super_admin")
 	}
 	return 0, nil
 }
@@ -196,15 +198,20 @@ func broadcastRoleCapabilities(store domain.Store, hub *Hub, role string) {
 	hub.DecisionsChangedForAll()
 }
 
-func isStoredSuper(store domain.IdentityStore, username string) bool {
+// storedRole returns the role of username, or "" when there is no such user.
+func storedRole(store domain.IdentityStore, username string) string {
 	ident, err := store.GetIdentityByUsername(username)
-	return err == nil && ident.Role == domain.RoleSuperAdmin
+	if err != nil {
+		return ""
+	}
+	return ident.Role
 }
 
-// reconnectDemoted closes the connections of a former super admin: they keep
-// the groups they signed in with, which let them read every channel.
-func reconnectDemoted(hub *Hub, username string, wasSuper bool, newRole string) {
-	if hub != nil && wasSuper && newRole != domain.RoleSuperAdmin {
+// reconnectDemoted closes the connections of a former admin or super admin: they
+// keep the groups they signed in with, which let them read every channel.
+func reconnectDemoted(hub *Hub, username, oldRole, newRole string) {
+	wasAdmin := oldRole == domain.RoleSuperAdmin || oldRole == domain.RoleAdmin
+	if hub != nil && wasAdmin && newRole != oldRole && newRole != domain.RoleSuperAdmin {
 		hub.disconnect([]string{username})
 	}
 }

@@ -2,8 +2,6 @@
 package policy
 
 import (
-	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -148,21 +146,6 @@ func TestAgentDMs_Document(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, pol.AgentDMs, again.AgentDMs, doc)
 	}
-}
-
-func TestAgentDMs_OnlySuperAdminChanges(t *testing.T) {
-	const base = `{"groups": {"super_admin": ["owner"], "devs": ["ann"]}, "dms": []%s}`
-	check := func(before, after string) error {
-		return CheckDelegated(parsePeople(t, before), []byte(before), parsePeople(t, after), []byte(after), delegatedCtx())
-	}
-	without, empty := fmt.Sprintf(base, ""), fmt.Sprintf(base, `, "agent_dms": []`)
-	with := fmt.Sprintf(base, `, "agent_dms": [{"from": ["group:devs"], "to": ["type:agent"]}]`)
-	for _, pair := range [][2]string{{without, empty}, {empty, with}, {with, without}} {
-		require.ErrorContains(t, check(pair[0], pair[1]), `only super_admin can change "agent_dms"`)
-	}
-	more := func(doc string) string { return strings.Replace(doc, `["ann"]`, `["ann", "bob"]`, 1) }
-	require.ErrorContains(t, check(with, more(with)), "only super_admin can modify groups.devs: agent_dms names it")
-	require.NoError(t, check(without, more(without)))
 }
 
 func TestAgentDMs_Suite(t *testing.T) {

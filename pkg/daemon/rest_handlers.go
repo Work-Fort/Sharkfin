@@ -63,16 +63,15 @@ type RESTHandler struct {
 	sessions  *auth.SessionManager
 	bootstrap *auth.BootstrapSuperAdmins
 	// actors says whom a service may act for; see provisioning.go.
-	actors    actorIssuer
-	presence  listenChecker
-	media     *MediaService
-	wake      *wakeStreams
-	stats     *messageStats
-	flow      holdClient        // nil: holding agents is off
-	issuers   *auth.OIDCIssuers // nil: nobody signs in with OIDC
-	localMode bool              // see SetLocalMode
-	push      *PushConfig       // nil: push is off
-	pushMu    sync.Mutex        // serializes UnifiedPush registrations
+	actors   actorIssuer
+	presence listenChecker
+	media    *MediaService
+	wake     *wakeStreams
+	stats    *messageStats
+	flow     holdClient        // nil: holding agents is off
+	issuers  *auth.OIDCIssuers // nil: nobody signs in with OIDC
+	push     *PushConfig       // nil: push is off
+	pushMu   sync.Mutex        // serializes UnifiedPush registrations
 
 	// For tests: nil and 0 mean the stored permissions and the usual limit.
 	cleanupAccess func(auth.Identity, *domain.Identity) cleanupAccess
@@ -105,10 +104,6 @@ func NewRESTHandler(store domain.Store, hub *Hub, bus domain.EventBus) *RESTHand
 func (h *RESTHandler) SetPolicy(pol *policy.Reloader) {
 	h.policy = pol
 }
-
-// SetLocalMode tells the handler that the daemon runs with --local-mode, where
-// delegated admins may make further keys for local workers.
-func (h *RESTHandler) SetLocalMode(on bool) { h.localMode = on }
 
 // SetTeams enables Hive teams.
 func (h *RESTHandler) SetTeams(dir *teams.Directory) {
@@ -1383,8 +1378,8 @@ func (h *RESTHandler) handleAdminSetSetting(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, &sharkfinv1.SetServerSettingResponse{Key: req.Key, Value: req.Value})
 }
 
-// requireManageRoles returns the caller if it is an administrator: a delegated
-// one, or one that holds any of the given protected capabilities.
+// requireManageRoles returns the caller if it is an administrator: an admin, or
+// one that holds any of the given protected capabilities.
 func (h *RESTHandler) requireManageRoles(w http.ResponseWriter, r *http.Request, or ...string) *domain.Identity {
 	_, identity := h.callerIdentity(w, r)
 	if identity == nil {
@@ -1459,14 +1454,14 @@ func (h *RESTHandler) handleAdminSetUserRole(w http.ResponseWriter, r *http.Requ
 		http.Error(w, err.Error(), status)
 		return
 	}
-	wasSuper := isStoredSuper(h.store, targetUsername)
+	oldRole := storedRole(h.store, targetUsername)
 	if err := h.store.SetUserRole(targetUsername, req.Role); err != nil {
 		log.Error("rest: set user role", "user", targetUsername, "role", req.Role, "err", err)
 		http.Error(w, "set user role failed", http.StatusInternalServerError)
 		return
 	}
 	broadcastRoleCapabilities(h.store, h.hub, req.Role)
-	reconnectDemoted(h.hub, targetUsername, wasSuper, req.Role)
+	reconnectDemoted(h.hub, targetUsername, oldRole, req.Role)
 	writeJSON(w, http.StatusOK, &sharkfinv1.SetChatIdentityRoleResponse{Username: targetUsername, Role: req.Role})
 }
 

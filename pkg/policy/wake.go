@@ -16,7 +16,7 @@ import (
 // trailing-"*" username prefix, "group:<name>" or "team:<slug>"; a bare "*" is
 // not allowed. Targets additionally accept "type:user|agent|service" and "*".
 type WakeRule struct {
-	// Subscribers may connect to the wake stream (super_admin always may).
+	// Subscribers may connect to the wake stream (admins and super admins always may).
 	Subscribers []string `json:"subscribers,omitempty"`
 	// Callers are the senders whose direct @mentions or DMs to an offline
 	// identity emit wake events. Empty means no wake events at all.
@@ -107,13 +107,13 @@ func (p *Policy) groupSet(caller Person, extra []string) map[string]struct{} {
 }
 
 // CanSubscribeWake reports whether the caller may connect to the wake event
-// stream: super_admin or a wake.subscribers principal. Login-token groups don't
+// stream: an admin, a super admin or a wake.subscribers principal. Login-token groups don't
 // count.
 func (p *Policy) CanSubscribeWake(caller Person) bool {
 	if p == nil {
 		return false
 	}
-	if p.IsSuperAdmin(caller) {
+	if p.HoldsEverything(caller) {
 		return true
 	}
 	if p.Wake == nil || len(p.Wake.Subscribers) == 0 {
@@ -123,7 +123,7 @@ func (p *Policy) CanSubscribeWake(caller Person) bool {
 }
 
 // CanTriggerWake reports whether a message from the sender may emit wake
-// events. It fails closed: without wake.callers nobody (not even super_admin)
+// events. It fails closed: without wake.callers nobody (not even an admin or super admin)
 // triggers wake events. Login-token groups don't count.
 func (p *Policy) CanTriggerWake(caller Person) bool {
 	if p == nil || p.Wake == nil || len(p.Wake.Callers) == 0 {

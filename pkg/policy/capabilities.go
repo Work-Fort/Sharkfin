@@ -84,9 +84,12 @@ type Capability struct {
 	Name, Label, Description, Category string
 	// Aliases are the names of the database role permissions it replaces.
 	Aliases []string
-	// Privileged: only a super admin may change who holds it.
-	Privileged bool
-	// ExplicitOnly: no wildcard and no super-admin group grants it.
+	// Sensitive: a rule must name who gets it. Wildcard resources, "*", types,
+	// prefixes and login-token groups never give it. That is about how it is
+	// granted, not about who may grant it: see SuperAdminOnly.
+	Sensitive bool
+	// ExplicitOnly: no wildcard gives it, and neither do the admin and
+	// super_admin groups.
 	ExplicitOnly bool
 	// Default: everyone has it until a rule grants it by name.
 	Default bool
@@ -97,6 +100,10 @@ type Capability struct {
 	// section is the document section that grants it; "" is "sharkfin".
 	section string
 }
+
+// SuperAdminOnly reports whether only a super admin may change who holds the
+// capability. That is so for the one that makes super admins, and nothing else.
+func (c *Capability) SuperAdminOnly() bool { return c.Name == CapPolicyAdmin }
 
 // Capabilities lists every permission of Sharkfin.
 var Capabilities = []Capability{
@@ -121,32 +128,32 @@ var Capabilities = []Capability{
 	{Name: CapChannelRename, Label: "Rename channels", Description: "Rename a channel one manages, and change its aliases and display name.", Category: "Channels", Aliases: []string{"rename_channel"}, ScopeKey: ScopeChannel},
 	{Name: CapChannelArchive, Label: "Archive channels", Description: "Archive and unarchive a channel one manages.", Category: "Channels", Aliases: []string{"archive_channel"}, ScopeKey: ScopeChannel},
 	{Name: CapChannelMove, Label: "Move channels", Description: "Put a channel one manages under another, or at the top level.", Category: "Channels", Aliases: []string{"move_channel"}, ScopeKey: ScopeChannel},
-	{Name: CapChannelVisibility, Label: "Change channel visibility", Description: "Make a public channel private. Making a private channel public needs policy administration.", Category: "Channels", Aliases: []string{"change_channel_visibility"}, ScopeKey: ScopeChannel},
-	{Name: CapChannelTeam, Label: "Set a channel's team", Description: "Group a public channel under a team. A private channel needs policy administration.", Category: "Channels", Aliases: []string{"set_channel_team"}, ScopeKey: ScopeChannel},
-	{Name: CapChannelDefault, Label: "Set default channels", Description: "Choose the public channels new users join. A private channel needs policy administration.", Category: "Channels", Aliases: []string{"set_default_channel"}, ScopeKey: ScopeChannel},
-	{Name: CapChannelShare, Label: "Share files publicly", Description: "Make links to a channel's files that work without signing in.", Category: "Channels", Aliases: []string{"share_media"}, Privileged: true, ScopeKey: ScopeChannel, section: sectionChannels},
+	{Name: CapChannelVisibility, Label: "Change channel visibility", Description: "Make a public channel private. Making a private channel public needs an admin.", Category: "Channels", Aliases: []string{"change_channel_visibility"}, ScopeKey: ScopeChannel},
+	{Name: CapChannelTeam, Label: "Set a channel's team", Description: "Group a public channel under a team. A private channel needs an admin.", Category: "Channels", Aliases: []string{"set_channel_team"}, ScopeKey: ScopeChannel},
+	{Name: CapChannelDefault, Label: "Set default channels", Description: "Choose the public channels new users join. A private channel needs an admin.", Category: "Channels", Aliases: []string{"set_default_channel"}, ScopeKey: ScopeChannel},
+	{Name: CapChannelShare, Label: "Share files publicly", Description: "Make links to a channel's files that work without signing in.", Category: "Channels", Aliases: []string{"share_media"}, Sensitive: true, ScopeKey: ScopeChannel, section: sectionChannels},
 
-	{Name: CapPolicyDelegate, Label: "Make routine policy changes", Description: "Delegated administration: routine changes to groups and rules, and administration of ordinary accounts.", Category: "Administration", Aliases: []string{"manage_roles"}, Privileged: true},
-	{Name: CapPolicyAdmin, Label: "Administer the policy", Description: "Make any policy change, roll back, and activate the policy.", Category: "Administration", Privileged: true},
-	{Name: CapRoleManage, Label: "Manage roles", Description: "Create, change and delete database roles, while those still decide.", Category: "Administration", Privileged: true},
-	{Name: CapKeyAdmin, Label: "Administer API keys", Description: "Issue and revoke API keys for anyone, with any scope.", Category: "Administration", Privileged: true},
-	{Name: CapSettingsAdmin, Label: "Change server settings", Description: "Change the server's settings.", Category: "Administration", Privileged: true},
-	{Name: CapEmojiManage, Label: "Manage custom emojis", Description: "Upload, rename and retire custom emojis and stickers, and see who did. Changing their limits needs the server settings too.", Category: "Administration", Aliases: []string{"emoji:manage"}, Privileged: true, Internal: true},
-	{Name: CapStorageView, Label: "See storage totals", Description: "Read how much the whole server stores, including files in channels and direct messages one can't read, without their names. For billing and storage dashboards.", Category: "Administration", Privileged: true},
-	{Name: CapStoragePrune, Label: "Clean up stored files", Description: "Remove attachments from messages in channels one may read. The messages stay. Limited to some channels it doesn't allow a cleanup of the whole Fort.", Category: "Administration", Privileged: true, ScopeKey: ScopeChannel},
-	{Name: CapSeqRewrite, Label: "Rewrite message references", Description: "Rewrite message references in stored messages.", Category: "Administration", Privileged: true},
-	{Name: CapUsageView, Label: "See how much chat is used", Description: "Read how many people and agents send messages, as ranges only. For services such as Pylon. It doesn't include reading messages or listing accounts.", Category: "Automation", Privileged: true},
-	{Name: CapPromptResolve, Label: "Resolve questions of others", Description: "Close questions that someone else asked.", Category: "Automation", Privileged: true, section: sectionPrompts},
-	{Name: CapWakeSubscribe, Label: "Read the wake stream", Description: "Receive the events that wake offline agents.", Category: "Automation", Privileged: true, section: sectionWake},
-	{Name: CapWakeTrigger, Label: "Wake agents", Description: "Wake offline agents by mentioning or messaging them. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true, section: sectionWake},
-	{Name: CapAgentHold, Label: "Hold agents", Description: "Pause agents through Flow.", Category: "Automation", Aliases: []string{"agent_control:hold"}, Privileged: true},
-	{Name: CapAgentRelease, Label: "Release agents", Description: "Release held agents through Flow.", Category: "Automation", Aliases: []string{"agent_control:release"}, Privileged: true},
-	{Name: CapProvisionDelegate, Label: "Provision channels for people", Description: "Preview, create and clean up channels for a person, within that person's own rights. For services such as Flow. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true},
-	{Name: CapProvisionChannelPreview, Label: "Preview channels for people", Description: "Preview a channel for a person, within that person's own rights. Can be limited to one team. For services such as Flow. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true, ScopeKey: ScopeTeam},
-	{Name: CapProvisionChannelCreate, Label: "Create channels for people", Description: "Create a channel for a person, within that person's own rights. Can be limited to one team. For services such as Flow. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true, ScopeKey: ScopeTeam},
-	{Name: CapProvisionChannelArchive, Label: "Clean up channels for people", Description: "Archive an unused channel created for a person, within that person's own rights. Can be limited to one team. For services such as Flow. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true, ScopeKey: ScopeTeam},
-	{Name: CapAttachmentCheckAccess, Label: "Check who may read a file", Description: "Ask whether a person may read an attachment. Only for services such as Flow. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true},
-	{Name: CapLiveDesignCheckAccess, Label: "Check who may see a live preview", Description: "Ask whether a person may see the preview of a live design. Only for services such as Pylon. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true},
+	{Name: CapPolicyDelegate, Label: "Manage policy", Description: "Change, roll back and activate the policy, and administer accounts, except for who is a super admin.", Category: "Administration", Aliases: []string{"manage_roles"}, Sensitive: true},
+	{Name: CapPolicyAdmin, Label: "Administer the policy", Description: "Grant and revoke super admin rights, and make any other policy change.", Category: "Administration", Sensitive: true},
+	{Name: CapRoleManage, Label: "Manage roles", Description: "Create, change and delete database roles, while those still decide.", Category: "Administration", Sensitive: true},
+	{Name: CapKeyAdmin, Label: "Administer API keys", Description: "Issue and revoke API keys, except those of super admins or with their rights.", Category: "Administration", Sensitive: true},
+	{Name: CapSettingsAdmin, Label: "Change server settings", Description: "Change the server's settings.", Category: "Administration", Sensitive: true},
+	{Name: CapEmojiManage, Label: "Manage custom emojis", Description: "Upload, rename and retire custom emojis and stickers, and see who did. Changing their limits needs the server settings too.", Category: "Administration", Aliases: []string{"emoji:manage"}, Sensitive: true, Internal: true},
+	{Name: CapStorageView, Label: "See storage totals", Description: "Read how much the whole server stores, including files in channels and direct messages one can't read, without their names. For billing and storage dashboards.", Category: "Administration", Sensitive: true},
+	{Name: CapStoragePrune, Label: "Clean up stored files", Description: "Remove attachments from messages in channels one may read. The messages stay. Limited to some channels it doesn't allow a cleanup of the whole Fort.", Category: "Administration", Sensitive: true, ScopeKey: ScopeChannel},
+	{Name: CapSeqRewrite, Label: "Rewrite message references", Description: "Rewrite message references in stored messages.", Category: "Administration", Sensitive: true},
+	{Name: CapUsageView, Label: "See how much chat is used", Description: "Read how many people and agents send messages, as ranges only. For services such as Pylon. It doesn't include reading messages or listing accounts.", Category: "Automation", Sensitive: true},
+	{Name: CapPromptResolve, Label: "Resolve questions of others", Description: "Close questions that someone else asked.", Category: "Automation", Sensitive: true, section: sectionPrompts},
+	{Name: CapWakeSubscribe, Label: "Read the wake stream", Description: "Receive the events that wake offline agents.", Category: "Automation", Sensitive: true, section: sectionWake},
+	{Name: CapWakeTrigger, Label: "Wake agents", Description: "Wake offline agents by mentioning or messaging them. Admins and super admins need it by name too.", Category: "Automation", Sensitive: true, ExplicitOnly: true, section: sectionWake},
+	{Name: CapAgentHold, Label: "Hold agents", Description: "Pause agents through Flow.", Category: "Automation", Aliases: []string{"agent_control:hold"}, Sensitive: true},
+	{Name: CapAgentRelease, Label: "Release agents", Description: "Release held agents through Flow.", Category: "Automation", Aliases: []string{"agent_control:release"}, Sensitive: true},
+	{Name: CapProvisionDelegate, Label: "Provision channels for people", Description: "Preview, create and clean up channels for a person, within that person's own rights. For services such as Flow. Admins and super admins need it by name too.", Category: "Automation", Sensitive: true, ExplicitOnly: true},
+	{Name: CapProvisionChannelPreview, Label: "Preview channels for people", Description: "Preview a channel for a person, within that person's own rights. Can be limited to one team. For services such as Flow. Admins and super admins need it by name too.", Category: "Automation", Sensitive: true, ExplicitOnly: true, ScopeKey: ScopeTeam},
+	{Name: CapProvisionChannelCreate, Label: "Create channels for people", Description: "Create a channel for a person, within that person's own rights. Can be limited to one team. For services such as Flow. Admins and super admins need it by name too.", Category: "Automation", Sensitive: true, ExplicitOnly: true, ScopeKey: ScopeTeam},
+	{Name: CapProvisionChannelArchive, Label: "Clean up channels for people", Description: "Archive an unused channel created for a person, within that person's own rights. Can be limited to one team. For services such as Flow. Admins and super admins need it by name too.", Category: "Automation", Sensitive: true, ExplicitOnly: true, ScopeKey: ScopeTeam},
+	{Name: CapAttachmentCheckAccess, Label: "Check who may read a file", Description: "Ask whether a person may read an attachment. Only for services such as Flow. Admins and super admins need it by name too.", Category: "Automation", Sensitive: true, ExplicitOnly: true},
+	{Name: CapLiveDesignCheckAccess, Label: "Check who may see a live preview", Description: "Ask whether a person may see the preview of a live design. Only for services such as Pylon. Admins and super admins need it by name too.", Category: "Automation", Sensitive: true, ExplicitOnly: true},
 }
 
 var capabilityByName = func() map[string]*Capability {
@@ -190,36 +197,39 @@ func grantMatches(granted string, c *Capability) bool {
 		return false
 	}
 	if gr == "*" {
-		return !c.Privileged
+		return !c.Sensitive
 	}
 	return gr == r
 }
 
-// mayGrantProtected reports whether a granted permission is or could be read as
-// a privileged one. It is wider than grantMatches: it also holds for wildcards
+// mayGrantSensitive reports whether a granted permission is or could be read as
+// a sensitive one. It is wider than grantMatches: it also holds for wildcards
 // that the contract refuses, such as "sharkfin:*", and for unknown names.
-func mayGrantProtected(granted string) bool {
-	if c := FindCapability(granted); c != nil {
-		return c.Privileged
-	}
-	if !strings.Contains(granted, "*") {
+func mayGrantSensitive(granted string) bool {
+	if FindCapability(granted) == nil && !strings.Contains(granted, "*") {
 		return true
 	}
-	parts := strings.Split(granted, ":")
-	for i := range Capabilities {
-		c := &Capabilities[i]
-		if !c.Privileged {
-			continue
-		}
-		want := strings.Split(c.Name, ":")
-		match := len(parts) <= len(want)
-		for j := 0; match && j < len(parts); j++ {
-			ok, err := path.Match(parts[j], want[j])
-			match = err != nil || ok
-		}
-		if match && (len(parts) == len(want) || parts[len(parts)-1] == "*") {
-			return true
+	return slices.ContainsFunc(Capabilities, func(c Capability) bool { return c.Sensitive && covers(granted, &c) })
+}
+
+// covers reports whether a granted permission is the capability, an alias of
+// it, or any wildcard that could be read as including it, also one that the
+// contract refuses.
+func covers(granted string, c *Capability) bool {
+	if g := FindCapability(granted); g != nil {
+		return g.Name == c.Name
+	}
+	if !strings.Contains(granted, "*") {
+		return false
+	}
+	parts, want := strings.Split(granted, ":"), strings.Split(c.Name, ":")
+	if len(parts) > len(want) || (len(parts) < len(want) && parts[len(parts)-1] != "*") {
+		return false
+	}
+	for i, part := range parts {
+		if ok, err := path.Match(part, want[i]); err == nil && !ok {
+			return false
 		}
 	}
-	return false
+	return true
 }

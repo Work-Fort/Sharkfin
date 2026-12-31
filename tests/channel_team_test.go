@@ -17,16 +17,16 @@ import (
 )
 
 // adele is an admin, kaz an ordinary person, tess (team red) and tim (team
-// blue) outside testers.
+// blue) outside testers. Vera may read "locked", which no rule lets anyone manage.
 const channelTeamPolicy = `{
-	"groups": {"admin": ["adele"], "human": ["kaz"]},
+	"groups": {"admin": ["adele"], "human": ["kaz"], "agent-build": ["vera"]},
 	"channels": [
 		{"channel": "secret*", "read": ["group:admin", "group:human"], "manage": ["group:admin"]},
 		{"channel": "hall", "read": ["*"], "manage": ["group:admin"]},
 		{"channel": "red-room", "read": ["team:red", "group:admin"], "write": ["team:red"], "manage": ["group:admin"]},
 		{"channel": "old", "read": ["group:admin"], "manage": ["group:admin"]},
 		{"channel": "made*", "read": ["group:admin"], "manage": ["group:admin", "group:human"]},
-		{"channel": "locked", "read": ["group:admin"]}
+		{"channel": "locked", "read": ["group:admin", "vera"]}
 	]
 }`
 
@@ -202,7 +202,9 @@ func TestChannelTeam_NeverChangesAccess(t *testing.T) {
 func TestChannelTeam_Refusals(t *testing.T) {
 	var hive *teamstest.Hive
 	forEachBackend(t, func(t *testing.T, s *signInServer) {
-		adele, kaz := s.teamClient(t, "adele"), s.teamClient(t, "kaz")
+		// vera isn't an admin, but has the permission by role.
+		require.NoError(t, s.store.GrantPermission("agent", "set_channel_team"))
+		adele, kaz, vera := s.teamClient(t, "adele"), s.teamClient(t, "kaz"), s.teamClient(t, "vera")
 		dm, _, err := s.store.OpenDM(s.identity("adele").ID, s.identity("kaz").ID, "kaz")
 		require.NoError(t, err)
 		for _, tc := range []struct {
@@ -211,7 +213,7 @@ func TestChannelTeam_Refusals(t *testing.T) {
 			code                          int
 		}{
 			{"role without the permission", "secret", `{"team":"red"}`, "set_channel_team", kaz, 403},
-			{"policy without manage", "locked", `{"team":"red"}`, "denied by policy", adele, 403},
+			{"policy without manage", "locked", `{"team":"red"}`, "denied by policy", vera, 403},
 			{"sub-channel", "secret-sub", `{"team":"red"}`, "sub-channel", adele, 400},
 			{"clearing a sub-channel", "secret-sub", `{"team":""}`, "sub-channel", adele, 400},
 			{"direct message", dm, `{"team":"red"}`, "direct message", adele, 400},
@@ -225,6 +227,8 @@ func TestChannelTeam_Refusals(t *testing.T) {
 			require.Equal(t, tc.code, code, "%s: %s", tc.name, body)
 			require.Contains(t, body, tc.contains, tc.name)
 		}
+		code, body := patchChannel(t, adele, "locked", `{"team":"red"}`)
+		require.Equal(t, 200, code, "an admin manages every channel: %s", body)
 		for via, set := range map[string]func() (bool, string){
 			"ws": func() (bool, string) {
 				return kaz.ws.call("channel_set_team", map[string]string{"channel": "secret", "team": "red"})
@@ -248,7 +252,7 @@ func TestChannelTeam_Refusals(t *testing.T) {
 			return code, out
 		}
 		// kaz may create channels by policy, but not give them a team.
-		code, body := create(kaz, `{"name":"made-a","team":"red"}`)
+		code, body = create(kaz, `{"name":"made-a","team":"red"}`)
 		require.Equal(t, 403, code, body)
 		code, body = create(adele, `{"name":"made-b","team":"green"}`)
 		require.Equal(t, 400, code, body)

@@ -40,7 +40,7 @@ type Policy struct {
 	StrictSenders []string       `json:"strict_senders,omitempty"`
 	Directory     *DirectoryRule `json:"directory,omitempty"`
 	// Rules and Tests are those of the shared contract (workfort.policy.v1).
-	// Rules decide only once a super admin activated them.
+	// Rules decide only once an admin activated them.
 	Rules []Rule          `json:"sharkfin,omitempty"`
 	Tests []AssertionTest `json:"sharkfin_tests,omitempty"`
 
@@ -558,7 +558,7 @@ func (p *Policy) CanChannelRef(caller Person, channelUUID, channelName, action s
 	if p == nil {
 		return false
 	}
-	if p.IsSuperAdmin(caller) {
+	if p.HoldsEverything(caller) {
 		return true
 	}
 
@@ -717,44 +717,26 @@ func (p *Policy) IsSuperAdmin(caller Person) bool {
 	return ok
 }
 
-// HasProtectedRight reports whether the caller holds any right that login-token
-// groups can't give: those of HasPrivilegedRight, or manage on any channel.
-func (p *Policy) HasProtectedRight(caller Person) bool {
+// HoldsEverything reports whether the caller is a super admin, or in the admin
+// group: they have every capability that needn't be granted by name. The only
+// difference between the two is that an admin can't make or unmake super admins
+// (see Holds). It is false for accounts of additional OIDC issuers, which can't
+// be super admins either and have only what the rules give them.
+func (p *Policy) HoldsEverything(caller Person) bool {
 	if p == nil {
 		return false
 	}
-	if p.HasPrivilegedRight(caller) {
+	if p.IsSuperAdmin(caller) {
 		return true
 	}
-	groups := p.protectedGroups(caller)
-	return slices.ContainsFunc(p.Channels, func(r ChannelRule) bool {
-		return p.matchesPrincipal(r.Manage, caller, groups)
-	})
+	_, admin := p.protectedGroups(caller)[domain.RoleAdmin]
+	return admin && !caller.External
 }
 
-// HasPrivilegedRight reports whether the caller holds the super_admin or admin
-// group, share on any channel, wake subscribing or calling, resolving prompts,
-// or a privileged capability from a rule. Unlike HasProtectedRight it leaves
-// out channel manage, which a policy may give to every agent.
-func (p *Policy) HasPrivilegedRight(caller Person) bool {
-	if p == nil {
-		return false
-	}
-	groups := p.protectedGroups(caller)
-	if _, ok := groups["admin"]; ok || p.IsSuperAdmin(caller) {
-		return true
-	}
-	for _, r := range p.Channels {
-		if p.matchesPrincipal(r.Share, caller, groups) {
-			return true
-		}
-	}
-	for i := range Capabilities {
-		if c := &Capabilities[i]; c.Privileged && len(p.ruleSources(Subject{Person: caller}, c, nil, true)) > 0 {
-			return true
-		}
-	}
-	return p.CanSubscribeWake(caller) || p.CanTriggerWake(caller) || p.CanResolvePrompt(caller)
+// ManagesSuperAdmins reports whether the caller may make and unmake super
+// admins, which is what makes them one.
+func (p *Policy) ManagesSuperAdmins(caller Person) bool {
+	return p.Holds(Subject{Person: caller}, CapPolicyAdmin, nil)
 }
 
 // ResolvedRole maps effective groups (or fallback identityType) to Sharkfin's
@@ -813,22 +795,6 @@ func (p *Policy) HasAnyAccess(caller Person) bool {
 		}
 	}
 	return false
-}
-
-// reserves reports whether the rule keeps the handle for the ones it names, so
-// that only a super_admin may take it from them. The rule for every handle ("*")
-// doesn't.
-func (r HandleRule) reserves(handle string) bool {
-	if r.Handle == "*" {
-		return false
-	}
-	ok, err := path.Match(r.Handle, handle)
-	return err != nil || ok
-}
-
-// ReservesHandle reports whether a handles rule reserves the handle.
-func (p *Policy) ReservesHandle(handle string) bool {
-	return p != nil && slices.ContainsFunc(p.Handles, func(r HandleRule) bool { return r.reserves(handle) })
 }
 
 // DefaultHandleClaimPattern returns the username glob allowed to claim a

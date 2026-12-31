@@ -37,13 +37,14 @@ func (p *Policy) CanMessage(from, to Person) bool {
 
 // agentMayMessageAgent needs a rule in agent_dms, which nothing else stands in
 // for: not a shared team, a missing dms section, a dms rule or a missing
-// policy. A strict sender needs its dms rule as well. A super admin always may.
+// policy. A strict sender needs its dms rule as well. An admin or super admin
+// always may.
 // Login-token groups don't count, since the opt-in is the operator's.
 func (p *Policy) agentMayMessageAgent(from, to Person) bool {
 	if p == nil {
 		return false
 	}
-	if p.IsSuperAdmin(from) {
+	if p.HoldsEverything(from) {
 		return true
 	}
 	if p.IsStrictSender(from) && !p.matchesDirection(p.DMs, from, to) {
@@ -61,9 +62,9 @@ func (p *Policy) matchedAgent(entries []string, agent Person) string {
 
 // agentMayMessagePerson lets an agent message the people who may message it,
 // whoever starts. The agent's own rights don't count, except that a strict
-// sender also needs its dms rule. A super admin always may.
+// sender also needs its dms rule. An admin or super admin always may.
 func (p *Policy) agentMayMessagePerson(agent, person Person) bool {
-	if p == nil || p.IsSuperAdmin(agent) {
+	if p == nil || p.HoldsEverything(agent) {
 		return true
 	}
 	if p.IsStrictSender(agent) && !p.matchesDirection(p.DMs, agent, person) {
@@ -95,7 +96,7 @@ func (p *Policy) absentMayMessage(person, to Person) bool {
 }
 
 func (p *Policy) mayBeStrict(person Person) bool {
-	return p.IsStrictSender(person) || (!p.IsSuperAdmin(person) &&
+	return p.IsStrictSender(person) || (!p.HoldsEverything(person) &&
 		slices.ContainsFunc(p.StrictSenders, func(entry string) bool { return strings.HasPrefix(entry, groupPrefix) }))
 }
 
@@ -187,8 +188,8 @@ func (p *Policy) agentDMSources(s Subject, to string, anywhere bool, res Resolve
 		return out
 	}
 	person := Subject{Person: target.absent(), Kind: target.Kind}
-	if p.IsSuperAdmin(person.Person) {
-		return append(out, GrantSource{Kind: "super_admin", MatchedPrincipal: groupPrefix + domain.RoleSuperAdmin, Grant: Grant{Permission: "*"}})
+	if group, ok := p.holdsImplicitly(person.Person, c); ok {
+		return append(out, groupSource(group))
 	}
 	if theirs := p.dmRuleSources(person, s, false); len(theirs) > 0 {
 		return append(out, theirs...)

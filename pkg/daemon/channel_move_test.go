@@ -78,6 +78,12 @@ func (e *moveEnv) patch(user, channel, body string) *httptest.ResponseRecorder {
 	return rec
 }
 
+// letUsers gives the user role, which bob has, a permission of the admin role.
+func (e *moveEnv) letUsers(permission string) {
+	e.t.Helper()
+	require.NoError(e.t, e.store.GrantPermission("user", permission))
+}
+
 func (e *moveEnv) usePolicy(hujson string) {
 	e.t.Helper()
 	path := filepath.Join(e.t.TempDir(), "policy.hujson")
@@ -244,18 +250,24 @@ func TestMoveChannelNeedsManageOnBothParents(t *testing.T) {
 	rule := func(names ...string) string {
 		var rules []string
 		for _, n := range names {
-			rules = append(rules, `{"channel": "`+n+`", "manage": ["alice"]}`)
+			rules = append(rules, `{"channel": "`+n+`", "manage": ["bob"]}`)
 		}
 		return `{"groups": {"admin": ["alice"]}, "channels": [` + strings.Join(rules, ",") + `]}`
 	}
+	e.letUsers("move_channel")
 	for missing, allowed := range map[string][]string{"loose": {"from", "to"}, "from": {"loose", "to"}, "to": {"loose", "from"}} {
 		e.usePolicy(rule(allowed...))
-		rec := e.patch("alice", "loose", `{"parent":"to"}`)
+		rec := e.patch("bob", "loose", `{"parent":"to"}`)
 		require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 		require.Contains(t, rec.Body.String(), "manage "+missing)
 	}
 	e.usePolicy(rule("loose", "from", "to"))
-	rec := e.patch("alice", "loose", `{"parent":"to"}`)
+	rec := e.patch("bob", "loose", `{"parent":"to"}`)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	// An admin needs no channel rule.
+	e.usePolicy(rule())
+	rec = e.patch("alice", "loose", `{"parent":"from"}`)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 }
 
@@ -370,8 +382,9 @@ func TestRenameParentIsAllOrNothing(t *testing.T) {
 	require.Equal(t, "show", e.channel(parentID).Name)
 
 	// So does a sub-channel the caller may not manage.
-	e.usePolicy(`{"groups": {"admin": ["alice"]}, "channels": [{"channel": "show", "manage": ["alice"]}, {"channel": "film*", "manage": ["alice"]}]}`)
-	rec = e.patch("alice", "show", `{"name":"film"}`)
+	e.letUsers("rename_channel")
+	e.usePolicy(`{"channels": [{"channel": "show", "manage": ["bob"]}, {"channel": "film*", "manage": ["bob"]}]}`)
+	rec = e.patch("bob", "show", `{"name":"film"}`)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 	require.Contains(t, rec.Body.String(), "manage show-editor")
 	require.Equal(t, "show", e.channel(parentID).Name)
@@ -392,12 +405,13 @@ func (s lateSubStore) RenameChannelFamily(id int64, newName string, check func(d
 func TestRenameParentChecksSubChannelAddedMeanwhile(t *testing.T) {
 	e := newMoveEnv(t)
 	parentID := e.create("show", true)
-	e.usePolicy(`{"groups": {"admin": ["alice"]}, "channels": [{"channel": "show", "manage": ["alice"]}, {"channel": "film*", "manage": ["alice"]}]}`)
+	e.letUsers("rename_channel")
+	e.usePolicy(`{"channels": [{"channel": "show", "manage": ["bob"]}, {"channel": "film*", "manage": ["bob"]}]}`)
 	var lateID int64
 	store := lateSubStore{e.store, func() { lateID = e.createSub(parentID, "show-late", "late", true) }}
 	events := e.listen(e.bob)
 
-	_, err := executeChannelRename(store, e.hub, e.rest.policy, auth.Identity{ID: "auth-alice", Username: "alice", Type: "user"}, "alice", "show", "film")
+	_, err := executeChannelRename(store, e.hub, e.rest.policy, auth.Identity{ID: "auth-bob", Username: "bob", Type: "user"}, "bob", "show", "film")
 	require.ErrorContains(t, err, "manage show-late")
 	require.Equal(t, "show", e.channel(parentID).Name)
 	require.Equal(t, "show-late", e.channel(lateID).Name)

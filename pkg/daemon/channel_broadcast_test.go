@@ -224,11 +224,11 @@ func TestChannelCreateBroadcast(t *testing.T) {
 				require.True(t, ev.GetPublic())
 			}
 
-			// A private channel reaches a super admin too, but not other non-members.
+			// A private channel reaches admins and super admins too, but not other non-members.
 			create(map[string]any{"name": "secret", "public": false})
-			e.requireReached("secret", "root", "chief")
+			e.requireReached("secret", "root", "chief", "deputy")
 			create(map[string]any{"name": "duo", "public": false, "members": []string{"peer"}})
-			for _, ev := range e.requireReached("duo", "root", "peer", "chief") {
+			for _, ev := range e.requireReached("duo", "root", "peer", "chief", "deputy") {
 				require.False(t, ev.GetPublic())
 			}
 
@@ -253,11 +253,11 @@ func TestChannelCreateBroadcast(t *testing.T) {
 			// One an agent makes, and a private sub-channel of it.
 			create = e.creators("builder")[transport]
 			create(map[string]any{"name": "lab", "public": false})
-			for _, ev := range e.requireReached("lab", "builder", "chief") {
+			for _, ev := range e.requireReached("lab", "builder", "chief", "root", "deputy") {
 				require.False(t, ev.GetPublic())
 			}
 			create(map[string]any{"name": "bench", "parent": "lab"})
-			for _, ev := range e.requireReached("lab-bench", "builder", "chief") {
+			for _, ev := range e.requireReached("lab-bench", "builder", "chief", "root", "deputy") {
 				require.False(t, ev.GetPublic())
 				require.Equal(t, "lab", ev.GetParentName())
 			}

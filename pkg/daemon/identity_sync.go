@@ -89,6 +89,8 @@ func provisionCaller(ctx context.Context, store domain.Store, polRel *policy.Rel
 
 	if localIdent.Role == domain.RoleSuperAdmin {
 		caller = ensureSuperAdminGroups(caller)
+	} else if pol == nil && isStoredAdmin(localIdent) {
+		caller.StoredAdmin = true
 	}
 
 	joinDefaultChannels(store, polRel, caller, localIdent)

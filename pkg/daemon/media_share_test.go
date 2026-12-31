@@ -163,7 +163,7 @@ func TestShareLifecycleWithoutPolicy(t *testing.T) {
 func TestShareChannelAccess(t *testing.T) {
 	f := newMediaFixture(t, nil, MediaConfig{PublicShareURL: "https://chat.example.com"})
 	f.routeShare()
-	require.NoError(t, f.store.SetUserRole("eve", "admin"))
+	makeOperator(t, f.store, "eve")
 	id := f.sent(t, "secret", "a.txt", "text/plain", []byte("hello"))
 	_, pending := f.upload(t, "alice", "open", "b.txt", "text/plain", []byte("hello"))
 
@@ -265,9 +265,9 @@ func TestShareWithoutPublicURL(t *testing.T) {
 	code, _ := f.share(t, "bob", http.MethodPost, id, `{"ttl_seconds":3600}`)
 	require.Equal(t, http.StatusForbidden, code, "who may not share learns only that")
 
-	// Only a super admin may set the address; an admin may not.
+	// Admins and super admins may set the address.
 	require.NoError(t, f.store.SetUserRole("eve", "admin"))
-	for user, can := range map[string]bool{"root": true, "eve": false, "bob": false} {
+	for user, can := range map[string]bool{"root": true, "eve": true, "bob": false} {
 		on, canConfigure := configured(user)
 		require.False(t, on, user)
 		require.Equal(t, can, canConfigure, user)

@@ -32,9 +32,6 @@ var (
 	// ErrNameCheckUnavailable is returned when an external caller's new username
 	// can't be checked, because there is no current team list from Hive.
 	ErrNameCheckUnavailable = errors.New("new accounts can't be created right now, try again later")
-	// ErrIdentityExists is returned when creating an identity whose username
-	// is taken.
-	ErrIdentityExists = errors.New("identity already exists")
 	// ErrChannelExists is returned when a target channel name is already taken.
 	ErrChannelExists = errors.New("channel name already exists")
 
@@ -811,7 +808,7 @@ type NewPolicyRevision struct {
 // ErrPolicyRevisionStale means that another revision was saved meanwhile.
 var ErrPolicyRevisionStale = errors.New("the policy has changed since")
 
-// SettingPolicyUnified is "true" once a super admin activated the policy's
+// SettingPolicyUnified is "true" once an admin activated the policy's
 // rules instead of the database roles. Only activation writes it.
 const SettingPolicyUnified = "policy_unified"
 

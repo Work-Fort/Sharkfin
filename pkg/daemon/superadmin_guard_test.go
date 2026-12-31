@@ -97,8 +97,20 @@ func newGuardFixture(t *testing.T) guardFixture {
 	}
 }
 
-func TestMCPRoleToolsNeedSuperAdmin(t *testing.T) {
-	f := newGuardFixture(t)
+// makeOperator gives username a role with every stored permission of the admin
+// role, without making them an admin.
+func makeOperator(t *testing.T, store domain.Store, username string) {
+	t.Helper()
+	perms, err := store.GetRolePermissions(domain.RoleAdmin)
+	require.NoError(t, err)
+	require.NoError(t, store.CreateRole("operator"))
+	for _, p := range perms {
+		require.NoError(t, store.GrantPermission("operator", p))
+	}
+	require.NoError(t, store.SetUserRole(username, "operator"))
+}
+
+func TestAdminManagesRoles(t *testing.T) {
 	calls := []struct {
 		tool string
 		args map[string]any
@@ -109,47 +121,48 @@ func TestMCPRoleToolsNeedSuperAdmin(t *testing.T) {
 		{"revoke_permission", map[string]any{"role": "helper", "permission": "history"}},
 		{"delete_role", map[string]any{"name": "spare"}},
 	}
-	for _, c := range calls {
-		res := f.tool("infra", c.tool, c.args)
-		require.True(t, res.IsError, "%s %v", c.tool, c.args)
-		require.Contains(t, res.Content[0].(mcp.TextContent).Text, "only super_admin", c.tool)
+	for _, who := range []string{"infra", "root"} {
+		f := newGuardFixture(t)
+		for _, c := range calls {
+			res := f.tool("bob", c.tool, c.args)
+			require.True(t, res.IsError, "%s %v", c.tool, c.args)
+			require.Contains(t, res.Content[0].(mcp.TextContent).Text, "permission denied", c.tool)
+			res = f.tool(who, c.tool, c.args)
+			require.False(t, res.IsError, "%s: %s %v: %v", who, c.tool, c.args, res.Content)
+		}
+		perms, err := f.store.GetRolePermissions("helper")
+		require.NoError(t, err)
+		require.Equal(t, []string{"manage_roles"}, perms)
+		// The built-in administrator roles stay as they are for everyone.
+		for _, role := range []string{domain.RoleAdmin, domain.RoleSuperAdmin} {
+			require.True(t, f.tool(who, "delete_role", map[string]any{"name": role}).IsError)
+			require.True(t, f.tool(who, "revoke_permission", map[string]any{"role": role, "permission": "manage_roles"}).IsError)
+			perms, err := f.store.GetRolePermissions(role)
+			require.NoError(t, err)
+			require.Contains(t, perms, "manage_roles")
+		}
+		res := f.tool(who, "grant_permission", map[string]any{"role": domain.RoleSuperAdmin, "permission": "history"})
+		require.Equal(t, who == "infra", res.IsError, who)
 	}
-	perms, err := f.store.GetRolePermissions("helper")
-	require.NoError(t, err)
-	require.Empty(t, perms)
-
-	for _, c := range calls {
-		res := f.tool("root", c.tool, c.args)
-		require.False(t, res.IsError, "%s %v: %v", c.tool, c.args, res.Content)
-	}
-	// The built-in administrator roles stay as they are for everyone.
-	for _, role := range []string{domain.RoleAdmin, domain.RoleSuperAdmin} {
-		require.True(t, f.tool("root", "delete_role", map[string]any{"name": role}).IsError)
-		require.True(t, f.tool("root", "revoke_permission", map[string]any{"role": role, "permission": "manage_roles"}).IsError)
-	}
-	perms, err = f.store.GetRolePermissions(domain.RoleAdmin)
-	require.NoError(t, err)
-	require.Contains(t, perms, "manage_roles")
 }
 
-func TestDelegatedAdminCannotAssignProtectedRoles(t *testing.T) {
+func TestAdminAssignsRolesExceptSuperAdmin(t *testing.T) {
 	f := newGuardFixture(t)
-	for _, role := range []string{domain.RoleSuperAdmin, domain.RoleAdmin, "keeper"} {
-		rec := f.rest("infra", http.MethodPut, "/api/v1/admin/identities/bob/role", `{"role":"`+role+`"}`)
-		require.Equal(t, http.StatusForbidden, rec.Code, role)
-		require.True(t, f.tool("infra", "set_role", map[string]any{"username": "bob", "role": role}).IsError, role)
+	const path = "/api/v1/admin/identities/bob/role"
+	for _, role := range []string{domain.RoleAdmin, "keeper", "helper", domain.RoleUser} {
+		rec := f.rest("infra", http.MethodPut, path, `{"role":"`+role+`"}`)
+		require.Equal(t, http.StatusOK, rec.Code, "%s: %s", role, rec.Body)
+		require.False(t, f.tool("infra", "set_role", map[string]any{"username": "bob", "role": role}).IsError, role)
 	}
+	require.Equal(t, http.StatusForbidden, f.rest("infra", http.MethodPut, path, `{"role":"super_admin"}`).Code)
+	require.True(t, f.tool("infra", "set_role", map[string]any{"username": "bob", "role": "super_admin"}).IsError)
 	bob, err := f.store.GetIdentityByUsername("bob")
 	require.NoError(t, err)
 	require.Equal(t, domain.RoleUser, bob.Role)
-
-	require.Equal(t, http.StatusOK, f.rest("infra", http.MethodPut, "/api/v1/admin/identities/bob/role", `{"role":"helper"}`).Code)
-	require.False(t, f.tool("infra", "set_role", map[string]any{"username": "bob", "role": "agent"}).IsError)
-	require.Equal(t, http.StatusOK, f.rest("root", http.MethodPut, "/api/v1/admin/identities/bob/role", `{"role":"admin"}`).Code)
-	require.False(t, f.tool("root", "set_role", map[string]any{"username": "bob", "role": "keeper"}).IsError)
+	require.Equal(t, http.StatusOK, f.rest("root", http.MethodPut, path, `{"role":"super_admin"}`).Code)
 }
 
-func TestDelegatedAdminCannotModifyAdministrators(t *testing.T) {
+func TestAdminModifiesEveryoneButSuperAdmins(t *testing.T) {
 	f := newGuardFixture(t)
 	calls := []struct{ method, action, body string }{
 		{http.MethodPut, "role", `{"role":"user"}`},
@@ -158,7 +171,14 @@ func TestDelegatedAdminCannotModifyAdministrators(t *testing.T) {
 		{http.MethodPost, "reactivate", ""},
 		{http.MethodDelete, "sessions", ""},
 	}
-	for _, target := range []string{"root", "boss", "keeper", "listed", "boot"} {
+	// keyed is a super admin through the scope of an API key only.
+	keyed, err := f.store.UpsertIdentity("sub-keyed", "keyed", "keyed", "agent", domain.RoleAgent)
+	require.NoError(t, err)
+	_, key, err := auth.NewAPIKey(keyed.ID, "k", []string{"super_admin"}, time.Time{})
+	require.NoError(t, err)
+	require.NoError(t, f.store.CreateAPIKey(key))
+
+	for _, target := range []string{"root", "boot", "keyed"} {
 		before, err := f.store.GetIdentityByUsername(target)
 		require.NoError(t, err)
 		for _, c := range calls {
@@ -170,28 +190,27 @@ func TestDelegatedAdminCannotModifyAdministrators(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, before, after)
 	}
-	for _, c := range calls {
-		path := "/api/v1/admin/identities/%s/" + c.action
-		rec := f.rest("infra", c.method, strings.Replace(path, "%s", "bob", 1), c.body)
-		require.Less(t, rec.Code, 300, "delegated admin on bob: %s: %s", c.action, rec.Body)
-		rec = f.rest("root", c.method, strings.Replace(path, "%s", "boss", 1), c.body)
-		require.Less(t, rec.Code, 300, "super_admin on boss: %s: %s", c.action, rec.Body)
+	for _, target := range []string{"boss", "keeper", "listed", "bob"} {
+		for _, c := range calls {
+			rec := f.rest("infra", c.method, "/api/v1/admin/identities/"+target+"/"+c.action, c.body)
+			require.Less(t, rec.Code, 300, "%s %s: %s", target, c.action, rec.Body)
+		}
 	}
 }
 
-func TestServerSettingsWritesNeedSuperAdmin(t *testing.T) {
+func TestServerSettingsWritesNeedAdmin(t *testing.T) {
 	f := newGuardFixture(t)
 	const body = `{"key":"session_ttl","value":"2h"}`
 	args := map[string]any{"key": domain.SettingSessionTTL, "value": "2h"}
 
-	require.Equal(t, http.StatusForbidden, f.rest("infra", http.MethodPut, "/api/v1/admin/settings", body).Code)
-	require.True(t, f.tool("infra", "settings_set", args).IsError)
+	require.Equal(t, http.StatusForbidden, f.rest("bob", http.MethodPut, "/api/v1/admin/settings", body).Code)
+	require.True(t, f.tool("bob", "settings_set", args).IsError)
 	settings, err := ServerSettings(f.store)
 	require.NoError(t, err)
 	require.NotContains(t, settings, domain.SettingSessionTTL)
 
-	require.Equal(t, http.StatusOK, f.rest("infra", http.MethodGet, "/api/v1/admin/settings", "").Code)
-	require.False(t, f.tool("infra", "settings_get", nil).IsError)
-	require.Equal(t, http.StatusOK, f.rest("root", http.MethodPut, "/api/v1/admin/settings", body).Code)
-	require.False(t, f.tool("root", "settings_set", args).IsError)
+	for _, who := range []string{"infra", "root"} {
+		require.Equal(t, http.StatusOK, f.rest(who, http.MethodPut, "/api/v1/admin/settings", body).Code, who)
+		require.False(t, f.tool(who, "settings_set", args).IsError, who)
+	}
 }

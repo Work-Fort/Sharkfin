@@ -71,8 +71,8 @@ type WakeEvent struct {
 
 const wakeEventOfflineMention = "offline_mention"
 
-// canSubscribeWake applies the wake.subscribers rule (super_admin always
-// passes). Without a policy, stored super admins and manage_roles holders may
+// canSubscribeWake applies the wake.subscribers rule (admins and super
+// admins always pass). Without a policy, stored super admins and manage_roles holders may
 // subscribe.
 func (h *RESTHandler) canSubscribeWake(caller auth.Identity, identity *domain.Identity) bool {
 	if auth.IsStoredSuperAdmin(h.store, caller, identity.Username) {
@@ -332,10 +332,10 @@ func (h *RESTHandler) wakeTargetCanRead(pol *policy.Policy, ch *domain.Channel, 
 	if ch.Type == "dm" {
 		return true // candidates are channel members
 	}
-	if pol.IsSuperAdmin(subjectOf(target).Person) {
+	who := targetPerson(*target)
+	if pol.IsSuperAdmin(subjectOf(target).Person) || pol.HoldsEverything(who) {
 		return true
 	}
-	who := targetPerson(*target)
 	if ch.Audience == domain.AudienceTeam {
 		return h.policy.InTeamID(ch.AudienceTeamID, who)
 	}

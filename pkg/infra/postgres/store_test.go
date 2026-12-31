@@ -1602,6 +1602,7 @@ func TestReadCursorsUpdatedAtAndLatestMessage(t *testing.T) {
 func TestPublicNonMemberMentionUnreadAndSince(t *testing.T) {
 	s := newTestStore(t)
 	aliceID := upsertTestIdentity(t, s, "alice")
+	require.NoError(t, s.SetUserRole("alice", "user")) // the first one becomes an admin
 	bobID := upsertTestIdentity(t, s, "bob")
 
 	pubID, err := s.CreateChannel("unjoined-pub", true, []string{bobID}, "channel")

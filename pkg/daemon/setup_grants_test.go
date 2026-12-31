@@ -28,8 +28,7 @@ import (
 
 const setupPath = "/api/v1/policy/setup-grants"
 
-// setupPolicy has the policy administrator root, the delegated administrator
-// service-other, and the permissions given by hand.
+// setupPolicy has the super admin root, the admin service-other, and the permissions given by hand.
 func setupPolicy(manual ...domain.SetupGrantKey) string {
 	rules := []obj{}
 	for i, m := range manual {
@@ -292,7 +291,7 @@ func (r *setupRun) run(steps []setupStep) {
 		}
 		admin := "root"
 		if s.PolicyAdmin != nil && !*s.PolicyAdmin {
-			admin = "service-other"
+			admin = "service-hive"
 		}
 		var rec *httptest.ResponseRecorder
 		want := s.Answer.Body
@@ -664,18 +663,26 @@ func TestSetupGrantFastRefusal(t *testing.T) {
 	require.Equal(t, reads, hive.reads)
 }
 
-// Only a policy administrator may look at or change anything. The delegated
-// administrator and the service itself may not.
-func TestSetupGrantsArePolicyAdminOnly(t *testing.T) {
+// Only an admin or super admin may look at or change anything. The service itself
+// may not.
+func TestSetupGrantsAreAdminOnly(t *testing.T) {
 	hive := &historyHive{epoch: "e1"}
 	e := newSetupRoutes(t, t.TempDir()+"/sharkfin.db", hive)
-	for _, who := range []auth.Identity{e.service("service-other"), e.service("service-flow"), e.identity("person-one")} {
+	for _, who := range []auth.Identity{e.service("service-hive"), e.service("service-flow"), e.identity("person-one")} {
 		for _, route := range []string{"GET rules", "GET grants", "POST rules/enable", "POST rules/disable", "POST grants/revoke", "POST grants/bulk-revoke"} {
 			method, what, _ := strings.Cut(route, " ")
 			req := httptest.NewRequest(method, setupPath+"/"+what, strings.NewReader("{}"))
 			rec := httptest.NewRecorder()
 			e.mux.ServeHTTP(rec, req.WithContext(auth.ContextWithIdentity(req.Context(), who)))
 			require.Equal(t, 403, rec.Code, "%s %s", who.Username, route)
+		}
+	}
+	for _, who := range []auth.Identity{e.service("service-other"), e.identity("root")} {
+		for _, what := range []string{"rules", "grants"} {
+			req := httptest.NewRequest("GET", setupPath+"/"+what, nil)
+			rec := httptest.NewRecorder()
+			e.mux.ServeHTTP(rec, req.WithContext(auth.ContextWithIdentity(req.Context(), who)))
+			require.Equal(t, 200, rec.Code, "%s %s: %s", who.Username, what, rec.Body)
 		}
 	}
 }

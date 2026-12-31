@@ -140,8 +140,9 @@ func TestDisplayNameNeedsRenamePermission(t *testing.T) {
 	require.Empty(t, e.channel(id).DisplayName)
 
 	// An active policy must allow managing the channel too.
-	e.usePolicy(`{"groups": {"admin": ["alice"]}, "channels": [{"channel": "other", "manage": ["alice"]}]}`)
-	require.Equal(t, http.StatusForbidden, e.patch("alice", "ops", `{"display_name":"Ops"}`).Code)
+	e.letUsers("rename_channel")
+	e.usePolicy(`{"groups": {"admin": ["alice"]}, "channels": [{"channel": "other", "manage": ["bob"]}]}`)
+	require.Equal(t, http.StatusForbidden, e.patch("bob", "ops", `{"display_name":"Ops"}`).Code)
 
 	require.Equal(t, http.StatusNotFound, e.patch("alice", "missing", `{"display_name":"X"}`).Code)
 }

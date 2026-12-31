@@ -148,21 +148,17 @@ test('SettingsSetupGrantsOptionAFlow', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('only a policy administrator sees the setup grants', async ({ page }) => {
+test('admins and super admins see the setup grants, others do not', async ({ page }) => {
   const { adminToken, aliceToken, superAdminToken } = getConfig();
-  expect((await api(adminToken, `${API}/rules`)).status).toBe(403);
-  // A delegated administrator has the other tabs of administrators.
-  const refused = page.waitForResponse((r) => r.url().endsWith(`${API}/rules`));
-  await openSettings(page, adminToken);
-  expect((await refused).status()).toBe(403);
-  await expect(host(page).getByRole('tab', { name: 'Policy', exact: true })).toBeVisible();
-  await expect(tab(page)).toHaveCount(0);
+  for (const token of [adminToken, superAdminToken]) {
+    expect((await api(token, `${API}/rules`)).status).toBe(200);
+    await openSettings(page, token);
+    await tab(page).click();
+    await expect(panel(page)).toContainText('No automatic setup grants have been issued.');
+  }
 
+  expect((await api(aliceToken, `${API}/rules`)).status).toBe(403);
   await openSettings(page, aliceToken);
   await expect(host(page).getByRole('tab', { name: 'Webhooks', exact: true })).toBeVisible();
   await expect(tab(page)).toHaveCount(0);
-
-  await openSettings(page, superAdminToken);
-  await tab(page).click();
-  await expect(panel(page)).toContainText('No automatic setup grants have been issued.');
 });

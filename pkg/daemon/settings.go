@@ -55,11 +55,11 @@ func SetServerSetting(store domain.Store, key, value string) (string, error) {
 }
 
 // executeSetSetting is SetServerSetting for a request: REST, MCP and WS all
-// come through here. Only a super_admin may change settings, which covers the
+// come through here. Only an admin may change settings, which covers the
 // rights on every channel that auto_join_channels changes. That setting sends
 // the same events as channel_set_default.
 func executeSetSetting(store domain.Store, hub *Hub, polRel *policy.Reloader, username, key, value string) (string, error) {
-	if status, err := requireSuperAdmin(authorizer{store, polRel}, username, policy.CapSettingsAdmin, "change server settings"); err != nil {
+	if status, err := requireAdmin(authorizer{store, polRel}, username, policy.CapSettingsAdmin, "change server settings"); err != nil {
 		if status >= http.StatusInternalServerError {
 			return "", fmt.Errorf("%w: %w", errSettingStore, err)
 		}

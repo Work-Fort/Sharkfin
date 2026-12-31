@@ -45,7 +45,6 @@ var (
 	errHandleReleaseDenied = errors.New("only the current holder or an admin can release this handle")
 	errHandleNotHeld       = errors.New("handle is not held")
 	errHandleDeleteDenied  = errors.New("only an admin can delete a handle")
-	errHandleReserved      = errors.New("only super_admin can delete this handle: a handles rule of the policy reserves it")
 	errHandleOwnedByTeam   = errors.New("the handle belongs to a Hive team or project: remove it there first")
 )
 
@@ -81,12 +80,8 @@ func (s *handleService) currentPolicy() *policy.Policy {
 	return s.policy.Current()
 }
 
-func (s *handleService) isSuperAdmin(caller auth.Identity, username string) bool {
-	return s.currentPolicy().IsSuperAdmin(caller.Principal()) || auth.IsStoredSuperAdmin(s.store, caller, username)
-}
-
 func (s *handleService) isAdmin(caller auth.Identity, username string) bool {
-	if s.isSuperAdmin(caller, username) {
+	if s.currentPolicy().HoldsEverything(caller.Principal()) || auth.IsStoredSuperAdmin(s.store, caller, username) {
 		return true
 	}
 	ok, err := authorizer{s.store, s.policy}.Has(username, "manage_roles")
@@ -218,17 +213,13 @@ func (s *handleService) Release(caller auth.Identity, ident *domain.Identity, sl
 	return res, nil
 }
 
-// Delete removes a handle that nobody holds. Only admins may, and only super
-// admins if a handles rule of the policy reserves it. The handle of a Hive team
+// Delete removes a handle that nobody holds. Only admins may. The handle of a Hive team
 // or project stays, since the next poll would create it again.
 func (s *handleService) Delete(caller auth.Identity, ident *domain.Identity, slug string) error {
 	if caller.External || ident.External || !s.isAdmin(caller, ident.Username) {
 		return errHandleDeleteDenied
 	}
 	slug = strings.TrimPrefix(strings.TrimSpace(slug), "@")
-	if s.currentPolicy().ReservesHandle(slug) && !s.isSuperAdmin(caller, ident.Username) {
-		return errHandleReserved
-	}
 	if s.teams.HandleTeam(slug) != nil {
 		return errHandleOwnedByTeam
 	}

@@ -197,14 +197,14 @@ func protoSetupGrant(g *domain.SetupGrant) *commonv1.SetupGrant {
 	return out
 }
 
-// requireSetupGrantAdmin returns the caller if they are a policy administrator. A
-// delegated administrator isn't enough. Otherwise it writes the refusal.
+// requireSetupGrantAdmin returns the caller if they are an admin or super
+// admin. Otherwise it writes the refusal.
 func (h *RESTHandler) requireSetupGrantAdmin(w http.ResponseWriter, r *http.Request) *domain.SetupGrantActor {
 	_, ident := h.callerIdentity(w, r)
 	if ident == nil {
 		return nil
 	}
-	if ident.External || !h.requirePermission(w, ident, policy.CapPolicyAdmin) {
+	if ident.External || !h.requirePermission(w, ident, policy.CapPolicyAdmin, policy.CapPolicyDelegate) {
 		if ident.External {
 			http.Error(w, "permission denied: "+policy.CapPolicyAdmin, http.StatusForbidden)
 		}

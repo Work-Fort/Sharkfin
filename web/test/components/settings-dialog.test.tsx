@@ -449,7 +449,7 @@ describe('SettingsDialog', () => {
     }
 
     it('revokes sessions after asking, with the result in the row', async () => {
-      const revoke = vi.fn().mockRejectedValueOnce(new SharkfinError('HTTP 403: forbidden: only super_admin can modify an administrator', 403));
+      const revoke = vi.fn().mockRejectedValueOnce(new SharkfinError('HTTP 403: forbidden: only super_admin can modify a super_admin', 403));
       (mockClient as any).revokeUserSessions = revoke.mockResolvedValue(undefined);
       const el = await open();
       el.querySelector('void-tabs')!.dispatchEvent(new CustomEvent('void-change', { detail: { value: 'users' } }));
@@ -465,7 +465,7 @@ describe('SettingsDialog', () => {
       expect(revoke).not.toHaveBeenCalled();
 
       await press(question.querySelector('void-button[color="error"]'));
-      expect(question.querySelector('void-alert')!.textContent).toContain('only super_admin can modify an administrator');
+      expect(question.querySelector('void-alert')!.textContent).toContain('only super_admin can modify a super_admin');
       expect(row.querySelector('[role="status"]')!.textContent).toBe('');
 
       await press(question.querySelector('void-button[color="error"]'));

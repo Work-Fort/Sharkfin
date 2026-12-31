@@ -43,9 +43,13 @@ type Identity struct {
 	Groups []string
 	// Granted are the groups Sharkfin itself vouches for: API key scopes and
 	// the super_admin group of a stored super admin.
-	Granted    []string
-	AuthMethod string // "oidc", "session", "mtls", "passport-jwt", "passport-apikey"
-	Issuer     string // OIDC issuer that vouched for the caller, if any
+	Granted []string
+	// StoredAdmin says that the stored role was admin when no policy was loaded.
+	// It counts only while there is none: a policy's groups say who is an admin,
+	// also for connections older than the policy.
+	StoredAdmin bool
+	AuthMethod  string // "oidc", "session", "mtls", "passport-jwt", "passport-apikey"
+	Issuer      string // OIDC issuer that vouched for the caller, if any
 	// OIDCIssuer and OIDCSubject are the exact "iss" and "sub" of the verified
 	// OIDC token, also in a session made from it. ID may have a prefix that
 	// "sub" doesn't, and Issuer is the configured URL. Empty for any other

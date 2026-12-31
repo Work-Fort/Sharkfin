@@ -383,8 +383,8 @@ func (s *Store) getMessagesBy(channelID int64, col string, before *int64, after 
 }
 
 // GetMessagesSince returns messages with id > sinceID across channels where
-// identityID is a member or is explicitly @mentioned in a public channel (a
-// super admin: in any channel but a DM),
+// identityID is a member or is explicitly @mentioned in a public channel (an
+// admin or super admin: in any channel but a DM),
 // excluding messages sent by identityID, ordered ASC.
 func (s *Store) GetMessagesSince(identityID string, sinceID int64, limit int) ([]domain.NotificationMessage, error) {
 	return s.GetMessagesBetween(identityID, sinceID, math.MaxInt64, limit)
@@ -431,7 +431,7 @@ func (s *Store) messagesBetween(identityID string, sinceID, upToID int64, limit 
 		            SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.identity_id = ?
 		          ))
 		        ))
-		        OR (cm.identity_id IS NULL AND (c.public = 1 OR c.audience_mode = 'team' OR EXISTS (SELECT 1 FROM identities me WHERE me.id = ? AND me.role = 'super_admin')) AND EXISTS (
+		        OR (cm.identity_id IS NULL AND (c.public = 1 OR c.audience_mode = 'team' OR EXISTS (SELECT 1 FROM identities me WHERE me.id = ? AND (me.role = 'super_admin' OR (me.role = 'admin' AND me.external = 0)))) AND EXISTS (
 		          SELECT 1 FROM message_mentions mm WHERE mm.message_id = m.id AND mm.identity_id = ?
 		        ))
 		      )
@@ -758,7 +758,7 @@ func loadReactions(q promptQuerier, messages []domain.Message) error {
 }
 
 // GetUnreadCounts returns per-channel unread message and mention counts for an identity.
-// For unjoined public channels, and for a super admin all unjoined channels but
+// For unjoined public channels, and for admins and super admins all unjoined channels but
 // DMs, only unread @mentions of the identity are counted.
 // Excludes the identity's own messages.
 func (s *Store) GetUnreadCounts(identityID string) ([]domain.UnreadCount, error) {
@@ -774,7 +774,7 @@ func (s *Store) GetUnreadCounts(identityID string) ([]domain.UnreadCount, error)
 			(SELECT last_read_message_id FROM read_cursors
 			 WHERE channel_id = c.id AND identity_id = ?), 0)
 		LEFT JOIN message_mentions mm ON mm.message_id = m.id AND mm.identity_id = ?
-		WHERE c.archived_at IS NULL AND (cm.identity_id IS NOT NULL OR (c.type = 'channel' AND (c.public = 1 OR EXISTS (SELECT 1 FROM identities me WHERE me.id = ? AND me.role = 'super_admin'))))
+		WHERE c.archived_at IS NULL AND (cm.identity_id IS NOT NULL OR (c.type = 'channel' AND (c.public = 1 OR EXISTS (SELECT 1 FROM identities me WHERE me.id = ? AND (me.role = 'super_admin' OR (me.role = 'admin' AND me.external = 0))))))
 		GROUP BY c.id
 		HAVING (CASE WHEN MAX(cm.identity_id) IS NOT NULL THEN COUNT(m.id) ELSE COUNT(mm.message_id) END) > 0
 	`, identityID, identityID, identityID, identityID, identityID)

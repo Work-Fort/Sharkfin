@@ -77,34 +77,6 @@ func insertAPIKey(q execQuerier, k domain.APIKey) error {
 	return nil
 }
 
-// CreateIdentityWithKey inserts a new identity and its first API key in one
-// transaction. If the username is taken it returns domain.ErrIdentityExists.
-func (s *Store) CreateIdentityWithKey(authID, username, displayName, identityType, role string, k domain.APIKey) (*domain.Identity, error) {
-	tx, err := s.db.Begin()
-	if err != nil {
-		return nil, fmt.Errorf("begin create identity with key: %w", err)
-	}
-	defer tx.Rollback()
-
-	created, err := insertIdentityIfAbsent(tx, authID, username, displayName, identityType, role)
-	if err != nil {
-		return nil, err
-	}
-	if !created {
-		return nil, domain.ErrIdentityExists
-	}
-	if err := tx.QueryRow("SELECT id FROM identities WHERE username = ?", username).Scan(&k.IdentityID); err != nil {
-		return nil, fmt.Errorf("get new identity %s: %w", username, err)
-	}
-	if err := insertAPIKey(tx, k); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit create identity with key: %w", err)
-	}
-	return s.GetIdentityByUsername(username)
-}
-
 // CreateAPIKey stores a new hashed, addressable key.
 func (s *Store) CreateAPIKey(k domain.APIKey) error { return insertAPIKey(s.db, k) }
 

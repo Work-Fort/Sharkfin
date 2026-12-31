@@ -19,7 +19,7 @@ import (
 //   - fort: never callers of an additional OIDC issuer. For the others it
 //     leaves the decision to the policy, like for any public channel.
 //
-// Super admins read every channel. A policy that denies everyone still does.
+// Admins and super admins read every channel. A policy that denies everyone still does.
 func audienceAllows(polRel *policy.Reloader, caller auth.Identity, access domain.ChannelAccess, action string) (allowed, decided bool) {
 	if access.Audience == "" || (action != "read" && action != "write") {
 		return false, false
@@ -28,15 +28,15 @@ func audienceAllows(polRel *policy.Reloader, caller auth.Identity, access domain
 	if pol.DeniesAll() {
 		return false, true
 	}
-	super := slices.Contains(caller.Granted, domain.RoleSuperAdmin)
+	admin := !caller.External && (caller.StoredAdmin || slices.Contains(caller.Granted, domain.RoleSuperAdmin))
 	if pol != nil {
-		super = pol.IsSuperAdmin(caller.Principal())
+		admin = pol.HoldsEverything(caller.Principal())
 	}
 	switch access.Audience {
 	case domain.AudienceMembers:
 		return true, true
 	case domain.AudienceTeam:
-		return polRel.InTeamID(access.TeamID, caller.Principal()) || (super && action == "read"), true
+		return polRel.InTeamID(access.TeamID, caller.Principal()) || (admin && action == "read"), true
 	case domain.AudienceFort:
 		if caller.External {
 			return false, true

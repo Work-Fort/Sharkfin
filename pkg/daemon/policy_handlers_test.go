@@ -207,9 +207,9 @@ func TestAdminPolicyDBModeValidationAndSuperAdminGuard(t *testing.T) {
 	require.Equal(t, domain.RoleSuperAdmin, polRel.Current().ResolvedRole(policy.Person{Username: "coowner"}, "user"))
 }
 
-// A delegated admin (manage_roles) may edit the policy, but not the members of
-// the groups that confer an administrative role. Only a super_admin may.
-func TestAdminPolicyLockedGroupsNeedSuperAdmin(t *testing.T) {
+// An admin may edit the whole policy, the admin group included, but not who is
+// a super admin.
+func TestAdminPolicySuperAdminGroupNeedsSuperAdmin(t *testing.T) {
 	const base = `{"groups":{"super_admin":["owner","coowner"],"admin":["infra","ops"],"human":["bob"]},"channels":[]}`
 	routes := []struct {
 		method, path string
@@ -222,11 +222,11 @@ func TestAdminPolicyLockedGroupsNeedSuperAdmin(t *testing.T) {
 		name, groups string
 		locked       string // group named in the refusal, "" when an admin may save
 	}{
-		{"add to admin", `{"super_admin":["owner","coowner"],"admin":["infra","ops","bob"],"human":["bob"]}`, "admin"},
-		{"add wildcard to admin", `{"super_admin":["owner","coowner"],"admin":["infra","ops","b*"],"human":["bob"]}`, "admin"},
-		{"remove from admin", `{"super_admin":["owner","coowner"],"admin":["infra"],"human":["bob"]}`, "admin"},
-		{"swap admin member", `{"super_admin":["owner","coowner"],"admin":["infra","bob"],"human":["bob"]}`, "admin"},
-		{"drop admin group", `{"super_admin":["owner","coowner"],"human":["bob"]}`, "admin"},
+		{"add to admin", `{"super_admin":["owner","coowner"],"admin":["infra","ops","bob"],"human":["bob"]}`, ""},
+		{"add wildcard to admin", `{"super_admin":["owner","coowner"],"admin":["infra","ops","b*"],"human":["bob"]}`, ""},
+		{"remove from admin", `{"super_admin":["owner","coowner"],"admin":["infra"],"human":["bob"]}`, ""},
+		{"swap admin member", `{"super_admin":["owner","coowner"],"admin":["infra","bob"],"human":["bob"]}`, ""},
+		{"drop admin group", `{"super_admin":["owner","coowner"],"human":["bob"]}`, ""},
 		{"add to super_admin", `{"super_admin":["owner","coowner","infra"],"admin":["infra","ops"],"human":["bob"]}`, "super_admin"},
 		{"remove from super_admin", `{"super_admin":["owner"],"admin":["infra","ops"],"human":["bob"]}`, "super_admin"},
 		{"drop super_admin group", `{"admin":["infra","ops"],"human":["bob"]}`, "super_admin"},

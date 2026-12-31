@@ -70,7 +70,7 @@ func (r *Reloader) changed() {
 	}
 }
 
-// Unified reports whether a super admin activated the policy's rules.
+// Unified reports whether an admin activated the policy's rules.
 func (r *Reloader) Unified() bool { return r != nil && r.unified.Load() }
 
 // NewDynamicReloader creates an in-memory Reloader (without an fsnotify file
