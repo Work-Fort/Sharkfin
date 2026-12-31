@@ -96,3 +96,80 @@ for (const host of ['standalone', 'scope'] as const) {
     await expect(page.locator('.sf-msg', { hasText: `Archived needle${id}` }).first()).toBeInViewport();
   });
 }
+
+for (const host of ['standalone', 'scope'] as const) {
+  test(`SidebarFilterChannelsLabelAndSearchRow (${host})`, async ({ page }) => {
+    const id = `${host}${Date.now().toString(36)}`;
+    const channel = `kept-${id}`;
+    const hidden = `other-${id}`;
+    for (const name of [channel, hidden]) await request('channel_create', { name, public: true }, me());
+
+    if (host === 'scope') {
+      await openScopeHost(page, { token: me(), channel });
+    } else {
+      await page.setExtraHTTPHeaders({ Authorization: `Bearer ${me()}` });
+      await page.goto(`http://${getConfig().daemonAddr}/?channel=${channel}`);
+    }
+    const sidebar = page.locator('.sf-sidebar:visible');
+    const filter = sidebar.getByRole('searchbox', { name: 'Filter channels' });
+    const rows = sidebar.locator('.sf-sidebar__feed .sf-sidebar__feed-label');
+    const entry = sidebar.locator('.sf-sidebar__feed .sf-sidebar__search-item');
+    const inList = (name: string) => sidebar.locator('.sf-sidebar__tabs void-list-item', { hasText: name });
+    await expect(filter).toHaveAttribute('placeholder', 'Filter channels');
+    await expect(rows).toHaveText(['Decisions', 'Search messages', 'Latest feed']);
+    await expect(inList(hidden)).toBeVisible();
+
+    for (const width of [260, 180]) {
+      if (host === 'scope') {
+        await page.addStyleTag({ content: `#app { grid-template-columns: ${width}px minmax(0, 1fr) !important; }` });
+      } else {
+        await page.getByRole('separator', { name: 'Resize sidebar' }).focus();
+        await page.keyboard.press('Home'); // 180px, and 10px more with each arrow
+        for (let w = 180; w < width; w += 10) await page.keyboard.press('ArrowRight');
+      }
+      const box = async (selector: string) => (await sidebar.locator(selector).first().boundingBox())!;
+      await expect.poll(async () => Math.abs((await sidebar.boundingBox())!.width - width)).toBeLessThanOrEqual(2);
+      const [head, input, feed, tabs] = await Promise.all(
+        ['.sf-sidebar__head', 'void-input', '.sf-sidebar__feed', '.sf-sidebar__tabs > void-tabs-list'].map(box),
+      );
+      // The box is on a line of its own, close to the buttons above it and the list below it, and as wide as the tabs.
+      expect(feed!.y - (input!.y + input!.height), `room below the filter box at ${width}px`).toBeLessThanOrEqual(12);
+      const above = input!.y - (head!.y + head!.height);
+      expect(above, `filter box below the buttons at ${width}px`).toBeGreaterThanOrEqual(0);
+      expect(above, `room above the filter box at ${width}px`).toBeLessThanOrEqual(8);
+      expect(Math.abs(input!.x - tabs!.x), `left edge at ${width}px`).toBeLessThanOrEqual(1);
+      expect(Math.abs(input!.x + input!.width - tabs!.x - tabs!.width), `right edge at ${width}px`).toBeLessThanOrEqual(1);
+      const cut = await sidebar.locator('void-input input').first().evaluate((el: HTMLInputElement) => {
+        const style = getComputedStyle(el);
+        const ctx = document.createElement('canvas').getContext('2d')!;
+        ctx.font = style.font;
+        const room = el.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        return ctx.measureText(el.placeholder).width - room;
+      });
+      expect(cut, `placeholder cut off at ${width}px`).toBeLessThanOrEqual(0);
+      if (SHOTS) {
+        mkdirSync(SHOTS, { recursive: true });
+        await page.mouse.move(900, 500);
+        await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); // the resize handle
+        for (const theme of ['dark', 'light']) {
+          await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
+          await page.waitForTimeout(300);
+          await sidebar.screenshot({ path: `${SHOTS}/${test.info().project.name}-sidebar-${host}-${width}-${theme}.png` });
+        }
+      }
+    }
+
+    // It filters the channels, and leaves the rows above them alone.
+    await filter.fill(channel);
+    await expect(inList(hidden)).toBeHidden();
+    await expect(inList(channel)).toBeVisible();
+    await expect(rows).toHaveText(['Decisions', 'Search messages', 'Latest feed']);
+
+    await entry.click();
+    const dialog = page.locator('void-dialog.sf-search');
+    await expect(dialog.getByRole('searchbox', { name: 'Search messages' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).not.toHaveAttribute('open', '');
+    await expect(filter).toHaveValue(channel);
+  });
+}

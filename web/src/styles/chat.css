@@ -15,19 +15,15 @@
      and still fits the title row in Scope's narrowest sidebar (180px). */
   padding-inline-end: calc(var(--void-space-3) + var(--void-space-0h));
 }
-.sf-sidebar__head--compact {
+/* The title and buttons, and the filter box close below them. */
+.sf-sidebar__top {
+  display: flex;
+  flex-direction: column;
   gap: var(--void-space-xs);
 }
 .sf-mark-all-read[aria-disabled="true"] {
   color: var(--void-color-text-muted);
   opacity: 0.6;
-}
-.sf-sidebar__search {
-  flex: 1;
-  min-width: 0;
-}
-.sf-sidebar__search input {
-  text-overflow: ellipsis;
 }
 .sf-sidebar__title {
   font-size: var(--void-text-base);

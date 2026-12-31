@@ -170,7 +170,7 @@ for (const [where, mount] of Object.entries(mounts)) {
       await expectOpen(page, C);
       await expect(message(page, `in c ${stamp}`)).toBeVisible();
 
-      const search = page.getByRole('searchbox', { name: 'Search conversations' });
+      const search = page.getByRole('searchbox', { name: 'Filter channels' });
       await search.click();
       await page.keyboard.type(`daily-a-${stamp}`);
       await expect(row(page, B)).toBeHidden();

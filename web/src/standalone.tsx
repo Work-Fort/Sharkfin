@@ -370,7 +370,15 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           side="left"
           size="sm"
           open={mobileNavOpen() || undefined}
-          ref={voidEvents('void-drawer', { 'void-close': () => setMobileNavOpen(false) })}
+          ref={voidEvents('void-drawer', {
+            // The filter box, not the first button above it. The drawer skips a void-input with autofocus (Voidable 0.82.1).
+            'void-open': (e) => {
+              const drawer = e.currentTarget as HTMLElement;
+              // Menus inside the drawer send the event too.
+              if (e.target === drawer) drawer.querySelector<HTMLElement>('.sf-sidebar void-input input')?.focus();
+            },
+            'void-close': () => setMobileNavOpen(false),
+          })}
         >
           <void-drawer-title>Conversations</void-drawer-title>
           <void-drawer-body>

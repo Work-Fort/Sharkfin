@@ -525,13 +525,12 @@ export function ChannelSidebar(props: SidebarProps) {
     </>
   );
 
-  const renderSearchInput = (compact?: boolean) => (
+  const renderSearchInput = () => (
     <void-input
-      class={compact ? 'sf-sidebar__search' : undefined}
       type="search"
       size="sm"
-      placeholder="Search… (Ctrl+K)"
-      aria-label="Search conversations"
+      placeholder="Filter channels"
+      aria-label="Filter channels"
       value={searchTerm()}
       ref={voidEvents('void-input', { 'void-input': (e) => setSearchTerm(e.detail.value) })}
     />
@@ -539,24 +538,19 @@ export function ChannelSidebar(props: SidebarProps) {
 
   return (
     <nav ref={(el) => (navEl = el)} class="sf-sidebar" aria-label="Sharkfin channels and direct messages">
-      <void-stack gap="inside">
-        <Show
-          when={!props.hideTitle}
-          fallback={
-            <div class="sf-sidebar__head sf-sidebar__head--compact">
-              {renderSearchInput(true)}
+      <void-stack gap="tight">
+        <div class="sf-sidebar__top">
+          <Show when={!props.hideTitle || props.onMarkAllRead || props.onToggleSound || props.onOpenSettings}>
+            <div class="sf-sidebar__head">
+              <Show when={!props.hideTitle}>
+                <span class="sf-sidebar__title">Sharkfin</span>
+              </Show>
+              <void-spacer />
               {renderActionButtons()}
             </div>
-          }
-        >
-          <div class="sf-sidebar__head">
-            <span class="sf-sidebar__title">Sharkfin</span>
-            <void-spacer />
-            {renderActionButtons()}
-          </div>
-
-          {renderSearchInput(false)}
-        </Show>
+          </Show>
+          {renderSearchInput()}
+        </div>
 
         <Show when={props.onOpenLatestFeed || props.onOpenDecisions || props.onOpenSearch}>
           <void-list class="sf-sidebar__feed">

@@ -162,7 +162,8 @@ test.describe('on a phone', () => {
     await expect(dialog(page)).toBeVisible();
     await expect(rows(page)).toHaveCount(2);
     const view = rows(page).nth(1).getByRole('button', { name: 'View in channel' });
-    expect((await view.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
+    // Once the dialog is in place: it grows a little as it opens.
+    await expect.poll(async () => (await view.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
     // Nothing is wider than the screen.
     expect(await dialog(page).evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true);
     await shoot(page, 'phone-list');
