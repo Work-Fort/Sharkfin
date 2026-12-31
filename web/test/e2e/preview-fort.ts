@@ -53,7 +53,7 @@ export interface PreviewFort {
   running(): string[];
   /** The launch addresses given out. */
   launches: string[];
-  /** Previews' headers that carried the reader's sign-in. */
+  /** Requests that said which page the preview was opened from. */
   leaks: string[];
   /** Sends every page a change, as a development server does. */
   update(title: string): void;

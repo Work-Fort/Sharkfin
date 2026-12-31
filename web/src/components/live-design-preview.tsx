@@ -120,7 +120,14 @@ export function LiveDesignPreview(props: LiveDesignPreviewProps) {
     try {
       const preview = await createPreview(ref);
       if (tab.closed) endPreview(preview.id);
-      else tab.location.replace(preview.launchUrl);
+      else {
+        // By a link, as only that can leave out where it came from.
+        const link = tab.document.createElement('a');
+        link.href = preview.launchUrl;
+        link.referrerPolicy = 'no-referrer';
+        tab.document.body.append(link);
+        link.click();
+      }
     } catch (e) {
       tab.close();
       if (e instanceof PreviewError && e.problem !== 'failed') fail(e.problem);

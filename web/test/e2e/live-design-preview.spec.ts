@@ -183,6 +183,7 @@ test('a browser that drops the cookie gets a tab with a ticket of its own', asyn
     expect(fort.launches).toHaveLength(launches);
     await tab.close();
   }
+  expect(fort.leaks).toEqual([]);
   expect(new Set(fort.launches).size).toBe(3);
   expect(fort.calls.filter((c) => c === `POST ${ref}`)).toHaveLength(3);
 });
