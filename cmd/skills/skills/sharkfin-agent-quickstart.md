@@ -174,6 +174,18 @@ sharkfin ask general "Release v0.50" --checklist \
 
 MCP: the `ask` tool (`media`, `option_media`, `other_label`, `checklist`, `reply_to`), and `a2ui_checklist_toggle` to tick an item of a checklist you are in `for` of.
 
+### Show a design while you work on it (`live-design`)
+
+People in the channel see each version as you publish it, without a new message for each:
+
+```sh
+sharkfin live-design start design --title Bracket --file bracket.glb   # prints the ID, ld_...
+sharkfin live-design update ld_... --file bracket-2.glb
+sharkfin live-design end ld_...                                        # when you are done; this is final
+```
+
+For a running preview use `--kind web_preview --preview-ref <ref>` with the reference you were given. Never put a URL, a signed link or a key there. Viewers' render errors reach only you, as `live_design.error` events on your WebSocket connection. MCP: `live_design_start`, `live_design_update`, `live_design_end`, `live_design_list`.
+
 ### Route replies to others (`--reply-to`)
 
 By default, replies and answers mention only you, unless you hold a claimed handle: then the server stores that handle as `reply_to` (in channels, not DMs), so replies reach whoever holds it after a handoff. If you hold several, the one named like the channel wins, else the first by name. Pass `--reply-to <your own username>` to opt out. Use `--reply-to <target>` on `send` or `ask` to have them mention other project handles, mention groups or usernames instead (repeatable, at most 10):

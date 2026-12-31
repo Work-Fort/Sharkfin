@@ -41,6 +41,7 @@ type superChannelsEnv struct {
 	ws    *WSHandler
 	mcp   *SharkfinMCP
 	mux   *http.ServeMux
+	media *MediaService
 	ids   map[string]string
 }
 
@@ -92,6 +93,7 @@ func newSuperChannelsEnv(t *testing.T, store domain.Store, mode string) *superCh
 	require.NoError(t, err)
 	hub.SetMedia(m)
 	rest.SetMedia(m)
+	e.media = m
 	if mode != "no policy" {
 		pol, err := policy.Parse([]byte(superChannelsPolicy))
 		require.NoError(t, err)
