@@ -9,7 +9,7 @@ import { routeUntilClosed } from './route';
 import { getConfig, openScopeHost } from './scope-host';
 
 const SHOTS = process.env.STATS_SHOTS;
-const SIZES = { desktop: { width: 1280, height: 900 }, narrow: { width: 390, height: 844 } };
+const SIZES = { wide: { width: 1920, height: 1080 }, desktop: { width: 1280, height: 900 }, narrow: { width: 390, height: 844 } };
 const RANGES = [7, 30, 90];
 
 /** Counts of a busy server, so that the value axes have labels like `2.5k` and `100k` too. */
