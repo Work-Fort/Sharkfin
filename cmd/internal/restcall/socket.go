@@ -47,7 +47,7 @@ func DialSocket(ctx context.Context, o *Options) (*Socket, error) {
 	if token != "" {
 		hdr.Set("Authorization", "Bearer "+token)
 	}
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(requestTimeout)
 	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
 		deadline = d
 	}
