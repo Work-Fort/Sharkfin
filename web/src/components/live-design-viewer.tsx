@@ -269,7 +269,7 @@ export function LiveDesignViewer(props: LiveDesignViewerProps) {
       <Show when={!shown() && !running()}>
         <div class="sf-design-view__empty">
           <Show when={over()} fallback={<LiveDesignIcon icon={designIcon(props.design, props.designs.fileOf(props.design))} />}>
-            <p class="sf-design-view__note">This page is no longer running</p>
+            <p class="sf-design-view__note">This page is no longer running.</p>
           </Show>
         </div>
       </Show>

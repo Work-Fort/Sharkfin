@@ -162,7 +162,7 @@ export function LiveDesignPreview(props: LiveDesignPreviewProps) {
         <div class="sf-design-view__empty">
           <div class="sf-design-view__note">
             <p>Your browser blocked the preview here. Open it in a new tab instead.</p>
-            <void-button size="sm" variant="outline" ref={voidEvents('void-button', { 'void-click': () => void openTab() })}>
+            <void-button variant="outline" ref={voidEvents('void-button', { 'void-click': () => void openTab() })}>
               Open in new tab
             </void-button>
           </div>
@@ -170,11 +170,11 @@ export function LiveDesignPreview(props: LiveDesignPreviewProps) {
       </Match>
       <Match when={problem() === 'unavailable'}>
         <div class="sf-design-view__empty">
-          <p class="sf-design-view__note">Live web previews are not enabled on this Fort.</p>
+          <p class="sf-design-view__note">Live web previews are not enabled on this Fort. Ask an admin to turn them on.</p>
         </div>
       </Match>
       <Match when={problem() === 'gone'}>
-        <div class="sf-design-view__empty"><p class="sf-design-view__note">This page is no longer running</p></div>
+        <div class="sf-design-view__empty"><p class="sf-design-view__note">This page is no longer running.</p></div>
       </Match>
     </Switch>
   );

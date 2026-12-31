@@ -712,6 +712,7 @@ void-drawer .sf-sidebar__order-error {
   max-inline-size: 24rem;
   margin: 0;
   padding: var(--void-space-4);
+  font-size: var(--void-text-base);
   text-align: center;
   text-wrap: balance;
 }
@@ -800,7 +801,8 @@ void-drawer .sf-sidebar__order-error {
   }
   .sf-design-pane__button,
   .sf-design-menu__button,
-  .sf-design-card__open {
+  .sf-design-card__open,
+  .sf-design-view__note > void-button {
     min-inline-size: 44px;
     min-block-size: 44px;
   }
