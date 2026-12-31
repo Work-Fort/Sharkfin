@@ -276,11 +276,13 @@ test.describe('HTML viewer', () => {
       await viewer.getByRole('button', { name: 'Run scripts' }).click();
       await expect(warning(page)).toBeVisible();
       await expect(inWarning(page)).toContainText(
-        "A harmful file could show you a fake sign-in page or send you to another website. It can't read your session, cookies, or messages, but don't type a password into it.",
+        "A harmful file could show you a fake sign-in page or send you to another website. Don't type a password into it.",
       );
       // What would run, and who sent it.
       await expect(inWarning(page).locator('.sf-file-name')).toHaveText(GUIDE.name);
       await expect(inWarning(page).locator('.sf-html-ask__sender')).toHaveText(/^From .+, today at \d/);
+      await expect(inWarning(page).locator('.sf-html-ask__file')).toHaveCSS('border-top-width', '0px');
+      await expect(inWarning(page).getByRole('button', { name: 'Download' })).toHaveCount(0);
       // Enter doesn't run them by accident.
       await expect(inWarning(page).getByRole('button', { name: 'Keep scripts off' })).toBeFocused();
       if (leave === 'Keep scripts off') await inWarning(page).getByRole('button', { name: 'Keep scripts off' }).click();
@@ -388,6 +390,21 @@ test.describe('HTML viewer', () => {
         await shot(size, theme, '1-scripts-off');
         await viewer.getByRole('button', { name: 'Run scripts' }).click();
         await expect(warning(page)).toBeVisible();
+        // The page's own yellow, not the paler one of the viewer around the dialog.
+        await expect(inWarning(page)).toHaveAttribute('data-void-theme', 'aurora');
+        const [pageYellow, dialogYellow] = await inWarning(page).evaluate((dialog) =>
+          [document.body, dialog].map((parent) => {
+            const probe = document.createElement('span');
+            probe.style.color = 'var(--void-color-caution)';
+            parent.append(probe);
+            const { color } = getComputedStyle(probe);
+            probe.remove();
+            return color;
+          }),
+        );
+        expect(dialogYellow, `${size} ${theme}`).toBe(pageYellow);
+        // Room between the title and the text under it.
+        await expect(inWarning(page).locator('void-dialog-title')).toHaveCSS('padding-bottom', '20px');
         await shot(size, theme, '2-warning');
         await inWarning(page).getByRole('button', { name: 'Run scripts' }).click();
         await expect(warning(page)).toBeHidden();
