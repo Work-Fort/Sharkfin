@@ -11,6 +11,7 @@ import { SharkfinChat } from './components/chat';
 import { OfflineStart } from './components/pending-messages';
 import { CreateChannelDialog, type NewChannelOptions } from './components/create-channel-dialog';
 import { DMDialog } from './components/dm-dialog';
+import { addActivityArea } from './lib/ui-activity';
 import { SettingsDialog } from './components/settings-dialog';
 import { SoundToggleButton } from './components/sound-toggle';
 import { getClient } from './client';
@@ -665,5 +666,6 @@ function StandaloneApp() {
 
 const root = document.getElementById('root');
 if (root) {
+  addActivityArea(document.documentElement); // the whole page is Sharkfin
   render(() => <StandaloneApp />, root);
 }

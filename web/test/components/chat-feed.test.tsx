@@ -20,7 +20,7 @@ vi.mock('../../src/stores', async () => {
 
   const client = createMockClient() as any;
   client.listHandles = vi.fn().mockResolvedValue([]);
-  client.setState = vi.fn().mockResolvedValue(undefined);
+  client.uiActivity = vi.fn(() => true);
   client.channels.mockResolvedValue([
     { uuid: 'u-dev', name: 'dev', public: true, member: true },
     { uuid: 'u-ops', name: 'ops', public: true, member: true },

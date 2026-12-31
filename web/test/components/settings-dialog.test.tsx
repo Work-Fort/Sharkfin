@@ -124,9 +124,9 @@ describe('SettingsDialog', () => {
     expect(el.querySelectorAll('void-tabs-content')).toHaveLength(5);
     expect(el.querySelector('void-dialog-actions')?.textContent).toBe('Close');
     expect((mockClient as any).getSettings).not.toHaveBeenCalled();
-    // Only the caller's own notification preferences are loaded.
+    // Only the caller's own preferences and role are loaded.
     const fetched = vi.mocked(globalThis.fetch).mock.calls.map(([u]) => String(u));
-    expect(fetched).toEqual(['/api/v1/me/notification-preferences']);
+    expect(fetched.sort()).toEqual(['/api/v1/auth/session', '/api/v1/me/auto-away', '/api/v1/me/notification-preferences']);
 
     // The permissions can arrive after the dialog opened.
     setCanAdminister(true);

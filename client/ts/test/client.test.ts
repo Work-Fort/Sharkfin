@@ -299,6 +299,19 @@ describe("SharkfinClient", () => {
     expect(users[0].online).toBe(true);
   });
 
+  it("uiActivity sends a bare event, and nothing while not connected", async () => {
+    let got!: (frame: string) => void;
+    const frame = new Promise<string>((resolve) => (got = resolve));
+    const url = await startServer((ws) => ws.on("message", (data) => got(data.toString())));
+    client = new SharkfinClient(url, { WebSocket: (await import("ws")).WebSocket as unknown as typeof globalThis.WebSocket });
+    expect(client.uiActivity()).toBe(false);
+    await client.connect();
+    expect(client.uiActivity()).toBe(true);
+    expect(JSON.parse(await frame)).toEqual({ type: "ui_activity" });
+    client.close();
+    expect(client.uiActivity()).toBe(false);
+  });
+
   it("setState sends state and optional work_item; users and presence carry workItem/lastSeen", async () => {
     const seen: unknown[] = [];
     const url = await startServer((ws) => {

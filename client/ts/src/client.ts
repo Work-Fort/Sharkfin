@@ -1565,6 +1565,16 @@ export class SharkfinClient extends Emitter {
     await this.request("set_state", d);
   }
 
+  /**
+   * Tell the server that a person just used the UI, from which it works out when they are away. Only for real input
+   * in a visible UI. There is no answer; returns false, sending nothing, while not connected.
+   */
+  uiActivity(): boolean {
+    if (this.ws?.readyState !== 1) return false;
+    this.ws.send(JSON.stringify({ type: "ui_activity" }));
+    return true;
+  }
+
   // --- Info ---
 
   async ping(): Promise<void> {

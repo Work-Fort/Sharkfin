@@ -5,7 +5,7 @@ import type { Channel, CustomMediaAsset, DM, Handle, NotifyLevel, ReactionSelect
 import '../styles/chat.css';
 import { deepLinkKey, isDeepLinkConsumed, markDeepLinkConsumed } from '../lib/deeplink-guard';
 import { initApp, getStores, connectionState, disconnected, loading, currentUsername as storeCurrentUsername, setCurrentUsername, enterChatView, leaveChatView } from '../stores';
-import { useIdleDetection } from '../lib/hooks';
+import { startUIActivity } from '../lib/ui-activity';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { buildChannelAliasMap, recentSenderNames, resolveChannelAlias } from '../lib/mentions';
 import { parseDeepLink, scopeChatBasePath, scopeCleanUrl, type DeepLinkDetail, type DeepLinkTarget } from '../lib/deeplink';
@@ -62,18 +62,6 @@ interface SharkfinChatProps {
 export function SharkfinChat(props: SharkfinChatProps) {
   const [initFailed, setInitFailed] = createSignal(false);
   const [offline, setOffline] = createSignal(false);
-  let stopIdle: (() => void) | undefined;
-
-  function startIdleDetection() {
-    stopIdle?.();
-    const client = getClient();
-    stopIdle = useIdleDetection({
-      onActive: () => client.setState('active').catch(() => {}),
-      onIdle: () => client.setState('idle').catch(() => {}),
-    }).dispose;
-  }
-
-  onCleanup(() => stopIdle?.());
 
   // Mark this view as mounted so the unread store reads the active channel
   // only while Chat is on screen. This runs in the same effect pass as
@@ -83,7 +71,11 @@ export function SharkfinChat(props: SharkfinChatProps) {
   // channel read.
   onSettled(() => {
     enterChatView();
-    return () => leaveChatView();
+    const stopActivity = startUIActivity({ send: () => getClient().uiActivity() });
+    return () => {
+      stopActivity();
+      leaveChatView();
+    };
   });
 
   async function start() {
@@ -91,7 +83,6 @@ export function SharkfinChat(props: SharkfinChatProps) {
       await initApp();
       setOffline(false);
       setInitFailed(false);
-      startIdleDetection();
     } catch {
       const problem = await connectionProblem().catch(() => 'signed-out');
       setOffline(problem === 'offline');

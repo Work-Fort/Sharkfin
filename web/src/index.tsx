@@ -14,6 +14,7 @@ import { ensureSessionIdentity, sessionUsername } from './lib/session-identity';
 import { isAndroidShell, soundEnabled, toggleSound } from './lib/sound';
 import { syncMfeBusyAttribute } from './lib/rollout';
 import { acquireSoundListener } from './lib/sound-listener';
+import { addActivityArea } from './lib/ui-activity';
 
 /**
  * The signed-in username in module-federation mode, from Sharkfin's own session
@@ -60,7 +61,9 @@ const roots = new WeakMap<HTMLElement, () => void>();
 export function mount(el: HTMLElement, props: { connected: boolean; route?: string }) {
   const disposeRender = render(() => <SharkfinApp connected={props.connected} route={props.route} />, el);
   const stopBusySync = syncMfeBusyAttribute(el);
+  const removeArea = addActivityArea(el);
   roots.set(el, () => {
+    removeArea();
     stopBusySync();
     disposeRender();
   });
@@ -103,7 +106,11 @@ function SidebarContent() {
 
 export function mountSidebar(el: HTMLElement) {
   const dispose = render(() => <SidebarContent />, el);
-  roots.set(el, dispose);
+  const removeArea = addActivityArea(el);
+  roots.set(el, () => {
+    removeArea();
+    dispose();
+  });
 }
 
 export function unmountSidebar(el: HTMLElement) {
