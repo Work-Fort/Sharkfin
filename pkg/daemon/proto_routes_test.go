@@ -80,14 +80,20 @@ var serviceCalls = map[string]protoCall{
 	"GET /api/v1/wake/events":                                                             {nil, &sharkfinv1.WakeEvent{}},
 	"POST /api/v1/wake/check-target":                                                      {&sharkfinv1.CheckWakeTargetRequest{}, &sharkfinv1.CheckWakeTargetResponse{}},
 
-	"GET /api/v1/policy/shared":                      {nil, &policyv1.GetPolicyResponse{}},
-	"PUT /api/v1/policy/shared":                      {&policyv1.ReplacePolicyRequest{}, &policyv1.ReplacePolicyResponse{}},
-	"POST /api/v1/policy/shared/validate":            {&policyv1.ValidatePolicyRequest{}, &policyv1.ValidatePolicyResponse{}},
-	"POST /api/v1/policy/shared/eval":                {&policyv1.EvalPolicyRequest{}, &policyv1.EvalPolicyResponse{}},
-	"GET /api/v1/policy/shared/capabilities":         {nil, &policyv1.ListCapabilitiesResponse{}},
-	"GET /api/v1/policy/shared/revisions":            {nil, &policyv1.ListPolicyRevisionsResponse{}},
-	"GET /api/v1/policy/shared/revisions/{revision}": {nil, &policyv1.GetPolicyRevisionResponse{}},
-	"POST /api/v1/policy/shared/rollback":            {&policyv1.RollbackPolicyRequest{}, &policyv1.RollbackPolicyResponse{}},
+	"GET /api/v1/policy/setup-grants/rules":               {nil, &commonv1.ListSetupGrantRulesResponse{}},
+	"POST /api/v1/policy/setup-grants/rules/enable":       {&commonv1.EnableSetupGrantsRequest{}, &commonv1.EnableSetupGrantsResponse{}},
+	"POST /api/v1/policy/setup-grants/rules/disable":      {&commonv1.DisableSetupGrantsRequest{}, &commonv1.DisableSetupGrantsResponse{}},
+	"GET /api/v1/policy/setup-grants/grants":              {nil, &commonv1.ListSetupGrantsResponse{}}, // the query is a ListSetupGrantsRequest
+	"POST /api/v1/policy/setup-grants/grants/revoke":      {&commonv1.RevokeSetupGrantRequest{}, &commonv1.RevokeSetupGrantResponse{}},
+	"POST /api/v1/policy/setup-grants/grants/bulk-revoke": {&commonv1.BulkRevokeSetupGrantsRequest{}, &commonv1.BulkRevokeSetupGrantsResponse{}},
+	"GET /api/v1/policy/shared":                           {nil, &policyv1.GetPolicyResponse{}},
+	"PUT /api/v1/policy/shared":                           {&policyv1.ReplacePolicyRequest{}, &policyv1.ReplacePolicyResponse{}},
+	"POST /api/v1/policy/shared/validate":                 {&policyv1.ValidatePolicyRequest{}, &policyv1.ValidatePolicyResponse{}},
+	"POST /api/v1/policy/shared/eval":                     {&policyv1.EvalPolicyRequest{}, &policyv1.EvalPolicyResponse{}},
+	"GET /api/v1/policy/shared/capabilities":              {nil, &policyv1.ListCapabilitiesResponse{}},
+	"GET /api/v1/policy/shared/revisions":                 {nil, &policyv1.ListPolicyRevisionsResponse{}},
+	"GET /api/v1/policy/shared/revisions/{revision}":      {nil, &policyv1.GetPolicyRevisionResponse{}},
+	"POST /api/v1/policy/shared/rollback":                 {&policyv1.RollbackPolicyRequest{}, &policyv1.RollbackPolicyResponse{}},
 
 	// Called by the web UI, the CLI and agents, and typed too.
 	"GET /api/v1/channels":                                                    {nil, &sharkfinv1.ChannelRecord{}}, // a bare array of them

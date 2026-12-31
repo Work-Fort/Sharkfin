@@ -109,6 +109,11 @@ import type {
   UnreadOptions,
   FeedOptions,
   DecisionsPage,
+  SetupGrant,
+  SetupGrantRule,
+  SetupGrantRules,
+  SetupGrantsChange,
+  SetupGrantsPage,
   SidebarOrder,
   WakeAgent,
   WakeAgentsPage,
@@ -262,6 +267,43 @@ function pageQuery(opts: { limit?: number; cursor?: string }): string {
 
 function toWakeChannel(d: any): WakeChannel {
   return { channelUuid: d.channel_uuid ?? "", channel: d.channel ?? "", archived: d.archived ?? false, createdAt: d.created_at ?? "" };
+}
+
+/** An enum value without its prefix, or "unknown" when this version doesn't know it. */
+function enumValue<const T extends string>(value: unknown, prefix: string, known: readonly T[]): T | "unknown" {
+  return known.find((k) => prefix + k.toUpperCase() === value) ?? "unknown";
+}
+
+function toSetupGrantRule(d: any): SetupGrantRule {
+  return {
+    servicePrincipal: d.service_principal ?? "",
+    operation: d.operation ?? "",
+    state: enumValue(d.state, "SETUP_GRANT_RULE_STATE_", ["enabled", "disabled", "suspended"]),
+    ...(d.suspension_reason
+      ? { suspensionReason: enumValue(d.suspension_reason, "SETUP_GRANT_SUSPENSION_REASON_", ["epoch_changed", "history_regressed", "history_mismatch"] as const) }
+      : {}),
+    optInAfterSeq: Number(d.cutoff?.opt_in_after_seq ?? 0),
+    revision: Number(d.revision ?? 0),
+    ...(d.updated_by?.username ? { updatedBy: d.updated_by.username } : {}),
+    updatedAt: d.updated_at ?? "",
+    activeGrantCount: d.active_grant_count ?? 0,
+  };
+}
+
+function toSetupGrantRules(d: any): SetupGrantRules {
+  return { rules: (d?.rules ?? []).map(toSetupGrantRule), operations: d?.operations ?? [], revision: Number(d?.revision ?? 0) };
+}
+
+function toSetupGrant(d: any): SetupGrant {
+  return {
+    servicePrincipal: d.service_principal ?? "",
+    operation: d.operation ?? "",
+    teamId: d.team_id ?? "",
+    state: enumValue(d.state, "SETUP_GRANT_STATE_", ["active", "revoked"]),
+    issuedAt: d.issued_at ?? "",
+    ...(d.revoked_at ? { revokedAt: d.revoked_at } : {}),
+    ...(d.revoked_by?.username ? { revokedBy: d.revoked_by.username } : {}),
+  };
 }
 
 function toSidebarOrder(d: any): SidebarOrder {
@@ -1586,6 +1628,84 @@ export class SharkfinClient extends Emitter {
   async policyRevisionText(revision: number): Promise<string> {
     const data = (await this.http(`/api/v1/policy/shared/revisions/${revision}`)) as { snapshot?: { hujson?: string } };
     return data.snapshot?.hujson ?? "";
+  }
+
+  // --- Setup grants for newly created teams (sharkfin:policy:admin) ---
+
+  /** Which services get grants for newly created teams by themselves. */
+  async setupGrantRules(): Promise<SetupGrantRules> {
+    return toSetupGrantRules(await this.http("/api/v1/policy/setup-grants/rules"));
+  }
+
+  /**
+   * Issue grants for teams created from now on. Rejects with status 409 when `baseRevision` isn't the current
+   * revision any more, and with 503 when Hive's team history can't be read.
+   */
+  async enableSetupGrants(change: SetupGrantsChange, baseRevision: number): Promise<Omit<SetupGrantRules, "operations">> {
+    return this.changeSetupGrants("enable", change, baseRevision);
+  }
+
+  /** Stop new grants. Issued ones keep working until they are revoked. */
+  async disableSetupGrants(change: SetupGrantsChange, baseRevision?: number): Promise<Omit<SetupGrantRules, "operations">> {
+    return this.changeSetupGrants("disable", change, baseRevision);
+  }
+
+  private async changeSetupGrants(what: string, change: SetupGrantsChange, baseRevision?: number) {
+    const { rules, revision } = toSetupGrantRules(
+      await this.postSetupGrants(`rules/${what}`, {
+        idempotency_key: change.idempotencyKey,
+        service_principal: change.servicePrincipal,
+        operations: change.operations,
+        ...(baseRevision === undefined ? {} : { base_revision: String(baseRevision) }),
+        ...(change.note ? { note: change.note } : {}),
+      }),
+    );
+    return { rules, revision };
+  }
+
+  private postSetupGrants(path: string, body: unknown): Promise<unknown> {
+    return this.http(`/api/v1/policy/setup-grants/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  /** The issued grants, a page at a time. Permissions given by hand in the policy aren't among them. */
+  async setupGrants(
+    opts: { servicePrincipal?: string; operation?: string; teamId?: string; includeRevoked?: boolean; limit?: number; pageToken?: string } = {},
+  ): Promise<SetupGrantsPage> {
+    const q = new URLSearchParams();
+    if (opts.servicePrincipal) q.set("service_principal", opts.servicePrincipal);
+    if (opts.operation) q.set("operation", opts.operation);
+    if (opts.teamId) q.set("team_id", opts.teamId);
+    if (opts.includeRevoked) q.set("include_revoked", "true");
+    if (opts.limit !== undefined) q.set("limit", String(opts.limit));
+    if (opts.pageToken) q.set("page_token", opts.pageToken);
+    const data = (await this.http(`/api/v1/policy/setup-grants/grants${q.size ? `?${q}` : ""}`)) as any;
+    return { grants: (data?.grants ?? []).map(toSetupGrant), ...(data?.next_page_token ? { nextPageToken: data.next_page_token } : {}) };
+  }
+
+  /** Revoke one grant for good: it is never issued again. */
+  async revokeSetupGrant(servicePrincipal: string, operation: string, teamId: string, note?: string): Promise<SetupGrant> {
+    const data = (await this.postSetupGrants("grants/revoke", {
+      service_principal: servicePrincipal,
+      operation,
+      team_id: teamId,
+      ...(note ? { note } : {}),
+    })) as any;
+    return toSetupGrant(data?.grant ?? {});
+  }
+
+  /** Revoke the grants of some teams, or of all, for good. Returns how many there were. Rules stay as they are. */
+  async bulkRevokeSetupGrants(servicePrincipal: string, operations: readonly string[], teams: readonly string[] | "all", note?: string): Promise<number> {
+    const data = (await this.postSetupGrants("grants/bulk-revoke", {
+      service_principal: servicePrincipal,
+      operations,
+      ...(teams === "all" ? { all_teams: true } : { team_ids: teams }),
+      ...(note ? { note } : {}),
+    })) as any;
+    return data?.revoked_count ?? 0;
   }
 
   // --- Webhooks ---

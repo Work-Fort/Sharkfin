@@ -81,6 +81,7 @@ func (h *RESTHandler) handleSharedCapabilities(w http.ResponseWriter, r *http.Re
 		{Key: policy.ScopeChannel, Label: "Channel", Description: "Channels the grant is for. It never replaces being a member of a private one.", ValueSyntax: "channel name, UUID or glob", Examples: []string{"general", "flow-*", "*"}},
 		{Key: policy.ScopeHandle, Label: "Handle", Description: "Handles that may be claimed.", ValueSyntax: "handle or glob, without @", Examples: []string{"triage", "sharkfin-*"}},
 		{Key: policy.ScopeTo, Label: "Recipient", Description: "Who may be messaged directly.", ValueSyntax: "username, group:<name>, team:<slug> or *", Examples: []string{"group:human"}},
+		{Key: policy.ScopeTeam, Label: "Team", Description: "Team the grant applies to.", ValueSyntax: "team ID", Examples: []string{"tm_example"}},
 	}}
 	for _, c := range policy.Capabilities {
 		out := &policyv1.Capability{
@@ -239,7 +240,7 @@ func (h *RESTHandler) handleSharedEvalPolicy(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	for key := range req.GetResource() {
-		if !slices.Contains([]string{policy.ScopeChannel, policy.ScopeHandle, policy.ScopeTo}, key) {
+		if !slices.Contains([]string{policy.ScopeChannel, policy.ScopeHandle, policy.ScopeTo, policy.ScopeTeam}, key) {
 			http.Error(w, fmt.Sprintf("unknown scope key %q", key), http.StatusBadRequest)
 			return
 		}

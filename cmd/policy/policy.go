@@ -61,6 +61,6 @@ func NewPolicyCmd() *cobra.Command {
 	}
 
 	config.AddIssuersFileFlag(checkCmd.Flags())
-	cmd.AddCommand(checkCmd, newShowCmd(), newGroupCmd(), newRuleCmd(), newEvalCmd(), newRevisionsCmd(), newRollbackCmd(), newActivationCmd())
+	cmd.AddCommand(checkCmd, newShowCmd(), newGroupCmd(), newRuleCmd(), newEvalCmd(), newRevisionsCmd(), newRollbackCmd(), newActivationCmd(), newSetupGrantsCmd())
 	return cmd
 }

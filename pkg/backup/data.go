@@ -37,6 +37,45 @@ type Backup struct {
 	// SidebarOrders are the users' orders of sub-channels. Older backups lack
 	// them, and restore every sub-channel in alphabetical order.
 	SidebarOrders []BackupSidebarOrder `json:"sidebar_orders,omitempty"`
+	// SetupGrants are the opt-in rules for newly created teams and the grants they
+	// issued. Older backups lack them, and restore none.
+	SetupGrants *BackupSetupGrants `json:"setup_grants,omitempty"`
+}
+
+// BackupSetupGrants has every rule and grant, revoked ones too, so that a restore
+// doesn't bring a revoked grant back.
+type BackupSetupGrants struct {
+	Revision int64              `json:"revision"`
+	Rules    []BackupSetupRule  `json:"rules,omitempty"`
+	Grants   []BackupSetupGrant `json:"grants,omitempty"`
+}
+
+// BackupSetupRule is a domain.SetupGrantRule.
+type BackupSetupRule struct {
+	ServicePrincipal string    `json:"service_principal"`
+	Operation        string    `json:"operation"`
+	State            string    `json:"state"`
+	DirectoryEpoch   string    `json:"directory_epoch"`
+	OptInAfterSeq    int64     `json:"opt_in_after_seq"`
+	CutoffDigest     string    `json:"cutoff_digest"`
+	SuspensionReason string    `json:"suspension_reason,omitempty"`
+	Revision         int64     `json:"revision"`
+	UpdatedBy        string    `json:"updated_by,omitempty"`
+	UpdatedByKind    string    `json:"updated_by_kind,omitempty"`
+	UpdatedAt        time.Time `json:"updated_at"`
+}
+
+// BackupSetupGrant is a domain.SetupGrant.
+type BackupSetupGrant struct {
+	ServicePrincipal string     `json:"service_principal"`
+	Operation        string     `json:"operation"`
+	TeamID           string     `json:"team_id"`
+	State            string     `json:"state"`
+	RuleRevision     int64      `json:"rule_revision"`
+	IssuedAt         time.Time  `json:"issued_at"`
+	RevokedAt        *time.Time `json:"revoked_at,omitempty"`
+	RevokedBy        string     `json:"revoked_by,omitempty"`
+	RevokedByKind    string     `json:"revoked_by_kind,omitempty"`
 }
 
 // BackupMessageReference is a domain.StoredReference.

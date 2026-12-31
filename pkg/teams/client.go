@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -119,12 +120,49 @@ func (c *client) reloadTLS() error {
 // fetch returns the current directory, or nil when Hive answers that etag is
 // still current.
 func (c *client) fetch(ctx context.Context, etag string) (*domain.TeamSnapshot, error) {
+	body, header, err := c.get(ctx, c.endpoint, etag)
+	if err != nil || body == nil {
+		return nil, err
+	}
+	return decode(body, header)
+}
+
+// fetchHistory returns the current directory with its creation history. It never
+// accepts "not modified".
+func (c *client) fetchHistory(ctx context.Context) (*domain.TeamSnapshot, *History, error) {
+	body, header, err := c.get(ctx, c.endpoint, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	snap, err := decode(body, header)
+	if err != nil {
+		return nil, nil, err
+	}
+	history, err := decodeHistory(body)
+	if err != nil {
+		return nil, nil, err
+	}
+	return snap, history, nil
+}
+
+// fetchCheckpoint returns the creation history at one sequence number.
+func (c *client) fetchCheckpoint(ctx context.Context, seq uint64) (*Checkpoint, error) {
+	body, _, err := c.get(ctx, c.endpoint+"/history-checkpoint?seq="+strconv.FormatUint(seq, 10), "")
+	if err != nil {
+		return nil, err
+	}
+	return decodeCheckpoint(body)
+}
+
+// get returns the body and the ETag, or no body when Hive answers that etag is
+// still current.
+func (c *client) get(ctx context.Context, address, etag string) ([]byte, string, error) {
 	if err := c.reloadTLS(); err != nil {
 		log.Warn("teams: keeping the previously loaded Hive TLS files", "err", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	req.Header.Set("Accept", "application/json")
 	if etag != "" {
@@ -132,24 +170,24 @@ func (c *client) fetch(ctx context.Context, etag string) (*domain.TeamSnapshot, 
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer resp.Body.Close()
 
 	switch {
 	case resp.StatusCode == http.StatusNotModified && etag != "":
-		return nil, nil
+		return nil, "", nil
 	case resp.StatusCode != http.StatusOK:
-		return nil, fmt.Errorf("unexpected status %d from Hive", resp.StatusCode)
+		return nil, "", fmt.Errorf("unexpected status %d from Hive", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseSize+1))
 	if err != nil {
-		return nil, fmt.Errorf("read Hive response: %w", err)
+		return nil, "", fmt.Errorf("read Hive response: %w", err)
 	}
 	if len(body) > maxResponseSize {
-		return nil, errors.New("the Hive response is too large")
+		return nil, "", errors.New("the Hive response is too large")
 	}
-	return decode(body, resp.Header.Get("ETag"))
+	return body, resp.Header.Get("ETag"), nil
 }
 
 // decode validates a directory response. Anything that breaks the contract

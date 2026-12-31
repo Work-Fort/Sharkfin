@@ -43,9 +43,14 @@ const (
 	CapAgentHold         = "sharkfin:agent_control:hold"
 	CapAgentRelease      = "sharkfin:agent_control:release"
 	CapProvisionDelegate = "sharkfin:provisioning:delegate"
-	CapEmojiUse          = "sharkfin:emoji:use"
-	CapEmojiUpload       = "sharkfin:emoji:upload"
-	CapEmojiManage       = "sharkfin:emoji:manage"
+	// The three operations of CapProvisionDelegate one by one, each for one team
+	// when it has a scope.
+	CapProvisionChannelPreview = "sharkfin:provisioning:channel_preview"
+	CapProvisionChannelCreate  = "sharkfin:provisioning:channel_create"
+	CapProvisionChannelArchive = "sharkfin:provisioning:channel_archive"
+	CapEmojiUse                = "sharkfin:emoji:use"
+	CapEmojiUpload             = "sharkfin:emoji:upload"
+	CapEmojiManage             = "sharkfin:emoji:manage"
 	// Not "read": stored rules may give everyone "sharkfin:*:read", which
 	// ruleIssues would refuse if a privileged capability had that action.
 	CapUsageView    = "sharkfin:usage:view"
@@ -60,6 +65,8 @@ const (
 	ScopeChannel = "channel"
 	ScopeHandle  = "handle"
 	ScopeTo      = "to"
+	// ScopeTeam takes a literal Hive team ID.
+	ScopeTeam = "team"
 )
 
 // Sections of the document other than "sharkfin" that grant a capability.
@@ -134,6 +141,9 @@ var Capabilities = []Capability{
 	{Name: CapAgentHold, Label: "Hold agents", Description: "Pause agents through Flow.", Category: "Automation", Aliases: []string{"agent_control:hold"}, Privileged: true},
 	{Name: CapAgentRelease, Label: "Release agents", Description: "Release held agents through Flow.", Category: "Automation", Aliases: []string{"agent_control:release"}, Privileged: true},
 	{Name: CapProvisionDelegate, Label: "Provision channels for people", Description: "Preview, create and clean up channels for a person, within that person's own rights. For services such as Flow. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true},
+	{Name: CapProvisionChannelPreview, Label: "Preview channels for people", Description: "Preview a channel for a person, within that person's own rights. Can be limited to one team. For services such as Flow. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true, ScopeKey: ScopeTeam},
+	{Name: CapProvisionChannelCreate, Label: "Create channels for people", Description: "Create a channel for a person, within that person's own rights. Can be limited to one team. For services such as Flow. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true, ScopeKey: ScopeTeam},
+	{Name: CapProvisionChannelArchive, Label: "Clean up channels for people", Description: "Archive an unused channel created for a person, within that person's own rights. Can be limited to one team. For services such as Flow. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true, ScopeKey: ScopeTeam},
 	{Name: CapAttachmentCheckAccess, Label: "Check who may read a file", Description: "Ask whether a person may read an attachment. Only for services such as Flow. Super admins need it by name too.", Category: "Automation", Privileged: true, ExplicitOnly: true},
 }
 

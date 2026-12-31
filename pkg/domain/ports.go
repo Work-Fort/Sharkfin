@@ -36,6 +36,8 @@ type BackupStore interface {
 	BackfillMessageReferences() error
 	// ImportSidebarOrder inserts an order as it was, keeping its revision.
 	ImportSidebarOrder(o SidebarOrder) error
+	// ImportSetupGrants inserts rules and grants as they were.
+	ImportSetupGrants(rules []SetupGrantRule, grants []SetupGrant, revision int64) error
 	IsEmpty() (bool, error)
 	WipeAll() error
 }
@@ -520,8 +522,39 @@ type TeamDirectoryStore interface {
 }
 
 // Store is the composite interface for convenient wiring.
+// SetupGrantStore keeps the opt-in rules for newly created teams and the grants
+// they issued. Every change excludes the others.
+type SetupGrantStore interface {
+	// ListSetupGrantRules returns every rule, by service and operation, and the
+	// current revision, 0 when nothing was ever saved.
+	ListSetupGrantRules() ([]SetupGrantRule, int64, error)
+	// GetSetupGrantReplay returns the answer saved under an administrator's key,
+	// "" when there is none, or ErrSetupKeyConflict for another request.
+	GetSetupGrantReplay(adminID, key, requestHash string) (string, error)
+	// ChangeSetupGrantRules saves a change and returns its answer, or the saved
+	// one of a repeated request. It returns ErrSetupKeyConflict or
+	// ErrSetupRevisionStale and saves nothing when it can't.
+	ChangeSetupGrantRules(c SetupGrantChange) (string, error)
+	GetSetupGrantAccess(k SetupGrantKey) (*SetupGrantAccess, error)
+	// IssueSetupGrant issues a grant if the rule is still enabled with the cutoff
+	// that was checked. It reports whether the grant is active now; one that was
+	// revoked stays revoked.
+	IssueSetupGrant(k SetupGrantKey, checked SetupGrantCutoff, at time.Time) (bool, error)
+	// SuspendSetupGrantRule suspends the rule if it is still enabled with the
+	// cutoff that was checked, and reports whether it did.
+	SuspendSetupGrantRule(servicePrincipal, operation string, checked SetupGrantCutoff, reason string, at time.Time) (bool, error)
+	// ListSetupGrants returns grants by service, operation and team.
+	ListSetupGrants(f SetupGrantFilter) ([]SetupGrant, error)
+	// RevokeSetupGrant returns the revoked grant, also when it was revoked
+	// before, or ErrSetupGrantNotFound.
+	RevokeSetupGrant(k SetupGrantKey, by SetupGrantActor, at time.Time) (*SetupGrant, error)
+	// RevokeSetupGrants returns how many grants it revoked.
+	RevokeSetupGrants(r SetupGrantRevocation) (int, error)
+}
+
 type Store interface {
 	ProvisioningStore
+	SetupGrantStore
 	IdentityStore
 	ChannelStore
 	MessageStore

@@ -307,15 +307,40 @@ A service such as Flow can create a channel for a person with the contract in `w
 - `POST /api/v1/provisioning/channels` creates it (`201`). It needs the digest of the preview and answers `409 CONFIRMATION_REQUIRED` when the audience changed since.
 - `POST /api/v1/provisioning/channels/{channel_uuid}/conditional-archive` archives it if nobody changed or ever used it.
 
-Refusals are a `workfort.common.v1.ProvisioningError`. The calling service needs the capability `sharkfin:provisioning:delegate` **by name** in a `sharkfin` rule of the policy; admins, super admins and wildcards don't have it:
+Refusals are a `workfort.common.v1.ProvisioningError`. The calling service needs a capability **by name** in a `sharkfin` rule of the policy; admins, super admins and wildcards don't have it. `sharkfin:provisioning:channel_preview`, `sharkfin:provisioning:channel_create` and `sharkfin:provisioning:channel_archive` each allow one of the three calls, in one team when they have a `team` scope with its Hive team ID. `sharkfin:provisioning:delegate` allows all three in every team:
 
 ```jsonc
-"sharkfin": [{"id": "flow", "principals": ["flow"], "capabilities": ["sharkfin:provisioning:delegate"]}]
+"sharkfin": [{"id": "flow", "principals": ["flow"], "capabilities": [
+  {"permission": "sharkfin:provisioning:channel_preview", "scope": {"team": "tm_1"}},
+  {"permission": "sharkfin:provisioning:channel_create", "scope": {"team": "tm_1"}}
+]}]
 ```
+
+Without a rule for the team, a [setup grant](#setup-grants-for-newly-created-teams) also allows it.
 
 Everything else is decided by the person's own rights on every call, also on a repeated one: they must have signed in through the primary OIDC issuer, be in the [Hive team](#hive-teams---hive-url) of the request, have `create_channel` (or `archive_channel`) and policy `manage` on the channel. The log has a line `audit: provisioning` with the service and the person. The same `idempotency_key` gives the same answer again.
 
 The audience holds from the first moment and needs no channel rule in the policy: `members` are the named members, `team` is whoever is in the Hive team now, without joining, and `fort` is everyone `public_channels` or `public_channels_always` lets in, never callers of an additional OIDC issuer. Agents still have to be allowed to sign in, by a group or rule of the policy.
+
+### Setup grants for newly created teams
+
+Instead of adding a rule for each new team, a policy administrator (`sharkfin:policy:admin`; delegated administrators can't) can opt in once for a service and an operation. Sharkfin then issues the grant itself at the service's first allowed call for a team that Hive created after the opt-in. This is off by default, and the contract is `workfort/common/v1/delegation_opt_in.proto` (`"workfort.common.v1.delegation_opt_in"` in the service manifest's `capabilities`). It needs `--hive-url` and a Hive that sends its team creation history; otherwise enabling answers `503` and changes nothing.
+
+```sh
+sharkfin policy setup-grants rules
+sharkfin policy setup-grants enable service-flow sharkfin:provisioning:channel_preview sharkfin:provisioning:channel_create sharkfin:provisioning:channel_archive
+sharkfin policy setup-grants grants --service service-flow
+sharkfin policy setup-grants disable service-flow sharkfin:provisioning:channel_create
+sharkfin policy setup-grants revoke service-flow sharkfin:provisioning:channel_create tm_1
+sharkfin policy setup-grants bulk-revoke service-flow sharkfin:provisioning:channel_create --all-teams
+```
+
+- **Which teams:** only those created after the operation was enabled, by Hive's creation order. Enabling an operation again after it was disabled or suspended starts from that moment. `sharkfin:provisioning:delegate` can't be opted in to.
+- **Disabling** stops new grants only. Issued grants stay listed and keep working, also after a restart, until they are revoked.
+- **Revoking** is final: nothing issues that grant again. Rules in the policy are separate: they aren't listed here, and neither disabling nor revoking changes them.
+- **Suspension:** when Hive's team history no longer matches the one at the opt-in, for example after its database was replaced, Sharkfin suspends the rule until an administrator enables it again. Issued grants keep working.
+- The rules and grants are in the database and in `sharkfin backup`. The log has a line `audit: setup grants` for every change, and `audit: provisioning` for every issued grant.
+- REST, under `/api/v1/policy/setup-grants`: `GET rules`, `POST rules/enable`, `POST rules/disable`, `GET grants`, `POST grants/revoke` and `POST grants/bulk-revoke`.
 
 ## Sending Messages over REST
 
