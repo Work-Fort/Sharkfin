@@ -447,6 +447,13 @@ void-drawer .sf-sidebar__order-error {
 .sf-main__actions > void-popover-content {
   padding: 0;
 }
+/* Every action in view, Archive too: the menu's own limit is 14rem. It still scrolls in a low window. */
+.sf-main__actions void-menu[size='sm'] > void-menu-content {
+  max-height: calc(100dvh - 8rem);
+}
+.sf-main__structure-actions > void-divider {
+  margin-block: var(--void-space-xs);
+}
 .sf-main__more-icon {
   width: 1rem;
   height: 1rem;
