@@ -1,14 +1,42 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createSignal, onCleanup } from 'solid-js';
+import { createSignal, onCleanup, untrack } from 'solid-js';
 import type { SharkfinClient, User, PresenceUpdate, UserUpdated } from '@workfort/sharkfin-client';
 
 export function createUserStore(client: SharkfinClient) {
   const [users, setUsers] = createSignal<User[]>([]);
 
+  // One request at a time. Calls during a request share a single one after it,
+  // as its answer may predate them.
+  let loading = false;
+  let stale = false;
+  let disposed = false;
   const refresh = () => {
-    client.users().then(setUsers).catch(() => {});
+    if (disposed) return;
+    if (loading) {
+      stale = true;
+      return;
+    }
+    loading = true;
+    client
+      .users()
+      .then((list) => {
+        if (!disposed) setUsers(list);
+      })
+      .catch(() => {})
+      .finally(() => {
+        loading = false;
+        if (!stale) return;
+        stale = false;
+        refresh();
+      });
   };
   refresh();
+  onCleanup(() => {
+    disposed = true;
+  });
+
+  /** Someone who signed up after the list was loaded. */
+  const isUnknown = (username: string) => Boolean(username) && !untrack(users).some((u) => u.username === username);
 
   const handler = (raw: unknown) => {
     const update = raw as PresenceUpdate;
@@ -31,7 +59,7 @@ export function createUserStore(client: SharkfinClient) {
       }),
     );
     // The server decides autocompleteHidden, which may depend on the type.
-    if (update.type) refresh();
+    if (update.type || isUnknown(update.username)) refresh();
   };
   client.on('presence', handler);
   onCleanup(() => client.off('presence', handler));
@@ -40,6 +68,7 @@ export function createUserStore(client: SharkfinClient) {
     const { username, metadata } = raw as UserUpdated;
     const next = metadata && Object.keys(metadata).length > 0 ? metadata : undefined;
     setUsers((prev) => prev.map((u) => (u.username === username ? { ...u, metadata: next } : u)));
+    if (isUnknown(username)) refresh();
   };
   client.on('user.updated', onUserUpdated);
   onCleanup(() => client.off('user.updated', onUserUpdated));
@@ -49,5 +78,5 @@ export function createUserStore(client: SharkfinClient) {
   client.on('handle.changed', refresh);
   onCleanup(() => client.off('handle.changed', refresh));
 
-  return { users, setUsers };
+  return { users, setUsers, refresh };
 }

@@ -32,6 +32,8 @@ interface Config {
   videoTokens: Record<string, { reader: string; poster: string }>;
   teamMediaTokens: Record<string, { member: string; mate: string; outsider: string }>;
   statsTokens: Record<string, { reader: string; writer: string }>;
+  /** Per browser, one agent for each attempt of the spec, none of whom has connected before. */
+  newcomerTokens: Record<string, string[]>;
 }
 
 const FORT = 'home';

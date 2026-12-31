@@ -123,7 +123,7 @@ function refreshAll(messageOpts?: Pick<RefreshOptions, 'resetToLatest' | 'after'
   stores.sidebarOrder.refresh().catch(() => {});
   stores.channels.refreshMyTeams?.();
   stores.channels.refreshDms().catch(() => {});
-  client.users().then((us) => stores.users.setUsers?.(us)).catch(() => {});
+  stores.users.refresh();
   stores.handles.refresh().catch(() => {});
   client
     .unreadCounts()

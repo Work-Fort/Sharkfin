@@ -16,8 +16,7 @@ describe('createMediaStore', () => {
     await flushPromises();
     expect(media.enabled()).toBe(true);
     expect(media.maxUploadBytes()).toBe(100);
-    // The server takes more, from agents and the CLI; the message box offers one.
-    expect(media.maxAttachments()).toBe(1);
+    expect(media.maxAttachments()).toBe(3);
     expect(media.canUpload()).toBe(false);
     setAllowed(true);
     flush();
@@ -29,6 +28,18 @@ describe('createMediaStore', () => {
     await flushPromises();
     expect(client.mediaConfig).toHaveBeenCalledTimes(2);
     expect(media.canUpload()).toBe(false);
+  });
+
+  it.each([
+    [10, 10],
+    [1, 1],
+    [undefined, 10],
+  ])('takes as many files per message as the server says (%s: %s)', async (maxAttachments, expected) => {
+    const client = createMockClient();
+    client.mediaConfig.mockResolvedValue({ ...config, maxAttachments });
+    const media = createRoot(() => createMediaStore(client, () => true));
+    await flushPromises();
+    expect(media.maxAttachments()).toBe(expected);
   });
 
   it('turns uploads off when the settings cannot be loaded', async () => {

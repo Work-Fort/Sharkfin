@@ -73,17 +73,13 @@ test('uploads with progress, sends, reloads history and refreshes links', async 
     const removedId = removed.attachment()!.id;
     uploads.remove('random', removed.id);
 
-    // One file per message, so the two files go in two messages.
     const { added, rejected } = uploads.add('random', [
       new File([new Uint8Array(media.maxUploadBytes()! + 1)], 'huge.bin'),
       new File([png], 'image.png', { type: 'image/png' }),
       new File([big], 'big.bin'),
     ]);
-    const image = added[0]!;
+    const [image, file] = added as [(typeof added)[0], (typeof added)[0]];
     const preview = image.previewUrl!;
-    await until('image', () => uploads.canSend('random', ''));
-    await uploads.send('random', '');
-    const file = uploads.add('random', [new File([big], 'big.bin')]).added[0]!;
     const seen = new Set<number>();
     await until('big file', () => {
       seen.add(file.progress());
@@ -92,17 +88,17 @@ test('uploads with progress, sends, reloads history and refreshes links', async 
     await uploads.send('random', '');
     const sentIds = [image, file].map((i) => i.attachment()!.id);
     const sent = () => messages.messages().filter((m) => sentIds.includes(m.attachments?.[0]?.id ?? ''));
-    await until('own messages', () => sent().length === 2);
+    await until('own message', () => sent().length === 1);
     const live = sent();
 
     channels.setActiveChannel('lounge');
     // Two switches in one tick would collapse into none: let the first one land.
     await until('lounge', () => channels.activeChannel() === 'lounge');
     channels.setActiveChannel('random');
-    await until('history', () => sent().length === 2 && sent()[0] !== live[0]);
+    await until('history', () => sent().length === 1 && sent()[0] !== live[0]);
     const loaded = sent();
     const other = messages.messages()[0]!;
-    const [img, bin] = loaded.map((m) => m.attachments![0]!);
+    const [img, bin] = loaded[0]!.attachments!;
 
     // The server reissues the same link within a time window, so plant an expired one.
     const [path] = img!.url!.split('?');
@@ -114,15 +110,15 @@ test('uploads with progress, sends, reloads history and refreshes links', async 
       attachmentLinks.refresh(bin!.id, 'attachment'),
       attachmentLinks.refresh(removedId),
     ]);
-    const refreshed = sent().map((m) => m.attachments![0]!);
+    const refreshed = sent()[0]!.attachments!;
     const imgRes = await fetch(inline!.url);
     const binRes = await fetch(download!.url);
     return {
       rejected: rejected.map((r) => r.message),
       progress: [...seen],
       bodies: live.map((m) => m.body),
-      liveIds: live.map((m) => m.attachments![0]!.id),
-      loadedIds: loaded.map((m) => m.attachments![0]!.id),
+      liveIds: live[0]!.attachments!.map((a) => a.id),
+      loadedIds: loaded[0]!.attachments!.map((a) => a.id),
       name: img!.filename,
       size: [img!.width, img!.height],
       queue: uploads.items('random').length,
@@ -138,8 +134,8 @@ test('uploads with progress, sends, reloads history and refreshes links', async 
   });
 
   expect(result).toMatchObject({
-    rejected: ['This file is too large. The limit is 50 MB.', 'You can attach one file per message.'],
-    bodies: ['', ''],
+    rejected: ['This file is too large. The limit is 50 MB.'],
+    bodies: [''],
     size: [3, 2],
     queue: 0,
     previewRevoked: true,
