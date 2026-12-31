@@ -138,3 +138,83 @@ test.describe('with a mouse', () => {
     expect((await reply.boundingBox())!.width).toBeCloseTo(before, 1);
   });
 });
+
+test.describe('on a wide desktop', () => {
+  test.use({ viewport: { width: 1440, height: 700 }, deviceScaleFactor: 2 });
+
+  // Halfway over the hovered row's top border and clear of its right one (#sharkfin#4993).
+  test('MessageActionBarStraddlesTopBorder', async ({ page }) => {
+    const { reader, poster } = tokens();
+    const channel = await channelWith(getConfig(), 'straddle', [reader, poster]);
+    channels.push(channel);
+    const long = 'goes on for long enough to wrap onto more than one line at this width, '.repeat(6);
+    for (let i = 1; i <= 24; i++) {
+      const body = i === 16 ? `@doc-reader-${test.info().project.name} this one ${long}` : i % 5 === 0 ? long : 'Short.';
+      // Two in a row from each, so every other message continues the one before.
+      await postFiles(getConfig(), i % 4 < 2 ? poster : reader, channel, `Message number ${i}: ${body}`, []);
+    }
+    await page.setExtraHTTPHeaders({ Authorization: `Bearer ${reader}` });
+    await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
+    const message = (n: number) => page.locator('.sf-msg', { hasText: `Message number ${n}:` });
+    await expect(message(24)).toBeVisible();
+    await expect(page.locator('.sf-messages[data-compact-actions]')).toHaveCount(0);
+    const list = page.locator('.sf-messages');
+    await expect.poll(() => list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+
+    /** Hovers the message; returns the boxes of its row, its bar and the lines of its text. */
+    const hover = async (n: number) => {
+      const msg = message(n);
+      await page.mouse.move(1, 1);
+      const before = (await msg.boundingBox())!;
+      // Beside the author's name, which would open a card over the next row.
+      await page.mouse.move(before.x + 500, before.y + 16, { steps: 3 });
+      const bar = msg.locator('.sf-msg__actions');
+      await expect(bar).toHaveCSS('opacity', '1');
+      const msgBox = (await msg.boundingBox())!;
+      expect(msgBox, `message ${n} does not move or grow`).toEqual(before);
+      const barBox = (await bar.boundingBox())!;
+      const textRight = await msg.locator('.sf-msg__text').evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return Math.max(...[...range.getClientRects()].map((r) => r.right));
+      });
+      expect.soft(msgBox.x + msgBox.width - (barBox.x + barBox.width), `message ${n}: room beside the bar`).toBeGreaterThanOrEqual(6);
+      expect.soft(textRight, `message ${n}: the text ends before the bar`).toBeLessThanOrEqual(barBox.x);
+      expect.soft(msgBox.x + msgBox.width - textRight, `message ${n}: room beside the text`).toBeGreaterThanOrEqual(12);
+      return { msgBox, barBox };
+    };
+
+    // A mention, a message of its own and one that continues it: all with room above.
+    await expect(message(16)).toHaveClass(/sf-msg--mentioned/);
+    await expect(message(12)).not.toHaveClass(/sf-msg--cont/);
+    await expect(message(13)).toHaveClass(/sf-msg--cont/);
+    for (const n of [12, 13, 16]) {
+      await message(n).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      const { msgBox, barBox } = await hover(n);
+      expect.soft(barBox.y, `message ${n}: the bar starts above the row`).toBeLessThan(msgBox.y - 4);
+      expect.soft(barBox.y + barBox.height, `message ${n}: the bar reaches into the row`).toBeGreaterThan(msgBox.y + 4);
+      const off = barBox.y + barBox.height / 2 - msgBox.y;
+      expect.soft(Math.abs(off), `message ${n}: the bar is halfway over the border`).toBeLessThanOrEqual(1);
+    }
+    await shoot(page, 'straddle-middle');
+
+    // No room above: the bar moves down into the message and is not cut off.
+    const expectInView = async (n: number) => {
+      const { msgBox, barBox } = await hover(n);
+      const view = (await list.boundingBox())!;
+      expect.soft(barBox.y, `message ${n}: the bar is not cut off`).toBeGreaterThanOrEqual(view.y - 0.5);
+      expect.soft(barBox.y, `message ${n}: the bar is at the message's top`).toBeLessThanOrEqual(msgBox.y + 8);
+    };
+    for (const n of [12, 13]) {
+      await message(n).evaluate((el) => {
+        const scroller = el.closest('.sf-messages')!;
+        scroller.scrollTop += el.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      });
+      await expectInView(n);
+    }
+    await shoot(page, 'straddle-first-visible');
+    await list.evaluate((el) => el.scrollTo(0, 0));
+    await expectInView(1);
+    await shoot(page, 'straddle-top');
+  });
+});

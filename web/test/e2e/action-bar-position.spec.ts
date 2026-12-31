@@ -6,6 +6,8 @@ import { getConfig, openScopeHost, type HostOptions } from './scope-host';
 
 /** How far below its message's top edge the bar may start, when there is no room above. */
 const INSET = 8;
+/** The room between the bar and its message's right edge: some, but still at the right end (#sharkfin#4993). */
+const ROOM = { least: 6, most: 12 };
 
 const tokens = () => getConfig().docTokens[test.info().project.name]!;
 
@@ -57,8 +59,8 @@ async function expectBarAtTopRight(page: Page, msg: Locator, where: string): Pro
   expect.soft(bar.y, `${where}: the bar's top is not below the message`).toBeLessThan(box.y + box.height);
   expect.soft(bar.y, `${where}: the bar starts at the message's top`).toBeLessThanOrEqual(box.y + INSET);
   expect.soft(bar.y + bar.height, `${where}: the bar touches its message`).toBeGreaterThan(box.y);
-  expect.soft(bar.x + bar.width, `${where}: the bar ends inside the message`).toBeLessThanOrEqual(box.x + box.width + 0.5);
-  expect.soft(bar.x + bar.width, `${where}: the bar is right-aligned`).toBeGreaterThanOrEqual(box.x + box.width - INSET);
+  expect.soft(bar.x + bar.width, `${where}: the bar keeps off the message's right edge`).toBeLessThanOrEqual(box.x + box.width - ROOM.least);
+  expect.soft(bar.x + bar.width, `${where}: the bar is right-aligned`).toBeGreaterThanOrEqual(box.x + box.width - ROOM.most);
   expect.soft(bar.x, `${where}: the bar is not cut off on the left`).toBeGreaterThanOrEqual(view.x);
   expect.soft(bar.y, `${where}: the bar is not cut off at the top`).toBeGreaterThanOrEqual(view.y);
   expect.soft(bar.y + bar.height, `${where}: the bar is not cut off at the bottom`).toBeLessThanOrEqual(view.y + view.height);

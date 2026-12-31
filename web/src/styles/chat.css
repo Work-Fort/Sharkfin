@@ -1002,7 +1002,15 @@ void-drawer .sf-sidebar__order-error {
   gap: var(--void-space-sm);
   /* Keeps long text off the right edge of a tinted or highlighted row. In px too: a rem is smaller in Scope. */
   --sf-msg-inset-end: max(var(--void-space-md), 12px);
-  padding-block: var(--void-space-xs);
+  --sf-msg-pad-block: var(--void-space-xs);
+  /* The action bar: the height of its buttons, padding and border, how far it reaches above the row (half of that) and
+     how far it stays off the row's right edge. */
+  --sf-msg-bar-height: calc(
+    var(--void-button-height, var(--void-control-height-sm, 1.75rem)) + 2 * (var(--void-space-1) + var(--void-float-border-width))
+  );
+  --sf-msg-bar-rise: calc(var(--sf-msg-bar-height) / 2);
+  --sf-msg-bar-inset: max(var(--void-space-sm), 8px);
+  padding-block: var(--sf-msg-pad-block);
   padding-inline-end: var(--sf-msg-inset-end);
   border-radius: var(--void-radius-sm, 4px);
   /* The highlight of the row in use (--sf-msg-active: 1) is a border and a light fill, laid over what the row looks like
@@ -1048,8 +1056,13 @@ void-drawer .sf-sidebar__order-error {
   /* Exactly this wide, whatever the font makes of the toolbar (which may stick out to the left): the width files may
      have is worked out from it. */
   width: var(--sf-msg-actions);
-  /* The column is room enough beside the text: the toolbar stays at the row's own edge. */
-  margin-inline-end: calc(-1 * var(--sf-msg-inset-end));
+  /* The column is room enough beside the text: the toolbar goes past the row's padding, close to its edge. */
+  margin-inline-end: calc(var(--sf-msg-bar-inset) - var(--sf-msg-inset-end));
+  /* From above the row to its bottom edge: the toolbar floats halfway over the row's top border, and sticks to the
+     list's top inside the column where there is no room above. */
+  margin-block: calc(-1 * (var(--sf-msg-pad-block) + var(--sf-msg-bar-rise))) calc(-1 * var(--sf-msg-pad-block));
+  /* Keeps a one-line message tall enough for the bar to fit inside it at the list's top. */
+  min-height: calc(var(--sf-msg-bar-height) - var(--void-space-1) + var(--sf-msg-bar-rise) + 2 * var(--sf-msg-pad-block));
   /* Files can be below it; only the toolbar itself takes clicks. */
   pointer-events: none;
   flex-shrink: 0;
@@ -1071,8 +1084,6 @@ void-drawer .sf-sidebar__order-error {
   flex-shrink: 0;
   gap: var(--void-space-1);
   padding: var(--void-space-1);
-  /* Half the padding hangs outside the message's row, so the hidden bar doesn't space one-line messages apart. */
-  margin-block: calc(var(--void-space-1) / -2);
   /* It floats over the message, so it is drawn like Voidable's popovers and menus. */
   border: var(--void-float-border-width) solid var(--void-float-border);
   border-radius: var(--void-float-radius);
@@ -1114,10 +1125,11 @@ void-drawer .sf-sidebar__order-error {
 .sf-messages[data-compact-actions] .sf-msg__actions-col {
   display: none;
   position: absolute;
-  inset: calc(-1 * var(--void-space-6)) 0 0;
+  inset: calc(-1 * var(--sf-msg-bar-rise)) var(--sf-msg-bar-inset) 0;
   z-index: 5;
   width: auto;
-  margin-inline-end: 0;
+  min-height: 0;
+  margin: 0;
 }
 /* :focus-within here: the bar itself isn't shown, but a clicked button in it stays rendered and keeps focus. */
 .sf-messages[data-compact-actions] :is(
@@ -1131,7 +1143,6 @@ void-drawer .sf-sidebar__order-error {
 .sf-messages[data-compact-actions] .sf-msg__actions {
   max-width: 100%;
   box-sizing: border-box;
-  margin-block: 0;
   flex-wrap: wrap;
   justify-content: flex-end;
 }
@@ -1190,7 +1201,7 @@ void-drawer .sf-sidebar__order-error {
   margin-top: var(--void-space-sm);
 }
 .sf-msg--cont {
-  padding-block: 2px;
+  --sf-msg-pad-block: 2px;
 }
 .sf-msg__gutter {
   width: var(--sf-msg-gutter);
@@ -1518,7 +1529,7 @@ void-drawer .sf-sidebar__order-error {
   margin-block: var(--void-space-sm);
 }
 .sf-msg__files {
-  --sf-beside: calc(var(--sf-msg-actions) + var(--void-space-sm) - var(--sf-msg-inset-end));
+  --sf-beside: calc(var(--sf-msg-actions) + var(--void-space-sm) + var(--sf-msg-bar-inset) - var(--sf-msg-inset-end));
   --sf-pane: calc(
     100cqi + var(--sf-beside) + var(--sf-msg-inset-end) + var(--sf-msg-gutter) + var(--void-space-sm) + 2 * var(--sf-pane-padding)
   );

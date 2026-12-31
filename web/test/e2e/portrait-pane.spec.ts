@@ -75,7 +75,9 @@ async function expectFloatingBar(page: Page): Promise<void> {
   expect(await place(), 'nothing moves').toEqual(before);
   const at = (await bar.boundingBox())!;
   const box = before.box!;
-  expect(Math.abs(at.x + at.width - (box.x + box.width)), 'the bar is at the right end').toBeLessThanOrEqual(1);
+  const beside = box.x + box.width - (at.x + at.width);
+  expect(beside, 'the bar keeps off the right edge').toBeGreaterThanOrEqual(6);
+  expect(beside, 'the bar is at the right end').toBeLessThanOrEqual(12);
   expect(at.y, 'the bar is at the top').toBeLessThanOrEqual(box.y + 8);
   expect(at.y + at.height).toBeGreaterThan(box.y);
   await expect(bar).toBeInViewport({ ratio: 1 });
