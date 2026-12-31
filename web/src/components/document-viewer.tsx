@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// The large view of a Markdown, PDF or Word file: the content a message's gallery shows in its lightbox, or, with an
+// The large view of a Markdown, PDF, Word or HTML file: the content a message's gallery shows in its lightbox, or, with an
 // older Voidable that has no `void-lightbox`, a viewer of its own. Loaded when a file is first opened; the PDF and
 // Word renderers each load when a file of their kind is.
 import { For, Match, Show, Switch, createEffect, createSignal, flush, onCleanup, onSettled } from 'solid-js';
@@ -8,10 +8,10 @@ import type { Attachment } from '@workfort/sharkfin-client';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { isLinkExpired } from '../lib/attachments';
 import { domEvent, voidEvents } from '../lib/void-events';
-import type { DocumentKind } from '../lib/documents';
+import { htmlPreviewUrl, type DocumentKind } from '../lib/documents';
 import type { OpenPdf, PDFDocumentProxy, PDFPageProxy, RenderTask } from '../lib/pdf';
 import { MarkdownContent, type RenderCode, type RenderText } from './markdown-content';
-import { ViewerHeader, type RefreshLink, type ViewerSender } from './attachments';
+import { ViewerHeader, sentWhen, type RefreshLink, type ViewerSender } from './attachments';
 
 /** What the viewer shows a Markdown file's text with: the message's own rich text (mentions, channels). */
 export interface TextRendering {
@@ -357,9 +357,152 @@ function PdfPage(props: {
   );
 }
 
+/** The page in the frame. A new one is a new frame, so the last one's scripts are gone. */
+interface HtmlFrame {
+  url: string;
+  scripts: boolean;
+}
+
+/** A file's name on one line. A long one is cut in the middle, so that what kind of file it is stays in view. */
+function FileName(props: { name: string }) {
+  const cut = () => Math.max(0, props.name.length - 10);
+  return (
+    <span class="sf-file-name" title={props.name}>
+      <span class="sf-file-name__start">{props.name.slice(0, cut())}</span>
+      <span class="sf-file-name__end">{props.name.slice(cut())}</span>
+    </span>
+  );
+}
+
+/** Who sent the file and when, as part of a sentence. */
+function sentBy(sender: ViewerSender): string {
+  const when = sentWhen(sender).replace(/^(Today|Yesterday)\b/, (day) => day.toLowerCase());
+  return `From ${sender.name}${when && `, ${when}`}`;
+}
+
+/**
+ * An HTML file, in a sandboxed frame of an origin of its own. The server's policy for the page and the frame's sandbox
+ * both keep its scripts off until the reader has confirmed that they may run.
+ */
+function HtmlDocument(props: { attachment: Attachment; sender?: ViewerSender; refreshLink?: RefreshLink; onDownload: () => void }) {
+  const [frame, setFrame] = createSignal<HtmlFrame | null>(null);
+  const [scripts, setScripts] = createSignal(false);
+  const [failed, setFailed] = createSignal(false);
+  const [asking, setAsking] = createSignal(false);
+  /** Counts the loads: the link of an earlier one is dropped. */
+  let loads = 0;
+  onCleanup(() => loads++);
+
+  async function load(withScripts: boolean): Promise<void> {
+    const mine = ++loads;
+    // The page on show goes at once, not when the new link is there.
+    setFrame(null);
+    setFailed(false);
+    setScripts(withScripts);
+    let url: string | undefined;
+    try {
+      url = (await props.refreshLink?.(props.attachment.id, 'attachment', { proxy: true }))?.url;
+    } catch {
+      // As without a link.
+    }
+    if (mine !== loads) return;
+    if (url) setFrame({ url: htmlPreviewUrl(url, withScripts), scripts: withScripts });
+    else setFailed(true);
+  }
+  onSettled(() => void load(false));
+
+  return (
+    <div class="sf-doc">
+      <div class="sf-html-bar">
+        <span class="sf-html-bar__status" role="status">
+          {scripts() ? 'Scripts are on in an isolated frame.' : 'Scripts are off, so some parts may not work.'}
+        </span>
+        <void-button
+          size="sm"
+          variant="outline"
+          aria-haspopup={scripts() ? undefined : 'dialog'}
+          ref={voidEvents('void-button', { 'void-click': () => (scripts() ? void load(false) : setAsking(true)) })}
+        >
+          {scripts() ? 'Turn off scripts' : 'Run scripts'}
+        </void-button>
+      </div>
+      <Switch fallback={<Loading label={`Loading ${props.attachment.filename}`} />}>
+        <Match when={failed()}>
+          <DocumentFailed text="This file couldn't be loaded." onRetry={() => void load(scripts())} onDownload={props.onDownload} />
+        </Match>
+        <Match when={frame()} keyed>
+          {(page) => (
+            <iframe
+              class="sf-html-frame"
+              sandbox={page.scripts ? 'allow-scripts' : ''}
+              referrerpolicy="no-referrer"
+              src={page.url}
+              title={props.attachment.filename}
+            />
+          )}
+        </Match>
+      </Switch>
+      <void-dialog
+        size="sm"
+        open={asking() || undefined}
+        ref={voidEvents('void-dialog', {
+          // Not for the lightbox around it, which has events of the same names.
+          'void-open': (e) => e.stopPropagation(),
+          'void-close': (e) => {
+            e.stopPropagation();
+            setAsking(false);
+          },
+        })}
+      >
+        <void-dialog-title>
+          <span class="sf-html-ask__title">
+            <svg class="sf-html-ask__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+              <path d="M12 3.5 22 20.5H2Z M12 10v5 M12 17.6v.4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            Run scripts in this file?
+          </span>
+        </void-dialog-title>
+        <void-dialog-description>
+          A harmful file could show you a fake sign-in page or send you to another website. It can't read your session,
+          cookies, or messages, but don't type a password into it.
+        </void-dialog-description>
+        <void-dialog-body>
+          <div class="sf-html-ask__file">
+            <FileName name={props.attachment.filename} />
+            <Show when={props.sender}>{(sender) => <span class="sf-html-ask__sender">{sentBy(sender())}</span>}</Show>
+          </div>
+        </void-dialog-body>
+        <void-dialog-actions class="sf-html-ask__actions">
+          <void-button
+            variant="outline"
+            autofocus
+            ref={voidEvents('void-button', { 'void-click': () => setAsking(false) })}
+          >
+            Keep scripts off
+          </void-button>
+          <void-button
+            variant="filled"
+            color="caution"
+            ref={voidEvents('void-button', {
+              'void-click': () => {
+                setAsking(false);
+                void load(true);
+              },
+            })}
+          >
+            Run scripts
+          </void-button>
+        </void-dialog-actions>
+      </void-dialog>
+    </div>
+  );
+}
+
 export interface DocumentContentProps extends TextRendering {
   attachment: Attachment;
   kind: DocumentKind;
+  /** Who sent the file, for the question before an HTML file's scripts run. */
+  sender?: ViewerSender;
   refreshLink?: RefreshLink;
   /** Saves the file, for the Download offered when it can't be shown. */
   onDownload: () => void;
@@ -391,10 +534,19 @@ export async function fetchBytes(
 }
 
 /**
- * One document, large: fetched when it mounts, then drawn by the renderer of its kind. What the viewer shows below
- * its bar, in a gallery's lightbox or in the viewer of its own.
+ * One document, large. What the viewer shows below its bar, in a gallery's lightbox or in the viewer of its own. An
+ * HTML file is a page the server sends to a frame; the others are fetched and drawn here.
  */
 export function DocumentContent(props: DocumentContentProps) {
+  return (
+    <Show when={props.kind === 'html'} fallback={<FetchedDocument {...props} />}>
+      <HtmlDocument attachment={props.attachment} sender={props.sender} refreshLink={props.refreshLink} onDownload={props.onDownload} />
+    </Show>
+  );
+}
+
+/** A document fetched when it mounts, then drawn by the renderer of its kind. */
+function FetchedDocument(props: DocumentContentProps) {
   const [load, setLoad] = createSignal<Load>({ state: 'loading' });
   let disposed = false;
   onCleanup(() => (disposed = true));
@@ -556,6 +708,7 @@ export default function DocumentViewer(props: DocumentViewerProps) {
         <DocumentContent
           attachment={props.attachment}
           kind={props.kind}
+          sender={props.sender}
           refreshLink={props.refreshLink}
           renderText={props.renderText}
           renderCode={props.renderCode}

@@ -3403,6 +3403,82 @@ void-compose-input-suggestions > void-option[active] {
   color: var(--void-color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
+/* Above an HTML file: whether its scripts run, and the one button that changes it. Solid, as the scrim is not. */
+.sf-html-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--void-space-3);
+  padding: var(--void-space-2) var(--void-space-2) var(--void-space-2) var(--void-space-3);
+  border: var(--void-container-border-width, 1px) solid var(--void-color-border);
+  border-radius: var(--void-container-radius);
+  background: var(--void-color-bg-elevated, var(--void-color-page));
+  color: var(--void-color-text);
+}
+.sf-html-bar__status {
+  min-inline-size: 0;
+  font-size: var(--void-text-sm);
+}
+.sf-html-bar > void-button {
+  flex: none;
+}
+/* The question before an HTML file's scripts run. */
+.sf-html-ask__title {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-3);
+}
+.sf-html-ask__icon {
+  flex: none;
+  inline-size: 1.25em;
+  block-size: 1.25em;
+  color: var(--void-color-caution);
+}
+.sf-html-ask__file {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-1);
+  padding: var(--void-space-3) var(--void-space-4);
+  border: var(--void-container-border-width, 1px) solid var(--void-color-border);
+  border-radius: var(--void-container-radius);
+}
+.sf-html-ask__sender {
+  overflow-wrap: anywhere;
+  font-size: var(--void-text-sm);
+  color: var(--void-color-text-secondary);
+}
+.sf-file-name {
+  display: flex;
+  min-inline-size: 0;
+  font-weight: 600;
+  white-space: pre;
+}
+.sf-file-name__start {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sf-file-name__end {
+  flex: none;
+}
+@media (pointer: coarse), (max-width: 480px) {
+  .sf-html-ask__actions > void-button {
+    --void-button-height: var(--void-hit-target, 2.75rem);
+    flex: 1 1 0;
+    min-height: var(--void-hit-target, 2.75rem);
+  }
+}
+/* The page's own background, or a browser's white: not the scrim or the app's theme. */
+.sf-html-frame {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 0;
+  border: var(--void-container-border-width, 1px) solid var(--void-color-border);
+  border-radius: var(--void-container-radius);
+  background: #fff;
+  color-scheme: light;
+}
 .sf-doc-scroll {
   flex: 1 1 auto;
   min-block-size: 0;
