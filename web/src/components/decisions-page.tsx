@@ -144,11 +144,13 @@ export function DecisionsPage(props: DecisionsPageProps) {
     );
   }
 
-  /** The cards of one tab, scrolled as a chat is: the newest at the bottom. */
+  /** The cards of one tab, scrolled as a chat is: it starts at the bottom, with the newest or the oldest one. */
   function List() {
     let scroller!: HTMLDivElement;
     let content!: HTMLDivElement;
     let settle: (() => void) | undefined;
+    /** What is above the cards shown. */
+    const further = () => (props.store.newestFirst() ? 'older' : 'newer');
     const canLoadOlder = () => props.store.hasMore() && !props.store.failed() && !props.store.loading() && !props.store.loadingMore();
     onSettled(() => {
       const watch = watchBottomList(scroller, content, {
@@ -162,7 +164,7 @@ export function DecisionsPage(props: DecisionsPageProps) {
         watch.stop();
       };
     });
-    // The reader may be at the top already when older cards can be loaded again. Not before the cards have their size.
+    // The reader may be at the top already when more cards can be loaded again. Not before the cards have their size.
     createEffect(canLoadOlder, (can) => {
       if (!can) return;
       const frame = requestAnimationFrame(() => settle?.());
@@ -188,7 +190,7 @@ export function DecisionsPage(props: DecisionsPageProps) {
                 disabled={props.store.loadingMore()}
                 ref={voidEvents('void-button', { 'void-click': () => void props.store.loadMore() })}
               >
-                {props.store.loadingMore() ? 'Loading older…' : 'Load older'}
+                {props.store.loadingMore() ? `Loading ${further()}…` : `Load ${further()}`}
               </void-button>
             </Show>
             <Show when={props.store.items().length > 0}>
@@ -209,10 +211,22 @@ export function DecisionsPage(props: DecisionsPageProps) {
     );
   }
 
+  /** A list of its own for each order, so that it starts at its bottom. */
+  const Cards = () => <Show when={props.store.newestFirst()} fallback={<List />}><List /></Show>;
+
   return (
     <>
       <div class="sf-main__header">
         <h2 class="sf-main__channel-name sf-decisions__title">Decisions</h2>
+        <void-spacer />
+        <void-switch
+          class="sf-decisions__order"
+          size="sm"
+          checked={props.store.newestFirst()}
+          ref={voidEvents('void-switch', { 'void-change': (e) => props.store.setNewestFirst(e.detail.checked) })}
+        >
+          Newest first
+        </void-switch>
       </div>
       <void-divider />
       <div class="sf-decisions">
@@ -235,15 +249,15 @@ export function DecisionsPage(props: DecisionsPageProps) {
             <void-tabs-trigger value="sent">Sent by you</void-tabs-trigger>
           </void-tabs-list>
           <void-tabs-content value="for_me">
-            <Show when={props.store.scope() === 'for_me'}><List /></Show>
+            <Show when={props.store.scope() === 'for_me'}><Cards /></Show>
           </void-tabs-content>
           <Show when={hasChannelsTab()}>
             <void-tabs-content value="untargeted">
-              <Show when={props.store.scope() === 'untargeted'}><List /></Show>
+              <Show when={props.store.scope() === 'untargeted'}><Cards /></Show>
             </void-tabs-content>
           </Show>
           <void-tabs-content value="sent">
-            <Show when={props.store.scope() === 'sent'}><List /></Show>
+            <Show when={props.store.scope() === 'sent'}><Cards /></Show>
           </void-tabs-content>
         </void-tabs>
       </div>

@@ -90,6 +90,16 @@ func TestDecisions(t *testing.T) {
 		_, err = run(both...)
 		require.Error(t, err, both)
 	}
+	_, err = run("--order", "desc")
+	require.NoError(t, err)
+	require.Equal(t, []string{"/api/v1/me/decisions?limit=50&order=desc&scope=for_me", "/api/v1/me/decisions?cursor=n&limit=48&order=desc&scope=for_me"}, asked)
+	_, err = run("--order", "asc")
+	require.NoError(t, err)
+	require.Equal(t, "/api/v1/me/decisions?limit=50&scope=for_me", asked[0])
+	_, err = run("--order", "newest")
+	require.ErrorContains(t, err, "--order must be asc or desc")
+	require.Empty(t, asked)
+
 	_, err = run("--limit", "0")
 	require.Error(t, err)
 	require.Empty(t, asked)

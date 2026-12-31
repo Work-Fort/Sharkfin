@@ -252,7 +252,7 @@ Their reaction then arrives in `sharkfin watch` as `[#general#42] alice (user) r
   This replays only notification-eligible messages, so on a `mentions`-level channel it omits messages that do not mention you. Use `sharkfin history` to read a conversation.
 - Check read cursors for a channel:
   `sharkfin read-status <channel>`
-- List the open questions and checklists that wait for you (`--untargeted` for those that name nobody, `--all`, `--limit`, `--json`):
+- List the open questions and checklists that wait for you (`--untargeted` for those that name nobody, `--all`, `--order desc` for the newest first, `--limit`, `--json`):
   `sharkfin decisions`
 - List the open questions and checklists you sent (`--limit`, `--json`), and withdraw those that no longer matter:
   `sharkfin decisions --sent`, then `sharkfin ask withdraw <channel#N> --reason "..."`

@@ -507,6 +507,10 @@ void-drawer .sf-sidebar__order-error {
 .sf-decisions__title {
   margin: 0;
 }
+.sf-decisions__order {
+  flex-shrink: 0;
+  font-size: var(--void-text-sm);
+}
 /* The tabs stay in place; the cards below them scroll. */
 .sf-decisions {
   --sf-decisions-width: min(100% - 2 * var(--void-space-lg), 80rem);
