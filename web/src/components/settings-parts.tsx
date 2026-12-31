@@ -33,6 +33,8 @@ export function ShowMore(props: { shown: number; total: number; what: string; on
 export interface Confirmation {
   title: string;
   text: string;
+  /** What exactly is changed, one per line. */
+  detail?: string;
   action: string;
   run: () => Promise<void>;
 }
@@ -75,6 +77,9 @@ export function ConfirmDialog(props: { asked: Confirmation | null; onClose: () =
         <void-stack gap="inside">
           <Problem text={error()} />
           <div class="sf-settings__desc">{shown()?.text}</div>
+          <Show when={shown()?.detail}>
+            <div class="sf-settings-confirm__detail">{shown()?.detail}</div>
+          </Show>
         </void-stack>
       </void-dialog-body>
       <void-dialog-actions>
