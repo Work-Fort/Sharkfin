@@ -148,3 +148,26 @@ describe('AgentCard openUrl', () => {
     fetchSpy.mockRestore();
   });
 });
+
+describe('AgentCard lookups', () => {
+  it("draws a card that names a catalog of its agent", async () => {
+    const errors: unknown[] = [];
+    const seen = (e: Event) => errors.push((e as CustomEvent).detail);
+    document.addEventListener('void-a2ui-error', seen);
+    const call = { '@call': 'lookupCustomer', catalogId: 'https://agents.example.com/orders.json', args: { query: { '@path': '/q' } } };
+    const el = await mount({
+      surfaceId: 'main',
+      messages: [{ version: '1.0', createSurface: { surfaceId: 'main', catalogId: 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json', dataModel: { q: '' }, components: [
+        { id: 'root', component: 'Column', children: ['q', 'found', 'look'] },
+        { id: 'q', component: 'TextField', label: 'Customer', value: { '@path': '/q' } },
+        { id: 'found', component: 'Text', text: call },
+        { id: 'look', component: 'Button', child: 't', action: { functionCall: call } },
+        { id: 't', component: 'Text', text: 'Look up' },
+      ] } }],
+    } as never);
+    document.removeEventListener('void-a2ui-error', seen);
+    expect(errors).toEqual([]);
+    expect(el.querySelector('.sf-agent-card')?.getAttribute('data-agent-card-state')).toBe('ready');
+    expect(el.textContent).toContain('Look up');
+  });
+});

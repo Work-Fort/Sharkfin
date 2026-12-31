@@ -109,3 +109,14 @@ describe('helpers', () => {
     expect(cardActionMark({})).toBeNull();
   });
 });
+
+describe('readersNotice on a card with lookups', () => {
+  const rest = ' It can then be read by @bot (the agent that sent this card) and you. Only text you agree to post appears in the channel.';
+  it.each([
+    ['off', 'What you type is sent only when you press a button.'],
+    ['action', 'What you type is sent only when you press Enter or a button.'],
+    ['live', 'Live search is on: what you type in a search field is sent to @bot while you type. Other fields are sent only when you press a button.'],
+  ] as const)('%s', (lookups, first) => {
+    expect(readersNotice('bot', null, lookups)).toBe(first + rest);
+  });
+});

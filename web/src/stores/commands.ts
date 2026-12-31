@@ -25,6 +25,8 @@ export interface CommandCardEntry {
   args: string;
   /** When the card was added (ms): its place among the channel's messages. */
   at: number;
+  /** When its result came (ms). */
+  resultAt?: number;
   loading: boolean;
   result?: SlashCommandResult;
   sharing?: boolean;
@@ -127,7 +129,7 @@ export function createCommandStore(opts: CommandStoreOptions = {}) {
   async function postCard(channel: string, command: string, result: CardResult): Promise<void> {
     if (!send) throw new Error('Sharing is not available.');
     const body = shareBody(result);
-    await send(channel, body, buildCommandCardMetadata(command, result, body));
+    await send(channel, body, buildCommandCardMetadata(command, result, body, resolveCommand(commands(), command)));
   }
 
   /**
@@ -153,11 +155,11 @@ export function createCommandStore(opts: CommandStoreOptions = {}) {
         remove(id);
         return result;
       } catch (err) {
-        update(id, { loading: false, result, shareError: errorMessage(err, SHARE_FAILED) });
+        update(id, { loading: false, result, resultAt: now(), shareError: errorMessage(err, SHARE_FAILED) });
         return result;
       }
     }
-    update(id, { loading: false, result });
+    update(id, { loading: false, result, resultAt: now() });
     return result;
   }
 
@@ -176,7 +178,7 @@ export function createCommandStore(opts: CommandStoreOptions = {}) {
       remove(id);
       return;
     }
-    update(id, { loading: false, result });
+    update(id, { loading: false, result, resultAt: now() });
   }
 
   /** Posts a card's result to its channel; the card goes once posted. */

@@ -11,7 +11,7 @@ import { domEvent, voidEvents } from '../lib/void-events';
 import { htmlPreviewUrl, type DocumentKind } from '../lib/documents';
 import type { OpenPdf, PDFDocumentProxy, PDFPageProxy, RenderTask } from '../lib/pdf';
 import { MarkdownContent, type RenderCode, type RenderText } from './markdown-content';
-import { ViewerHeader, sentWhen, type RefreshLink, type ViewerSender } from './attachments';
+import { FileName, ViewerHeader, sentWhen, type RefreshLink, type ViewerSender } from './attachments';
 
 /** What the viewer shows a Markdown file's text with: the message's own rich text (mentions, channels). */
 export interface TextRendering {
@@ -363,17 +363,6 @@ interface HtmlFrame {
   scripts: boolean;
 }
 
-/** A file's name on one line. A long one is cut in the middle, so that what kind of file it is stays in view. */
-function FileName(props: { name: string }) {
-  const cut = () => Math.max(0, props.name.length - 10);
-  return (
-    <span class="sf-file-name" title={props.name}>
-      <span class="sf-file-name__start">{props.name.slice(0, cut())}</span>
-      <span class="sf-file-name__end">{props.name.slice(cut())}</span>
-    </span>
-  );
-}
-
 /** Who sent the file and when, as part of a sentence. */
 function sentBy(sender: ViewerSender): string {
   const when = sentWhen(sender).replace(/^(Today|Yesterday)\b/, (day) => day.toLowerCase());
@@ -389,6 +378,8 @@ function HtmlDocument(props: { attachment: Attachment; sender?: ViewerSender; re
   const [scripts, setScripts] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
   const [asking, setAsking] = createSignal(false);
+  /** The page's theme, as it was when the question was last asked. */
+  const [pageTheme, setPageTheme] = createSignal('');
   /** Counts the loads: the link of an earlier one is dropped. */
   let loads = 0;
   onCleanup(() => loads++);
@@ -411,6 +402,11 @@ function HtmlDocument(props: { attachment: Attachment; sender?: ViewerSender; re
   }
   onSettled(() => void load(false));
 
+  function ask(): void {
+    setPageTheme(document.documentElement.getAttribute('data-void-theme') ?? '');
+    setAsking(true);
+  }
+
   return (
     <div class="sf-doc">
       <div class="sf-html-bar">
@@ -421,7 +417,7 @@ function HtmlDocument(props: { attachment: Attachment; sender?: ViewerSender; re
           size="sm"
           variant="outline"
           aria-haspopup={scripts() ? undefined : 'dialog'}
-          ref={voidEvents('void-button', { 'void-click': () => (scripts() ? void load(false) : setAsking(true)) })}
+          ref={voidEvents('void-button', { 'void-click': () => (scripts() ? void load(false) : ask()) })}
         >
           {scripts() ? 'Turn off scripts' : 'Run scripts'}
         </void-button>
@@ -442,8 +438,11 @@ function HtmlDocument(props: { attachment: Attachment; sender?: ViewerSender; re
           )}
         </Match>
       </Switch>
+      {/* The viewer around it is a media surface, which pales the status colors. With the page's theme on it, the dialog
+          has the page's own colors. To be dropped with the Voidable release that has wi_cecc892b. */}
       <void-dialog
         size="sm"
+        data-void-theme={pageTheme()}
         open={asking() || undefined}
         ref={voidEvents('void-dialog', {
           // Not for the lightbox around it, which has events of the same names.
@@ -454,7 +453,7 @@ function HtmlDocument(props: { attachment: Attachment; sender?: ViewerSender; re
           },
         })}
       >
-        <void-dialog-title>
+        <void-dialog-title class="sf-html-ask__heading">
           <span class="sf-html-ask__title">
             <svg class="sf-html-ask__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
               <path d="M12 3.5 22 20.5H2Z M12 10v5 M12 17.6v.4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
@@ -463,8 +462,8 @@ function HtmlDocument(props: { attachment: Attachment; sender?: ViewerSender; re
           </span>
         </void-dialog-title>
         <void-dialog-description>
-          A harmful file could show you a fake sign-in page or send you to another website. It can't read your session,
-          cookies, or messages, but don't type a password into it.
+          A harmful file could show you a fake sign-in page or send you to another website. Don't type a
+          password into it.
         </void-dialog-description>
         <void-dialog-body>
           <div class="sf-html-ask__file">
@@ -683,7 +682,9 @@ export default function DocumentViewer(props: DocumentViewerProps) {
             fallback={
               <void-image-header class="sf-viewer-header">
                 <span class="sf-viewer-header__who">
-                  <span class="sf-viewer-header__file sf-viewer-header__file--title">{props.attachment.filename}</span>
+                  <span class="sf-viewer-header__file sf-viewer-header__file--title">
+                    <FileName name={props.attachment.filename} />
+                  </span>
                 </span>
               </void-image-header>
             }

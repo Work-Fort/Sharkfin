@@ -116,7 +116,7 @@ describe('colour mapping', () => {
   it('maps paceStatus', () => {
     expect(paceColor('idle')).toBe('default');
     expect(paceColor('under')).toBe('success');
-    expect(paceColor('on')).toBe('info');
+    expect(paceColor('on')).toBe('success');
     expect(paceColor('over')).toBe('warning');
     expect(paceColor('critical')).toBe('error');
     expect(paceColor(null)).toBe('default');

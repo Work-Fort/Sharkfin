@@ -88,58 +88,54 @@ describe('CommandCard /quotas', () => {
     };
     const el = renderInto(() => <CommandCard command="quotas" result={agy} />);
     const texts = (sel: string) =>
-      [...el.querySelectorAll('.sf-quotas__window')].map((r) => r.querySelector(sel)?.textContent?.replace(/\s/g, ' '));
-    expect(texts('.sf-quotas__label')).toEqual(['gemini 5-hour', 'gemini weekly', 'claude/gpt 5-hour', 'claude/gpt weekly']);
+      [...el.querySelectorAll('.sf-meters__meter')].map((r) => r.querySelector(sel)?.textContent?.replace(/\s/g, ' '));
+    expect(texts('.sf-meters__label')).toEqual(['gemini 5-hour', 'gemini weekly', 'claude/gpt 5-hour', 'claude/gpt weekly']);
     expect(el.querySelector('void-progress')?.getAttribute('aria-label')).toBe('gemini 5-hour 30% used');
-    expect(texts('.sf-quotas__resets')).toEqual([
-      'resets in 3 hours 12 minutes · 7:12 AM',
-      'resets in 6 days 23 hours · Jun 25, 3:00 AM',
-      undefined,
-      'resets in 4 minutes · 4:04 AM',
+    expect(texts('.sf-meters__resets')).toEqual([
+      'Resets in 3 hours', 'Resets in 6 days', undefined, 'Resets in 4 minutes',
     ]);
 
     // The countdown follows the clock while the card is on screen, and never goes negative.
     vi.advanceTimersByTime(2 * MIN);
     flush();
-    expect(texts('.sf-quotas__resets')[3]).toBe('resets in 2 minutes · 4:04 AM');
+    expect(texts('.sf-meters__resets')[3]).toBe('Resets in 2 minutes');
     vi.advanceTimersByTime(5 * MIN);
     flush();
-    expect(texts('.sf-quotas__resets')[3]).toBe('reset 4:04 AM');
+    expect(texts('.sf-meters__resets')[3]).toBe('Reset 4:04 AM');
 
     (window as any).__WORKFORT_HOUR_CYCLE__ = 'h23';
     syncHostHourCycle();
-    expect(texts('.sf-quotas__resets')[1]).toBe('resets in 6 days 22 hours · Jun 25, 03:00');
+    expect(texts('.sf-meters__resets')[3]).toBe('Reset 04:04');
+    expect((el.querySelectorAll('.sf-meters__resets')[1] as HTMLElement).title).toContain('03:00');
   });
 
   it('renders pools, windows, pace colours and targets, delta, localized resets and stale', () => {
     const el = renderInto(() => <CommandCard command="quotas" result={QUOTAS} />);
-    const pools = el.querySelectorAll('.sf-quotas__pool');
+    const pools = el.querySelectorAll('.sf-meters__group');
     expect(pools).toHaveLength(2);
-    expect(pools[0].querySelector('.sf-quotas__provider')?.textContent).toBe('anthropic');
-    expect(pools[0].querySelector('.sf-quotas__account')?.textContent).toBe('team-max');
+    expect(pools[0].querySelector('.sf-meters__title')?.textContent).toBe('team-max');
+    expect(pools[0].querySelector('.sf-meters__subtitle')?.textContent).toBe('Anthropic');
     const stale = pools[0].querySelector('void-badge');
     expect(stale?.textContent).toBe('stale');
     expect(stale?.getAttribute('color')).toBe('warning');
     expect(pools[1].querySelector('void-badge')).toBeNull();
 
-    const rows = [...el.querySelectorAll('.sf-quotas__window')];
-    expect(rows.map((r) => r.querySelector('.sf-quotas__label')?.textContent)).toEqual(['5h', 'Weekly', 'opus', 'crit', 'on']);
-    expect(rows[0].querySelector('.sf-quotas__percent')?.textContent).toBe('42%');
+    const rows = [...el.querySelectorAll('.sf-meters__meter')];
+    expect(rows.map((r) => r.querySelector('.sf-meters__label')?.textContent)).toEqual(['5h', 'Weekly', 'opus', 'crit', 'on']);
+    expect(rows[0].querySelector('.sf-meters__usage')?.textContent).toBe('42% used');
     const bars = rows.map((r) => r.querySelector('void-progress') as any);
-    expect(bars.map((b) => b.getAttribute('color'))).toEqual(['warning', 'success', 'default', 'error', 'info']);
+    expect(bars.map((b) => b.getAttribute('color'))).toEqual(['warning', 'success', 'default', 'error', 'success']);
     expect(bars[0].target).toBe(30);
     expect(bars[1].target).toBe(55);
     expect(bars[2].target).toBeUndefined(); // idle: null pace, inactive
     expect(String(bars[0].value ?? bars[0].getAttribute('value'))).toBe('42');
     expect(String(bars[0].max ?? bars[0].getAttribute('max'))).toBe('100');
-    expect(rows[0].querySelector('.sf-quotas__delta')?.textContent).toBe('+12% vs pace');
-    expect(rows[1].querySelector('.sf-quotas__delta')?.textContent).toBe('-45% vs pace');
-    expect(rows[2].querySelector('.sf-quotas__delta')).toBeNull();
-    expect(rows[0].querySelector('.sf-quotas__resets')?.textContent).toBe(
-      `resets in 5 hours · ${formatLocalizedTimestamp(new Date(RESET_MS).toISOString().replace('.000Z', 'Z'))}`,
-    );
-    expect(rows[1].querySelector('.sf-quotas__resets')?.textContent).toBe(`resets in 2 days 14 hours · ${formatLocalizedTimestamp('2026-12-21T00:00:00Z')}`);
-    expect(rows[2].querySelector('.sf-quotas__resets')).toBeNull();
+    expect(rows.map((r) => r.querySelector('.sf-meters__state')?.textContent)).toEqual(['Over pace', 'Under pace', undefined, 'Over pace', 'On pace']);
+    // The exact distance from the pace is over the bar.
+    expect(rows.slice(0, 3).map((r) => r.querySelector('.sf-meters__bar')?.getAttribute('title'))).toEqual(['+12% vs pace', '-45% vs pace', null]);
+    expect(rows[0].querySelector('.sf-meters__resets')?.textContent).toBe('Resets in 5 hours');
+    expect(rows[1].querySelector('.sf-meters__resets')?.textContent).toBe('Resets in 2 days');
+    expect(rows[2].querySelector('.sf-meters__resets')).toBeNull();
   });
 
   it('shows idle Antigravity windows (resetsAt 0) without a resets pill', () => {
@@ -162,21 +158,21 @@ describe('CommandCard /quotas', () => {
       },
     };
     const el = renderInto(() => <CommandCard command="quotas" result={agy} />);
-    const rows = [...el.querySelectorAll('.sf-quotas__window')];
-    expect(rows.map((r) => r.querySelector('.sf-quotas__label')?.textContent)).toEqual([
+    const rows = [...el.querySelectorAll('.sf-meters__meter')];
+    expect(rows.map((r) => r.querySelector('.sf-meters__label')?.textContent)).toEqual([
       'Gemini 5h', 'Gemini weekly', 'Other weekly', 'agy.other.5h',
     ]);
-    expect(rows[0].querySelector('.sf-quotas__resets')).not.toBeNull();
-    expect(rows[1].querySelector('.sf-quotas__resets')).not.toBeNull();
-    expect(rows[2].querySelector('.sf-quotas__resets')).toBeNull();
-    expect(rows[3].querySelector('.sf-quotas__resets')).toBeNull();
-    expect(rows[2].querySelector('.sf-quotas__percent')?.textContent).toBe('0%');
+    expect(rows[0].querySelector('.sf-meters__resets')).not.toBeNull();
+    expect(rows[1].querySelector('.sf-meters__resets')).not.toBeNull();
+    expect(rows[2].querySelector('.sf-meters__resets')).toBeNull();
+    expect(rows[3].querySelector('.sf-meters__resets')).toBeNull();
+    expect(rows[2].querySelector('.sf-meters__usage')?.textContent).toBe('0% used');
     expect(el.textContent).not.toMatch(/19(69|70)/);
   });
 
   it('handles empty pools', () => {
     const el = renderInto(() => <CommandCard command="quotas" result={{ ...QUOTAS, data: {} }} />);
-    expect(el.querySelector('.sf-quotas__empty')?.textContent).toBe('No pools to show.');
+    expect(el.querySelector('.sf-command-card__empty')?.textContent).toBe('No pools to show.');
   });
 
   it('hides the route link when route is omitted, shows it (via the entity bridge) when set', () => {
@@ -196,35 +192,54 @@ describe('CommandCard /quotas', () => {
 
 describe('CommandCard ephemeral chrome', () => {
   const buttons = (el: Element) =>
-    [...el.querySelectorAll('.sf-command-card__foot void-button')].map((b) => b.textContent?.trim());
+    [...el.querySelectorAll('.sf-command-card__foot > void-button')].map((b) => b.textContent?.trim());
 
-  it('shows Only visible to you, Refresh, Share and Dismiss and calls them', () => {
+  it('shows Only you can see this, Refresh, Share and Close and calls them', () => {
     const onRefresh = vi.fn();
     const onDismiss = vi.fn();
     const onShare = vi.fn();
     const el = renderInto(() => (
       <CommandCardRow id="c1" command="quotas" result={QUOTAS} onRefresh={onRefresh} onDismiss={onDismiss} onShare={onShare} />
     ));
-    expect(el.querySelector('.sf-command-card__note')?.textContent).toBe('Only visible to you');
-    expect(buttons(el)).toEqual(['Refresh', 'Share to channel', 'Dismiss']);
-    for (const [cls, fn] of [['refresh', onRefresh], ['share', onShare], ['dismiss', onDismiss]] as const) {
+    expect(el.querySelector('.sf-command-card__note')?.textContent?.trim()).toBe('Only you can see this');
+    expect(buttons(el)).toEqual(['Refresh', 'Share to channel', 'Close']);
+    for (const [cls, fn] of [['refresh', onRefresh], ['share', onShare], ['close', onDismiss]] as const) {
       el.querySelector(`.sf-command-card__${cls}`)!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
       expect(fn).toHaveBeenCalledTimes(1);
     }
-    expect(el.querySelector('.sf-command-card__foot void-button[variant="ghost"]')).toBeTruthy();
+    expect(el.querySelector('.sf-command-card__head void-button')).toBeNull();
+  });
+
+  it('has Refresh and Share to channel in the phone menu too, and no menu without either', () => {
+    const onRefresh = vi.fn();
+    const onShare = vi.fn();
+    const card = (result: any) => renderInto(() => (
+      <CommandCard command="quotas" result={result} onRefresh={onRefresh} onDismiss={() => {}} onShare={onShare} />
+    ));
+    const items = (el: Element) => [...el.querySelectorAll('void-dropdown-menu-item')].map((i) => i.textContent?.trim());
+    const el = card(QUOTAS);
+    expect(items(el)).toEqual(['Refresh', 'Share to channel']);
+    for (const [value, fn] of [['refresh', onRefresh], ['share', onShare]] as const) {
+      el.querySelector('.sf-command-card__more')!.dispatchEvent(new CustomEvent('void-select', { detail: { value } }));
+      expect(fn).toHaveBeenCalledTimes(1);
+    }
+    expect(items(card({ ...QUOTAS, shareable: false }))).toEqual(['Refresh']);
+    for (const code of ['not_found', 'forbidden']) {
+      expect(card({ ok: false, code, message: 'x' }).querySelector('.sf-command-card__more')).toBeNull();
+    }
   });
 
   it('omits Share when shareable is false and for errors', () => {
     const el = renderInto(() => (
       <CommandCard command="quotas" result={{ ...QUOTAS, shareable: false }} onRefresh={() => {}} onDismiss={() => {}} onShare={() => {}} />
     ));
-    expect(buttons(el)).toEqual(['Refresh', 'Dismiss']);
+    expect(buttons(el)).toEqual(['Refresh', 'Close']);
     const err = renderInto(() => (
       <CommandCard command="quotas" result={{ ok: false, code: 'forbidden', message: 'No access to Allot' }} onRefresh={() => {}} onDismiss={() => {}} onShare={() => {}} />
     ));
-    expect(buttons(err)).toEqual(['Refresh', 'Dismiss']);
+    expect(buttons(err)).toEqual(['Try again', 'Close']);
     expect(err.querySelector('.sf-command-card__error')?.textContent).toContain('No access to Allot');
-    expect(err.querySelector('.sf-command-card__error void-badge')?.textContent).toBe('forbidden');
+    expect(err.querySelector('.sf-command-card__error svg')).toBeTruthy();
   });
 
   it('shows a spinner while loading', () => {
@@ -240,10 +255,10 @@ describe('Message with metadata.command_card', () => {
     const el = renderInto(() => <Message from="kazw" body={body} sentAt="2026-12-18T10:01:00Z" metadata={metadata} />);
     const card = el.querySelector('.sf-command-card--snapshot');
     expect(card).toBeTruthy();
-    expect(card!.querySelector('.sf-command-card__time')?.textContent).toBe(`Snapshot · ${formatLocalizedTimestamp('2026-12-18T10:00:00Z')}`);
-    expect(card!.querySelectorAll('.sf-quotas__pool')).toHaveLength(2);
+    expect(card!.querySelector('.sf-command-card__time')?.textContent).toBe(formatLocalizedTimestamp('2026-12-18T10:00:00Z'));
+    expect(card!.querySelectorAll('.sf-meters__group')).toHaveLength(2);
     expect(card!.querySelector('void-button')).toBeNull();
-    expect(card!.querySelector('.sf-command-card__note')).toBeNull();
+    expect(card!.querySelector('.sf-command-card__note')?.textContent).toContain('Shared by kazw');
   });
 
   it('falls back to the body when command_card is malformed', () => {
@@ -421,21 +436,21 @@ describe('CommandCard /armory', () => {
     expect(names(el)).toEqual(['Flow']);
   });
 
-  it('has Open full Armory, Refresh with the current search, Dismiss, and never Share', () => {
+  it('has Open full Armory, Refresh with the current search, Close, and never Share', () => {
     const navigate = withBridge();
     const onRefresh = vi.fn();
     const onShare = vi.fn();
     const el = renderInto(() => (
       <CommandCardRow id="a1" command="armory" result={{ ...ARMORY, shareable: true } as any} onRefresh={onRefresh} onDismiss={() => {}} onShare={onShare} />
     ));
-    expect(el.querySelector('.sf-command-card__note')?.textContent).toBe('Only visible to you');
-    expect([...el.querySelectorAll('.sf-command-card__foot void-button')].map((b) => b.textContent?.trim())).toEqual([
-      'Open full Armory', 'Refresh', 'Dismiss',
+    expect(el.querySelector('.sf-command-card__note')?.textContent?.trim()).toBe('Only you can see this');
+    expect([...el.querySelectorAll('.sf-command-card__foot > void-button')].map((b) => b.textContent?.trim())).toEqual([
+      'Open full Armory', 'Refresh', 'Close',
     ]);
     expect(el.querySelector('.sf-command-card__share')).toBeNull();
     expect(el.querySelector('a.sf-command-card__route')).toBeNull();
     const store = el.querySelector('.sf-armory__store') as HTMLElement;
-    expect(store.getAttribute('variant')).toBe('ghost');
+    expect(store.getAttribute('variant')).toBe('outline');
     const link = store.querySelector('a') as HTMLAnchorElement;
     expect(link.getAttribute('href')).toBe('/forts/home/armory');
     // A modified click is left to the browser (new tab); a plain one navigates in Scope.
@@ -510,41 +525,43 @@ describe('CommandCard with a summary', () => {
     expect(bars.map((b) => b?.getAttribute('color'))).toEqual(['success', 'info', 'warning', 'error', 'default', undefined]);
     expect(bars.slice(0, 5).map((b) => Number(b.value ?? b.getAttribute('value')))).toEqual([42.4, 0, 81, 100, 5]);
     expect(bars.slice(0, 3).map((b) => b.target)).toEqual([60, 0, undefined]);
-    // Plain text, never HTML or Markdown; the percentage only stands in for a missing detail.
-    expect(meters(el).map((m) => m.querySelector('.sf-meters__detail')?.textContent)).toEqual([
-      '<b>17</b> of **40** used', '0%', 'high', 'limit reached', '5%', '12k tokens used',
+    // Plain text, never HTML or Markdown.
+    expect(meters(el).map((m) => m.querySelector('.sf-meters__state')?.textContent)).toEqual([
+      '<b>17</b> of **40** used', undefined, 'high', 'Limit reached', undefined, '12k tokens used',
     ]);
-    expect(el.querySelector('.sf-meters b, .sf-meters strong, .sf-command-card__md')).toBeNull();
-    expect(bars[2].getAttribute('aria-label')).toBe('Burst high');
+    expect(meters(el).map((m) => m.querySelector('.sf-meters__usage')?.textContent)).toEqual([
+      '42% used', '0% used', '81% used', '100% used', '5% used', undefined,
+    ]);
+    expect(el.querySelector('.sf-meters b, .sf-meters__state strong, .sf-command-card__md')).toBeNull();
+    expect(bars[2].getAttribute('aria-label')).toBe('Burst 81% used');
     expect(el.querySelector('.sf-command-card__time')?.textContent).toBe(formatLocalizedTimestamp('2026-12-29T01:59:00Z'));
   });
 
   it('counts down to a reset every 30 seconds', () => {
     const el = renderInto(() => <CommandCard command="usage" result={USAGE} />);
     const resets = () => el.querySelector('.sf-meters__resets') as HTMLElement;
-    const at = formatLocalizedTimestamp('2026-12-29T05:12:00Z');
-    expect(resets().textContent).toBe(`resets in 3 hours 12 minutes · ${at}`);
+    expect(resets().textContent).toBe('Resets in 3 hours');
     expect(resets().title).not.toBe('');
     expect(el.querySelectorAll('.sf-meters__resets')).toHaveLength(1);
-    vi.advanceTimersByTime(30_000);
+    vi.advanceTimersByTime(3 * 3600_000 + 30_000);
     flush();
-    expect(resets().textContent).toBe(`resets in 3 hours 11 minutes · ${at}`);
-    vi.advanceTimersByTime(4 * 3600_000);
+    expect(resets().textContent).toBe('Resets in 11 minutes');
+    vi.advanceTimersByTime(3600_000);
     flush();
-    expect(resets().textContent).toBe(`reset ${at}`);
+    expect(resets().textContent).toBe(`Reset ${formatLocalizedTimestamp('2026-12-29T05:12:00Z')}`);
   });
 
-  it('opens its route in Scope and keeps Refresh, Share and Dismiss', () => {
+  it('opens its route in Scope and keeps Refresh, Share and Close', () => {
     const navigate = vi.fn();
     (window as any).__WORKFORT_ENTITIES__ = { resolve: async () => ({}), navigate };
     const noop = () => {};
     const el = renderInto(() => <CommandCard command="usage" result={USAGE} onRefresh={noop} onShare={noop} onDismiss={noop} />);
     const link = el.querySelector('a.sf-command-card__route') as HTMLAnchorElement;
-    expect(link.textContent).toBe('Open');
+    expect(link.textContent).toBe('Open Usage');
     link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
     expect(navigate).toHaveBeenCalledWith('/forts/home/usage');
-    expect([...el.querySelectorAll('.sf-command-card__foot void-button')].map((b) => b.textContent?.trim())).toEqual([
-      'Refresh', 'Share to channel', 'Dismiss',
+    expect([...el.querySelectorAll('.sf-command-card__foot > void-button')].map((b) => b.textContent?.trim())).toEqual([
+      'Open Usage', 'Refresh', 'Share to channel', 'Close',
     ]);
     const unshareable = renderInto(() => <CommandCard command="usage" result={{ ...USAGE, shareable: false }} onShare={noop} />);
     expect(unshareable.querySelector('.sf-command-card__share')).toBeNull();
@@ -570,9 +587,9 @@ describe('CommandCard with a summary', () => {
     const el = renderInto(() => <Message from="kazw" body="x" sentAt="2026-12-29T02:00:00Z" metadata={metadata} />);
     const card = el.querySelector('.sf-command-card--snapshot')!;
     expect(meters(card)).toHaveLength(6);
-    expect(card.querySelector('.sf-command-card__time')?.textContent).toBe(`Snapshot · ${formatLocalizedTimestamp('2026-12-29T01:59:00Z')}`);
-    expect(card.querySelector('.sf-meters__resets')?.textContent).toContain('resets in 3 hours 12 minutes');
-    expect(card.querySelector('void-button')).toBeNull();
+    expect(card.querySelector('.sf-command-card__time')?.textContent).toBe(formatLocalizedTimestamp('2026-12-29T01:59:00Z'));
+    expect(card.querySelector('.sf-meters__resets')?.textContent).toBe('Resets in 3 hours');
+    expect([...card.querySelectorAll('void-button')].map((b) => b.textContent?.trim())).toEqual(['Open Usage']);
   });
 
   it('replaces the meters with the Markdown when a refresh brings an invalid summary, and back', () => {
@@ -586,5 +603,131 @@ describe('CommandCard with a summary', () => {
     flush();
     expect(meters(el)).toHaveLength(6);
     expect(el.querySelector('.sf-command-card__md')).toBeNull();
+  });
+});
+
+describe('SlashCommandCardsUseMessageFrameAndAlignedQuotas', () => {
+  const click = (el: Element, sel: string) =>
+    el.querySelector(sel)!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+  const text = (el: Element, sel: string) => el.querySelector(sel)?.textContent?.replace(/\s+/g, ' ').trim();
+  const md = (body: string, title = 'Agents'): MarkdownResult => ({ ok: true, kind: 'markdown', title, body });
+
+  it('frames a private card as a message from its app; Close is the only control that dismisses it', () => {
+    const onDismiss = vi.fn();
+    const el = renderInto(() => (
+      <CommandCardRow id="c" command="quotas" serviceLabel="Quotas" serviceIcon="/icons/quotas.svg" at={Date.UTC(2026, 11, 18, 9, 12)}
+        result={md('Fine.', '')} onDismiss={onDismiss} onRefresh={() => {}} onShare={() => {}} />
+    ));
+    expect(el.querySelector('.sf-command-card-tile img')?.getAttribute('src')).toBe('/icons/quotas.svg');
+    expect(text(el, '.sf-command-card__title')).toBe('Quotas');
+    expect(text(el, '.sf-command-card__time')).toBe(formatLocalizedTimestamp('2026-12-18T09:12:00Z').replace(/\s+/g, ' '));
+    expect(text(el, '.sf-command-card__note')).toBe('Only you can see this');
+    expect(el.querySelector('.sf-command-card__note svg')).toBeTruthy();
+    expect(el.querySelector('.sf-command-card__head void-button')).toBeNull();
+    const close = el.querySelector('.sf-command-card__foot')!.lastElementChild!;
+    expect([close.textContent?.trim(), close.getAttribute('variant')]).toEqual(['Close', 'outline']);
+    click(el, '.sf-command-card__close');
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a monogram without an icon, for a broken one and for an unsafe one', () => {
+    const tile = (icon?: string) =>
+      renderInto(() => <CommandCardRow id="c" command="hive:docs" serviceIcon={icon} result={md('x')} />).querySelector('.sf-command-card-tile')!;
+    expect(tile().textContent).toBe('D');
+    expect(tile('javascript:alert(1)').textContent).toBe('D');
+    const broken = tile('/icons/none.svg');
+    broken.querySelector('img')!.dispatchEvent(new Event('error'));
+    flush();
+    expect([broken.querySelector('img'), broken.textContent]).toEqual([null, 'D']);
+  });
+
+  it('names who shared a shared card, keeps its link, and has no other control', () => {
+    const shared = (serviceIcon: string) => {
+      const metadata = buildCommandCardMetadata('quotas', { ...QUOTAS, route: '/forts/home/quotas' }, 'x', { serviceIcon, serviceLabel: 'Quotas' });
+      return renderInto(() => <Message continuation from="alice" body="x" sentAt="2026-12-18T10:01:00Z" metadata={metadata} />);
+    };
+    const el = shared('/icons/quotas.svg');
+    expect(text(el, '.sf-command-card__note')).toContain('Shared by alice');
+    expect(el.querySelector('.sf-msg__header, .sf-msg__avatar')).toBeNull();
+    expect(el.querySelector('.sf-command-card-tile img')?.getAttribute('src')).toBe('/icons/quotas.svg');
+    expect([...el.querySelectorAll('.sf-command-card void-button')].map((b) => b.textContent?.trim())).toEqual(['Open Quotas']);
+    // Anyone can post one: its icon must not make every reader call another site.
+    expect(shared('https://elsewhere.example/x.png').querySelector('.sf-command-card-tile')?.innerHTML).not.toContain('img');
+  });
+
+  it('gives usage, state and reset a column each', () => {
+    const windows = [
+      { window: 'a', label: '5 hours', percent: 22, paceStatus: 'under' as const, resetsAt: Date.now() + 3.5 * 3600_000 },
+      { window: 'b', label: 'Weekly', percent: 62, paceStatus: 'over' as const, resetsAt: Date.now() + 4.5 * 86400_000 },
+      { window: 'c', label: 'Daily', percent: 100, paceStatus: 'critical' as const },
+    ];
+    const el = renderInto(() => (
+      <CommandCard command="quotas" result={{ ...QUOTAS, data: { pools: [{ id: 'p', provider: 'anthropic', account: 'claude-work', windows }] } }} />
+    ));
+    const rows = [...el.querySelectorAll('.sf-meters__meter')].map((row) =>
+      ['label', 'usage', 'state', 'resets'].map((c) => text(row, `.sf-meters__${c}`)));
+    expect(rows).toEqual([
+      ['5 hours', '22% used', 'Under pace', 'Resets in 3 hours'],
+      ['Weekly', '62% used', 'Over pace', 'Resets in 4 days'],
+      ['Daily', '100% used', 'Limit reached', undefined],
+    ]);
+    const states = [...el.querySelectorAll('.sf-meters__state')];
+    expect(states.map((s) => !!s.querySelector('.sf-cmd-state__warning'))).toEqual([false, false, true]);
+    expect(states.map((s) => !!s.querySelector('.sf-cmd-state__dot'))).toEqual([true, true, false]);
+  });
+
+  it("uses a meter's state and target hint, and reads them out of the detail without", () => {
+    const meters = [
+      { label: 'New', percent: 62, tone: 'warning', detail: 'x', state: 'Over pace', targetHint: '14 points over pace' },
+      { label: 'Old', percent: 31, tone: 'success', detail: '31% used, 9 points under pace' },
+      { label: 'Full', percent: 100, tone: 'danger', detail: 'limit reached' },
+      { label: 'Plain', percent: 5, tone: 'neutral', detail: '5% used' },
+    ];
+    const el = renderInto(() => <CommandCard command="usage" result={{ ...md('x'), summary: { groups: [{ title: 'G', meters }] } }} />);
+    const rows = [...el.querySelectorAll('.sf-meters__meter')];
+    expect(rows.map((row) => text(row, '.sf-meters__state'))).toEqual(['Over pace', 'Under pace', 'Limit reached', undefined]);
+    expect(rows.slice(0, 2).map((row) => row.querySelector('.sf-meters__bar')?.getAttribute('title'))).toEqual([
+      '14 points over pace', '31% used, 9 points under pace',
+    ]);
+    expect(rows[2].querySelector('.sf-cmd-state__warning')).toBeTruthy();
+  });
+
+  it('draws lists as table rows and short facts as pairs, with their states', () => {
+    const list = renderInto(() => (
+      <CommandCard command="roster" result={md('| Agent | State |\n|---|---|\n| cad-agent | Online |\n| hive-lead | Offline |\n| release-bot | Failed |')} />
+    ));
+    expect([...list.querySelectorAll('.sf-command-card__table tbody tr')].map((row) => text(row, 'td'))).toEqual(['cad-agent', 'hive-lead', 'release-bot']);
+    expect([...list.querySelectorAll('.sf-cmd-state')].map((s) => [s.textContent, s.getAttribute('data-color'), !!s.querySelector('svg')])).toEqual([
+      ['Online', 'success', false], ['Offline', 'default', false], ['Failed', 'error', true],
+    ]);
+    const facts = renderInto(() => (
+      <CommandCard command="cluster" result={md('- **Machines:** 3 of 3 online\n- **Leader**: node-1\n- **Waiting jobs:** 2', 'Cluster')} />
+    ));
+    expect([...facts.querySelectorAll('.sf-command-card__facts > div')].map((d) => [text(d, 'dt'), text(d, 'dd')])).toEqual([
+      ['Machines', '3 of 3 online'], ['Leader', 'node-1'], ['Waiting jobs', '2'],
+    ]);
+    expect(facts.querySelectorAll('.sf-cmd-state')).toHaveLength(1);
+    // Any other list stays one.
+    const other = renderInto(() => <CommandCard command="help" result={md('- **Bold:** one\n- plain')} />);
+    expect(other.querySelectorAll('.sf-command-card__facts')).toHaveLength(0);
+    expect(other.querySelectorAll('li')).toHaveLength(2);
+  });
+
+  it('shows nothing found as plain text, and offers Try again only for a failure', () => {
+    const onRefresh = vi.fn();
+    const card = (code: string, message: string) =>
+      renderInto(() => <CommandCard command="workitem" result={{ ok: false, code, message }} onRefresh={onRefresh} onDismiss={() => {}} />);
+    const buttons = (el: Element) => [...el.querySelectorAll('.sf-command-card__foot > void-button')].map((b) => b.textContent?.trim());
+    const empty = card('not_found', 'No work item matches your search.');
+    expect(text(empty, '.sf-command-card__title')).toBe('Work item');
+    expect(text(empty, '.sf-command-card__body')).toBe('No work item matches your search.');
+    expect(empty.querySelector('[role="alert"], .sf-cmd-state__warning, .sf-command-card--error')).toBeNull();
+    expect(buttons(empty)).toEqual(['Close']);
+    const failed = card('failed', 'Flow did not answer.');
+    expect(text(failed, '[role="alert"]')).toBe('Flow did not answer.');
+    expect(failed.querySelector('.sf-command-card__error .sf-cmd-state__warning')).toBeTruthy();
+    expect(buttons(failed)).toEqual(['Try again', 'Close']);
+    click(failed, '.sf-command-card__retry');
+    expect(onRefresh).toHaveBeenCalledTimes(1);
   });
 });

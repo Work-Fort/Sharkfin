@@ -40,8 +40,8 @@ import { AgentCard } from './agent-card';
 import { cardActionMark, cardClosed, cardFor, cardMarkLabel, cardReaders, cardUpdatedAt, stripCardRef } from '../lib/card-action';
 import { CardRevision } from './card-revision';
 import { agentCardMediaIds, parseAgentCard } from '../lib/agent-card';
-import { CommandCard } from './command-card';
-import { parseCommandCard, resultFromCard } from '../lib/commands';
+import { CommandCard, CommandCardTile } from './command-card';
+import { commandTitle, parseCommandCard, resultFromCard } from '../lib/commands';
 import { parseQuestion, questionMediaIds, type AnswerOutcome } from '../lib/question';
 import { IdentityBadge } from './identity-badge';
 import { MarkdownContent } from './markdown-content';
@@ -260,6 +260,8 @@ export function Message(props: MessageProps) {
   const marked = createMemo(() => markEmojis(props.body, emojiSpans()));
   const question = createMemo(() => parseQuestion(props.metadata));
   const commandCard = createMemo(() => parseCommandCard(props.metadata));
+  /** The command card this message is drawn as: the app's tile and the card's own header replace the sender's. */
+  const appCard = () => (alert() || question() ? null : commandCard());
   const replyTo = createMemo(() => parseReplyTo(props.metadata));
   // Offer a sender-only reply when reply_to routes elsewhere.
   const replyToOthers = createMemo(() => repliesGoElsewhere(replyTo(), props.from));
@@ -300,6 +302,24 @@ export function Message(props: MessageProps) {
       </Show>
     );
   };
+
+  const renderChannelTag = () => (
+    <Show when={props.showChannelTag && props.channel}>
+      <Show
+        when={props.onNavigateDeepLink}
+        fallback={<span class="sf-channel-ref sf-msg__channel-tag">{channelTagLabel()}</span>}
+      >
+        <button
+          type="button"
+          class="sf-channel-ref sf-channel-ref--link sf-msg__channel-tag"
+          title={`Open in #${props.channel}`}
+          onClick={openInChannel}
+        >
+          {channelTagLabel()}
+        </button>
+      </Show>
+    </Show>
+  );
 
   const renderReactionPicker = (
     isOpen: Accessor<boolean>,
@@ -468,33 +488,44 @@ export function Message(props: MessageProps) {
     >
       <div class="sf-msg__gutter">
         <Show
-          when={props.continuation}
+          when={!appCard()}
           fallback={
-            <UserHoverCard
-              username={props.from}
-              type={props.fromType}
-              user={props.sender}
-              recordedMetadata={props.senderMetadata}
-              agentControl={props.agentControl}
-              messageId={props.messageId}
-              trigger={(describedBy) => (
-                <void-avatar
-                  class="sf-msg__avatar"
-                  initials={initialsFor(props.from)}
-                  alt={props.from}
-                  size="md"
-                  tabindex={0}
-                  aria-describedby={describedBy()}
-                />
-              )}
+            <CommandCardTile
+              snapshot
+              icon={appCard()?.serviceIcon}
+              name={appCard()?.serviceLabel || commandTitle(appCard()?.command ?? '')}
             />
           }
         >
-          {renderTimestamp('sf-msg__time--gutter')}
+          <Show
+            when={props.continuation}
+            fallback={
+              <UserHoverCard
+                username={props.from}
+                type={props.fromType}
+                user={props.sender}
+                recordedMetadata={props.senderMetadata}
+                agentControl={props.agentControl}
+                messageId={props.messageId}
+                trigger={(describedBy) => (
+                  <void-avatar
+                    class="sf-msg__avatar"
+                    initials={initialsFor(props.from)}
+                    alt={props.from}
+                    size="md"
+                    tabindex={0}
+                    aria-describedby={describedBy()}
+                  />
+                )}
+              />
+            }
+          >
+            {renderTimestamp('sf-msg__time--gutter')}
+          </Show>
         </Show>
       </div>
       <div class="sf-msg__body">
-        <Show when={!props.continuation}>
+        <Show when={!props.continuation && !appCard()}>
           <div class="sf-msg__header">
             {/* Hover only: the avatar beside it is the keyboard stop. */}
             <UserHoverCard
@@ -507,21 +538,7 @@ export function Message(props: MessageProps) {
               trigger={() => <span class="sf-msg__author">{props.from}</span>}
             />
             <IdentityBadge type={props.fromType} />
-            <Show when={props.showChannelTag && props.channel}>
-              <Show
-                when={props.onNavigateDeepLink}
-                fallback={<span class="sf-channel-ref sf-msg__channel-tag">{channelTagLabel()}</span>}
-              >
-                <button
-                  type="button"
-                  class="sf-channel-ref sf-channel-ref--link sf-msg__channel-tag"
-                  title={`Open in #${props.channel}`}
-                  onClick={openInChannel}
-                >
-                  {channelTagLabel()}
-                </button>
-              </Show>
-            </Show>
+            {renderChannelTag()}
             {renderTimestamp()}
           </div>
         </Show>
@@ -611,8 +628,23 @@ export function Message(props: MessageProps) {
                   <CommandCard
                     command={card().command}
                     result={resultFromCard(card())}
+                    serviceLabel={card().serviceLabel}
                     snapshot
                     snapshotAt={card().fetched_at ?? props.sentAt}
+                    sharedBy={
+                      <UserHoverCard
+                        username={props.from}
+                        type={props.fromType}
+                        user={props.sender}
+                        recordedMetadata={props.senderMetadata}
+                        agentControl={props.agentControl}
+                        messageId={props.messageId}
+                        trigger={(describedBy) => (
+                          <span class="sf-command-card__sharer" tabindex={0} aria-describedby={describedBy()}>{props.from}</span>
+                        )}
+                      />
+                    }
+                    headerEnd={renderChannelTag()}
                     renderText={renderRichText}
                     renderCode={renderEntityCode}
                     onNavigateDeepLink={props.onNavigateDeepLink}

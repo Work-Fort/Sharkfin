@@ -276,11 +276,13 @@ test.describe('HTML viewer', () => {
       await viewer.getByRole('button', { name: 'Run scripts' }).click();
       await expect(warning(page)).toBeVisible();
       await expect(inWarning(page)).toContainText(
-        "A harmful file could show you a fake sign-in page or send you to another website. It can't read your session, cookies, or messages, but don't type a password into it.",
+        "A harmful file could show you a fake sign-in page or send you to another website. Don't type a password into it.",
       );
       // What would run, and who sent it.
       await expect(inWarning(page).locator('.sf-file-name')).toHaveText(GUIDE.name);
       await expect(inWarning(page).locator('.sf-html-ask__sender')).toHaveText(/^From .+, today at \d/);
+      await expect(inWarning(page).locator('.sf-html-ask__file')).toHaveCSS('border-top-width', '0px');
+      await expect(inWarning(page).getByRole('button', { name: 'Download' })).toHaveCount(0);
       // Enter doesn't run them by accident.
       await expect(inWarning(page).getByRole('button', { name: 'Keep scripts off' })).toBeFocused();
       if (leave === 'Keep scripts off') await inWarning(page).getByRole('button', { name: 'Keep scripts off' }).click();
@@ -357,6 +359,80 @@ test.describe('HTML viewer', () => {
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/phone-long-name.png` });
   });
 
+  test('PhoneViewerHeaderPrioritizesFilenameOverTime', async ({ page }) => {
+    test.slow();
+    const long = { ...GUIDE, name: `${'quarterly-report-with-a-very-long-name-'.repeat(4)}final.html` };
+    const { poster } = tokens();
+    const channel = await channelWith(getConfig(), 'html', [poster]);
+    channels.push(channel);
+    await postFiles(getConfig(), poster, channel, 'The guide for the release', [GUIDE, long]);
+    // An admin is offered Public link too, so the bar has all its buttons.
+    await page.setExtraHTTPHeaders({ Authorization: `Bearer ${getConfig().adminToken}` });
+    await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);
+    await expect(page.locator('void-compose-input')).toBeVisible();
+    if (SHOTS) mkdirSync(SHOTS, { recursive: true });
+
+    const box = async (l: Locator) => (await l.boundingBox())!;
+    for (const [size, width, height] of [['phone', 390, 844], ['phone-landscape', 844, 390], ['desktop', 1280, 800]] as const) {
+      await page.setViewportSize({ width, height });
+      for (const theme of ['dark', 'light']) {
+        await page.evaluate((t) => {
+          document.documentElement.dataset.theme = t;
+        }, theme);
+        for (const { name } of [GUIDE, long]) {
+          const viewer = await view(page, name);
+          const at = `${size} ${theme} ${name.slice(0, 9)}`;
+          const file = viewer.locator('.sf-viewer-header__file');
+          const time = viewer.locator('.sf-viewer-header__time');
+          await expect(viewer.locator('.sf-viewer-header__author')).toBeVisible();
+          await expect(file).toBeVisible();
+          await expect(file).toHaveText(name);
+
+          const start = file.locator('.sf-file-name__start');
+          const end = file.locator('.sf-file-name__end');
+          // Nothing spills over, and the end of the name with its extension is always whole.
+          expect(await file.evaluate((el) => el.scrollWidth - el.clientWidth), at).toBeLessThanOrEqual(0);
+          const fileBox = await box(file);
+          const endBox = await box(end);
+          expect(endBox.x + endBox.width, at).toBeLessThanOrEqual(fileBox.x + fileBox.width + 0.5);
+          if (name === GUIDE.name) {
+            expect(await start.evaluate((el) => el.scrollWidth - el.clientWidth), at).toBeLessThanOrEqual(0);
+          } else if (size === 'phone') {
+            // Cut in the middle, with something to read before the cut.
+            expect(await start.evaluate((el) => el.scrollWidth > el.clientWidth), at).toBe(true);
+            expect((await box(start)).width, at).toBeGreaterThan(40);
+          }
+
+          for (const button of [
+            viewer.getByRole('button', { name: `Public link for ${name}` }),
+            viewer.getByRole('link', { name: /^Download/ }).or(viewer.getByRole('button', { name: /^Download/ })).first(),
+            viewer.getByRole('button', { name: 'Close' }),
+          ]) {
+            await expect(button).toBeVisible();
+            const b = await box(button);
+            expect(b.x, `${at}: a button is over the name`).toBeGreaterThanOrEqual(fileBox.x + fileBox.width);
+            expect(b.x + b.width, `${at}: a button is off the screen`).toBeLessThanOrEqual(width);
+          }
+
+          if (size === 'phone') {
+            await expect(time).toBeHidden();
+          } else {
+            await expect(time).toBeVisible();
+            const timeBox = await box(time);
+            // On its side a phone has both on one line, the name first.
+            if (size === 'phone-landscape') expect(timeBox.x, at).toBeGreaterThanOrEqual(fileBox.x + fileBox.width);
+          }
+          if (SHOTS) {
+            await page.waitForTimeout(400);
+            await page.screenshot({ path: `${SHOTS}/header-${size}-${theme}-${name === GUIDE.name ? 'short' : 'long'}.png` });
+          }
+          await viewer.getByRole('button', { name: 'Close' }).click();
+          await expect(viewer).toBeHidden();
+        }
+      }
+    }
+  });
+
   test('the bar is one line on a desktop and never cut off, also on a phone, in both themes', async ({ page }) => {
     test.slow();
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -388,6 +464,21 @@ test.describe('HTML viewer', () => {
         await shot(size, theme, '1-scripts-off');
         await viewer.getByRole('button', { name: 'Run scripts' }).click();
         await expect(warning(page)).toBeVisible();
+        // The page's own yellow, not the paler one of the viewer around the dialog.
+        await expect(inWarning(page)).toHaveAttribute('data-void-theme', 'aurora');
+        const [pageYellow, dialogYellow] = await inWarning(page).evaluate((dialog) =>
+          [document.body, dialog].map((parent) => {
+            const probe = document.createElement('span');
+            probe.style.color = 'var(--void-color-caution)';
+            parent.append(probe);
+            const { color } = getComputedStyle(probe);
+            probe.remove();
+            return color;
+          }),
+        );
+        expect(dialogYellow, `${size} ${theme}`).toBe(pageYellow);
+        // Room between the title and the text under it.
+        await expect(inWarning(page).locator('void-dialog-title')).toHaveCSS('padding-bottom', '20px');
         await shot(size, theme, '2-warning');
         await inWarning(page).getByRole('button', { name: 'Run scripts' }).click();
         await expect(warning(page)).toBeHidden();

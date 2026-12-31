@@ -25,6 +25,7 @@ import { ReferencesDialog, type ReferencesTarget } from './references-dialog';
 import { TypingIndicator } from './typing-indicator';
 import { InputBar } from './input-bar';
 import { CommandCardRow } from './command-card';
+import { resolveCommand } from '../lib/commands';
 import { getCommandStore } from '../stores/commands';
 import { OfflineStart } from './pending-messages';
 import { connectionProblem } from '../lib/session-identity';
@@ -525,6 +526,7 @@ function ChatContent(props: { route?: string; username?: string }) {
 
   const renderCommandCard = (id: string) => {
     const card = () => commandStore.cards().find((c) => c.id === id);
+    const app = (command: string) => resolveCommand(commandStore.commands(), command);
     return (
       <Show when={card()}>
         {(c) => (
@@ -532,6 +534,9 @@ function ChatContent(props: { route?: string; username?: string }) {
             id={id}
             command={c().command}
             args={c().args}
+            serviceIcon={app(c().command)?.serviceIcon}
+            serviceLabel={app(c().command)?.serviceLabel}
+            at={c().resultAt ?? c().at}
             result={c().result}
             loading={c().loading}
             sharing={c().sharing}

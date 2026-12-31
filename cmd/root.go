@@ -21,6 +21,7 @@ import (
 	"github.com/Work-Fort/sharkfin/cmd/channel"
 	"github.com/Work-Fort/sharkfin/cmd/daemon"
 	"github.com/Work-Fort/sharkfin/cmd/decisions"
+	"github.com/Work-Fort/sharkfin/cmd/emoji"
 	"github.com/Work-Fort/sharkfin/cmd/handle"
 	"github.com/Work-Fort/sharkfin/cmd/history"
 	"github.com/Work-Fort/sharkfin/cmd/mcpbridge"
@@ -35,6 +36,7 @@ import (
 	"github.com/Work-Fort/sharkfin/cmd/send"
 	"github.com/Work-Fort/sharkfin/cmd/setstate"
 	"github.com/Work-Fort/sharkfin/cmd/skills"
+	"github.com/Work-Fort/sharkfin/cmd/stats"
 	"github.com/Work-Fort/sharkfin/cmd/storage"
 	"github.com/Work-Fort/sharkfin/cmd/wakechannel"
 	"github.com/Work-Fort/sharkfin/cmd/watch"
@@ -174,6 +176,7 @@ func init() {
 	rootCmd.AddCommand(card.NewCardCmd())
 	rootCmd.AddCommand(channel.NewChannelCmd())
 	rootCmd.AddCommand(decisions.NewDecisionsCmd())
+	rootCmd.AddCommand(emoji.NewEmojiCmd())
 	rootCmd.AddCommand(references.NewReferencesCmd())
 	rootCmd.AddCommand(search.NewSearchCmd())
 	rootCmd.AddCommand(wakechannel.NewWakeChannelCmd())
@@ -184,6 +187,7 @@ func init() {
 	rootCmd.AddCommand(send.NewSendCmd())
 	rootCmd.AddCommand(send.NewAskCmd())
 	rootCmd.AddCommand(setstate.NewSetStateCmd())
+	rootCmd.AddCommand(stats.NewStatsCmd())
 	rootCmd.AddCommand(storage.NewStorageCmd())
 	rootCmd.AddCommand(skills.NewSkillsCmd())
 	rootCmd.AddCommand(watch.NewWatchCmd())

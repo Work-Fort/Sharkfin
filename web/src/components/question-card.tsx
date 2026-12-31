@@ -39,7 +39,7 @@ import { QuestionImage, QuestionVideo, createQuestionGallery, type CaptionFold, 
 import { inertRichText } from './inert-rich-text';
 import { InlineNodes, MarkdownContent, type RenderCode, type RenderText } from './markdown-content';
 
-type SurfaceModule = typeof import('@voidable/a2ui') & typeof import('../lib/question-checkbox') & typeof import('../lib/question-note-field');
+type SurfaceModule = typeof import('@voidable/a2ui') & typeof import('../lib/question-checkbox') & typeof import('../lib/question-note-field') & typeof import('../lib/card-catalogs');
 type SurfaceElement = HTMLElement & {
   payload: unknown;
   strict: boolean;
@@ -64,8 +64,9 @@ export function loadQuestionSurface(): Promise<SurfaceModule> {
     import('@voidable/a2ui'),
     import('../lib/question-checkbox'),
     import('../lib/question-note-field'),
+    import('../lib/card-catalogs'),
     import('@voidable/a2ui/styles.css'),
-  ]).then(([m, checkbox, note]) => ({ ...m, ...checkbox, ...note }));
+  ]).then(([m, checkbox, note, catalogs]) => ({ ...m, ...checkbox, ...note, ...catalogs }));
   loading.catch(() => {
     loading = null;
   });
