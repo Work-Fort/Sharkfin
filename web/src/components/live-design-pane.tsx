@@ -177,7 +177,9 @@ export function LiveDesignPane(props: LiveDesignPaneProps) {
       })();
     }
   }
-  const status = () => designStatus(props.design, props.designs.connected());
+  /** The design whose page has gone although nothing said that the design ended. */
+  const [gone, setGone] = createSignal('');
+  const status = () => (gone() === props.design.id ? 'Ended' : designStatus(props.design, props.designs.connected()));
   const several = () => props.designs.inChannel().length > 1;
   const title = () => <span class="sf-design-pane__title" title={props.design.title}>{props.design.title}</span>;
   /** On a phone, full screen has only the design, its name and status, and the way back. */
@@ -295,7 +297,14 @@ export function LiveDesignPane(props: LiveDesignPaneProps) {
         </div>
         <void-divider />
         <Show when={props.design.id} keyed>
-          {(_id) => <LiveDesignViewer design={props.design} designs={props.designs} refreshLink={props.refreshLink} />}
+          {(id) => (
+            <LiveDesignViewer
+              design={props.design}
+              designs={props.designs}
+              refreshLink={props.refreshLink}
+              onGone={(on) => setGone((was) => (on ? id : was === id ? '' : was))}
+            />
+          )}
         </Show>
       </section>
     </>

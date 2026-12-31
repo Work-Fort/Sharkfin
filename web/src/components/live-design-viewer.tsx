@@ -11,6 +11,7 @@ import { domEvent } from '../lib/void-events';
 import type { LiveDesignStore } from '../stores/live-designs';
 import type { RefreshLink } from './attachments';
 import { LiveDesignIcon } from './live-design-card';
+import { LiveDesignPreview } from './live-design-preview';
 
 /** A revision that can't be shown, with the code its owner gets. */
 class DesignError extends Error {
@@ -31,6 +32,8 @@ export interface LiveDesignViewerProps {
   design: LiveDesignSession;
   designs: LiveDesignStore;
   refreshLink?: RefreshLink;
+  /** Says whether a running page has gone although nothing said that the design ended. */
+  onGone: (gone: boolean) => void;
 }
 
 /** One design. Create a new one for another design, so that each starts with a camera of its own. */
@@ -42,6 +45,8 @@ export function LiveDesignViewer(props: LiveDesignViewerProps) {
   const [page, setPage] = createSignal<string | null>(null);
   /** A still of the last good revision, over the 3D view while that comes back. */
   const [still, setStill] = createSignal<string | null>(null);
+  /** The last picture of an ended page can't be shown. */
+  const [noSnapshot, setNoSnapshot] = createSignal(false);
   const [hint, setHint] = createSignal(!hintDone());
   let viewer: VoidModelViewer | undefined;
   /** Settles the load of the model that the 3D view was given last. */
@@ -70,18 +75,18 @@ export function LiveDesignViewer(props: LiveDesignViewerProps) {
 
   type Wanted = { attachmentId: string; revision: number; snapshot: boolean };
   let wanted: Wanted | null = null;
-  let running = false;
+  let busy = false;
   /** The file shown or tried last. */
   let done = '';
 
   /** Shows the newest revision asked for, after the one being loaded; those in between are skipped. */
   function want(next: Wanted): void {
     wanted = next;
-    if (!running) void run();
+    if (!busy) void run();
   }
 
   async function run(): Promise<void> {
-    running = true;
+    busy = true;
     while (wanted && !disposed) {
       const next = wanted;
       wanted = null;
@@ -94,10 +99,11 @@ export function LiveDesignViewer(props: LiveDesignViewerProps) {
         const error = e instanceof DesignError ? e : new DesignError('RENDER_FAILED', 'The file could not be shown.');
         // Not the file's fault, maybe: tried again after a reconnect.
         if (error.code === 'FETCH_FAILED' && done === next.attachmentId) done = '';
-        if (!next.snapshot) props.designs.reportError(props.design.id, { revision: next.revision, code: error.code, message: error.message });
+        if (next.snapshot) setNoSnapshot(true);
+        else props.designs.reportError(props.design.id, { revision: next.revision, code: error.code, message: error.message });
       }
     }
-    running = false;
+    busy = false;
   }
 
   createEffect(
@@ -251,14 +257,19 @@ export function LiveDesignViewer(props: LiveDesignViewerProps) {
     saveHintDone();
   }
 
-  const over = () => props.design.kind === 'web_preview' && props.design.status === 'ended' && !props.design.endedSnapshotAttachmentId;
+  const running = () => props.design.kind !== 'artifact' && props.design.status !== 'ended';
+  const over = () =>
+    props.design.kind !== 'artifact' && props.design.status === 'ended' && (!props.design.endedSnapshotAttachmentId || noSnapshot());
 
   return (
     <div class="sf-design-view" data-shown={shown() ?? undefined}>
-      <Show when={!shown()}>
+      <Show when={running()}>
+        <LiveDesignPreview design={props.design} connected={props.designs.connected()} onGone={props.onGone} />
+      </Show>
+      <Show when={!shown() && !running()}>
         <div class="sf-design-view__empty">
           <Show when={over()} fallback={<LiveDesignIcon icon={designIcon(props.design, props.designs.fileOf(props.design))} />}>
-            <p>This page is no longer running</p>
+            <p class="sf-design-view__note">This page is no longer running</p>
           </Show>
         </div>
       </Show>

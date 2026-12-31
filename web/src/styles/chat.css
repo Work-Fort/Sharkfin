@@ -705,6 +705,19 @@ void-drawer .sf-sidebar__order-error {
   block-size: 2.5rem;
   opacity: 0.5;
 }
+.sf-design-view__note {
+  display: grid;
+  justify-items: center;
+  gap: var(--void-space-3);
+  max-inline-size: 24rem;
+  margin: 0;
+  padding: var(--void-space-4);
+  text-align: center;
+  text-wrap: balance;
+}
+.sf-design-view__note > p {
+  margin: 0;
+}
 .sf-design-view__model {
   container-type: size;
 }
