@@ -21,6 +21,8 @@ export interface SlashCommandDescriptor {
   usage?: string;
   service?: string;
   serviceLabel?: string;
+  /** The app's icon: an http(s) URL or a path on this origin. */
+  serviceIcon?: string;
   aliases?: readonly string[];
   argPlaceholder?: string;
   hasCompletions?: boolean;
@@ -279,7 +281,7 @@ export type VoidColor = 'default' | 'error' | 'warning' | 'success' | 'info';
 const PACE_COLORS: Record<PaceStatus, VoidColor> = {
   idle: 'default',
   under: 'success',
-  on: 'info',
+  on: 'success',
   over: 'warning',
   critical: 'error',
 };
@@ -296,6 +298,78 @@ const TONE_COLORS: Record<string, VoidColor> = {
   success: 'success',
   warning: 'warning',
 };
+
+/** A meter's or a row's state: a word, and the colour of its dot (`error` shows a warning triangle). */
+export interface CardState {
+  text: string;
+  color: VoidColor;
+}
+
+const PACE_WORDS: Partial<Record<PaceStatus, string>> = {
+  under: 'Under pace',
+  on: 'On pace',
+  over: 'Over pace',
+  critical: 'Over pace',
+};
+
+/** Where a /quotas window stands against its pace; undefined when idle or unknown. */
+export function windowState(w: QuotasWindow): CardState | undefined {
+  if (w.percent >= 100) return { text: 'Limit reached', color: 'error' };
+  const text = w.paceStatus && PACE_WORDS[w.paceStatus];
+  return text ? { text, color: paceColor(w.paceStatus) } : undefined;
+}
+
+/**
+ * A meter's state: the one the service names, else the one its `detail` speaks of, else the detail
+ * itself unless it only repeats the usage.
+ */
+export function meterState(m: SlashCommandMeter): CardState | undefined {
+  const color = completionColor(m.tone);
+  if (m.state) return { text: m.state, color };
+  const detail = m.detail;
+  if (!detail) return undefined;
+  if (/\blimit reached\b/i.test(detail)) return { text: 'Limit reached', color };
+  const pace = /\b(under|on|over) pace\b/i.exec(detail)?.[1].toLowerCase() as PaceStatus | undefined;
+  if (pace) return { text: PACE_WORDS[pace]!, color };
+  if (m.percent !== undefined && /^\d+(\.\d+)?% used$/i.test(detail)) return undefined;
+  return { text: detail, color };
+}
+
+/** What the pointer shows over a meter's bar: the service's hint, else a detail the state shortened. */
+export function meterHint(m: SlashCommandMeter): string | undefined {
+  return m.targetHint || (m.detail && m.detail !== meterState(m)?.text ? m.detail : undefined);
+}
+
+const STATE_WORDS: Record<string, VoidColor> = {
+  online: 'success', running: 'success', ready: 'success', healthy: 'success', active: 'success', ok: 'success',
+  done: 'success', completed: 'success', connected: 'success',
+  busy: 'warning', waiting: 'warning', pending: 'warning', degraded: 'warning', blocked: 'warning', away: 'warning',
+  failed: 'error', error: 'error', unhealthy: 'error', down: 'error',
+  offline: 'default', idle: 'default', stopped: 'default',
+};
+
+/** The colour of a text that is a state (`Online`, `3 of 3 online`); undefined for any other text. */
+export function stateColor(text: string): VoidColor | undefined {
+  const t = text.trim().toLowerCase();
+  const count = /^(\d+)(?: of |\s*\/\s*)(\d+) (?:online|ready|running|healthy)$/.exec(t);
+  if (count) return Number(count[1]) >= Number(count[2]) ? 'success' : 'warning';
+  return Object.hasOwn(STATE_WORDS, t) ? STATE_WORDS[t] : undefined;
+}
+
+/** A command's name as a title, without its namespace: `hive:team_docs` is `Team docs`. */
+export function commandTitle(command: string): string {
+  const words = command.slice(command.lastIndexOf(':') + 1).replace(/[-_.]+/g, ' ').trim() || command;
+  return words[0].toUpperCase() + words.slice(1);
+}
+
+const PROVIDER_NAMES: Record<string, string> = {
+  anthropic: 'Anthropic', antigravity: 'Antigravity', google: 'Google', openai: 'OpenAI', openrouter: 'OpenRouter',
+};
+
+/** A provider ID as its name; one we don't know stays as given. */
+export function providerName(provider: string): string {
+  return Object.hasOwn(PROVIDER_NAMES, provider) ? PROVIDER_NAMES[provider] : provider;
+}
 
 /** The colour for the tone of a completion or a meter. */
 export function completionColor(tone: string | undefined): VoidColor {
@@ -335,21 +409,21 @@ export function windowLabel(w: QuotasWindow): string {
 }
 
 /**
- * Time left in words, in the largest unit and the next one down: `6 days 23 hours`, `2 days`, `4 minutes`.
- * Units that are zero are left out. '' when no time is left.
+ * Time left in words, in the largest unit and the next one down: `6 days 23 hours`, `2 days`, `4 minutes`;
+ * `max: 1` gives the largest alone. Units that are zero are left out. '' when no time is left.
  */
-export function formatTimeLeft(ms: number): string {
+export function formatTimeLeft(ms: number, max = 2): string {
   if (!(ms > 0) || !Number.isFinite(ms)) return '';
   const minutes = Math.floor(ms / 60_000);
   if (minutes === 0) return 'less than a minute';
-  const units: [number, string][] = [
+  const parts: [number, string][] = [
     [Math.floor(minutes / 1440), 'day'],
     [Math.floor(minutes / 60) % 24, 'hour'],
     [minutes % 60, 'minute'],
   ];
-  const first = units.findIndex(([n]) => n > 0);
-  return units
-    .slice(first, first + 2)
+  const first = parts.findIndex(([n]) => n > 0);
+  return parts
+    .slice(first, first + max)
     .filter(([n]) => n > 0)
     .map(([n, unit]) => `${n} ${unit}${n === 1 ? '' : 's'}`)
     .join(' ');
@@ -409,6 +483,10 @@ function summaryMeter(raw: Record<string, unknown>): SlashCommandMeter {
   if (target !== undefined) meter.targetPercent = target;
   const detail = summaryText(raw.detail);
   if (detail) meter.detail = detail;
+  const state = summaryText(raw.state);
+  if (state) meter.state = state;
+  const targetHint = summaryText(raw.targetHint);
+  if (targetHint) meter.targetHint = targetHint;
   const resetsAt = summaryTime(raw.resetsAt);
   if (resetsAt) meter.resetsAt = resetsAt;
   return meter;
@@ -465,6 +543,11 @@ export function isSafeIconUrl(url: unknown): url is string {
   } catch {
     return false;
   }
+}
+
+/** Whether an icon URL is on this origin: anyone can post a shared card, so its icon must not call another site. */
+export function isOwnOriginIconUrl(url: unknown): url is string {
+  return isSafeIconUrl(url) && new URL(url, window.location.href).origin === window.location.origin;
 }
 
 export function armoryAppName(app: ArmoryApp): string {
@@ -536,7 +619,12 @@ export interface CommandCardEnvelope extends MessageMetadata {
 }
 
 /** Message metadata carrying a shared command result. */
-export function buildCommandCardMetadata(command: string, result: CardResult, body: string): CommandCardEnvelope {
+export function buildCommandCardMetadata(
+  command: string,
+  result: CardResult,
+  body: string,
+  app?: Pick<SlashCommandDescriptor, 'serviceIcon' | 'serviceLabel'>,
+): CommandCardEnvelope {
   const summary = result.kind === 'markdown' ? parseSummary(result.summary) : undefined;
   const card: CommandCardMetadata = {
     version: 1,
@@ -550,6 +638,8 @@ export function buildCommandCardMetadata(command: string, result: CardResult, bo
   if (result.title) card.title = result.title;
   if (result.route) card.route = result.route;
   if (summary) card.summary = summary;
+  if (app?.serviceIcon && isSafeIconUrl(app.serviceIcon)) card.serviceIcon = app.serviceIcon;
+  if (app?.serviceLabel) card.serviceLabel = app.serviceLabel;
   if (card.data === undefined) delete card.data;
   return { command_card: card };
 }
@@ -561,6 +651,7 @@ export function parseCommandCard(metadata: MessageMetadata | undefined | null): 
   const c = card as CommandCardMetadata;
   if (typeof c.command !== 'string' || typeof c.kind !== 'string') return null;
   if (c.body !== undefined && typeof c.body !== 'string') return null;
+  if (c.serviceLabel !== undefined && typeof c.serviceLabel !== 'string') return null;
   if (c.kind === 'quotas') {
     const data = c.data as QuotasPoolsResponse | undefined;
     if (!data || typeof data !== 'object' || Array.isArray(data)) return null;

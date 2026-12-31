@@ -1,27 +1,36 @@
 // SPDX-License-Identifier: Apache-2.0
-// The result of a slash command: only visible to you (with Refresh, Share to channel and Dismiss),
-// or a snapshot shared to the channel (message metadata `command_card`). /armory ("Equip your Fort")
+// The answer to a slash command, framed like a message from its app: only visible to you (with Refresh,
+// Share to channel and Close), or a snapshot shared to the channel (message metadata `command_card`). /armory ("Equip your Fort")
 // is always only visible to you.
 import { createEffect, createMemo, createSignal, For, Match, onCleanup, Show, Switch } from 'solid-js';
 import { formatFullTimestamp, formatLocalizedTimestamp } from '../lib/date';
+import type { JSX } from '@solidjs/web';
 import { getEntityBridge, isSafeEntityRoute } from '../lib/entities';
 import {
   appInitials,
+  commandTitle,
   armoryAppName,
   completionColor,
   filterArmoryApps,
   formatPaceDelta,
   formatTimeLeft,
   formatVersion,
+  isOwnOriginIconUrl,
   isSafeIconUrl,
   isShareable,
+  meterHint,
+  meterState,
   paceColor,
   paceTarget,
   parseSummary,
+  providerName,
+  stateColor,
   toIsoUtc,
   windowLabel,
+  windowState,
   type ArmoryApp,
   type ArmoryResult,
+  type CardState,
   type QuotasPool,
   type QuotasResult,
   type QuotasWindow,
@@ -29,10 +38,12 @@ import {
   type SlashCommandMeter,
   type SlashCommandResult,
   type SlashCommandSummary,
+  type VoidColor,
 } from '../lib/commands';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { voidEvents } from '../lib/void-events';
-import { MarkdownContent, type RenderCode, type RenderText } from './markdown-content';
+import { flattenInlines, type BlockNode, type InlineNode } from '../lib/markdown';
+import { InlineNodes, MarkdownContent, type RenderBlock, type RenderCode, type RenderText } from './markdown-content';
 
 export interface CommandCardProps {
   /** Command name without the slash. */
@@ -40,9 +51,18 @@ export interface CommandCardProps {
   args?: string;
   result?: SlashCommandResult;
   loading?: boolean;
-  /** A shared snapshot: no controls, labelled with when it was fetched. */
+  /** When the answer came (ms), for a result that doesn't say when its values were read. */
+  at?: number;
+  /** The app that answered, as the command bridge names it. */
+  serviceIcon?: string;
+  serviceLabel?: string;
+  /** A shared snapshot: no controls but its link, labelled with when it was fetched. */
   snapshot?: boolean;
   snapshotAt?: string;
+  /** Who shared the snapshot. */
+  sharedBy?: JSX.Element;
+  /** Sits at the end of the header, such as the channel in a feed. */
+  headerEnd?: JSX.Element;
   sharing?: boolean;
   shareError?: string;
   /** Runs the command again; /armory passes the search typed in the card as the new args. */
@@ -61,10 +81,10 @@ function localTime(value: number | string | null | undefined): { short: string; 
   return { short: formatLocalizedTimestamp(iso), full: formatFullTimestamp(iso) };
 }
 
-/** `resets in 3 hours 12 minutes ·`, or `reset` once it has passed; the local time follows. */
-function resetLead(resetsAt: number | string, now: number): string {
-  const left = formatTimeLeft(new Date(resetsAt).getTime() - now);
-  return left ? `resets in ${left} ·` : 'reset';
+/** `Resets in 3 hours`, or `Reset 9:12 AM` once it has passed. The exact time is in the tooltip. */
+function resetText(resetsAt: number | string, short: string, now: number): string {
+  const left = formatTimeLeft(new Date(resetsAt).getTime() - now, 1);
+  return left ? `Resets in ${left}` : `Reset ${short}`;
 }
 
 /** The time now, every 30 seconds: keeps the time left to each reset right while a card stays on screen. */
@@ -75,58 +95,113 @@ function createNow(): () => number {
   return now;
 }
 
-/** One bar of a summary. The service supplies every value and text; only the time left is worked out here. */
-function MeterRow(props: { meter: SlashCommandMeter; now: number }) {
-  const m = () => props.meter;
-  const color = () => completionColor(m().tone);
-  const percent = () => (m().percent === undefined ? '' : `${Math.round(m().percent!)}%`);
-  const resets = () => localTime(m().resetsAt);
+function WarningIcon() {
   return (
-    <div class="sf-meters__meter" data-tone={m().tone}>
-      <div class="sf-meters__meter-head">
-        <span class="sf-meters__label">{m().label}</span>
-        <Show when={m().detail || percent()}>
-          {(text) => <span class={`sf-meters__detail sf-meters__detail--${color()}`}>{text()}</span>}
-        </Show>
-        <void-spacer />
-        <Show when={resets()}>
-          {(r) => (
-            <span class="sf-meters__resets" title={r().full}>
-              <span class="sf-meters__resets-part">{resetLead(m().resetsAt!, props.now)}</span>{' '}
-              <span class="sf-meters__resets-part">{r().short}</span>
-            </span>
-          )}
-        </Show>
-      </div>
-      <Show when={m().percent !== undefined}>
-        <void-progress
-          class="sf-meters__bar"
-          size="sm"
-          value={m().percent}
-          max={100}
-          prop:target={m().targetPercent}
-          color={color()}
-          aria-label={[m().label, m().detail || percent()].filter(Boolean).join(' ')}
-        />
+    <svg class="sf-cmd-state__warning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M12 3.5 22 20.5H2Z M12 10v5 M12 17.6v.4" />
+    </svg>
+  );
+}
+
+function LockIcon() {
+  return (
+    <svg class="sf-command-card__lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M5 11h14v10H5Z M8 11V7a4 4 0 0 1 8 0v4" />
+    </svg>
+  );
+}
+
+/** A state: its dot (a warning triangle for a failure) and its text. */
+function StateMark(props: { color: VoidColor; children: JSX.Element }) {
+  return (
+    <span class="sf-cmd-state" data-color={props.color}>
+      <Show when={props.color === 'error'} fallback={<span class="sf-cmd-state__dot" aria-hidden="true" />}>
+        <WarningIcon />
+      </Show>
+      <span class="sf-cmd-state__text">{props.children}</span>
+    </span>
+  );
+}
+
+/** One row of a group of meters: label, bar, usage, state and reset, each in the card's column for it. */
+function UsageRow(props: {
+  label: string;
+  percent?: number;
+  target?: number;
+  hint?: string;
+  color: VoidColor;
+  state?: CardState;
+  resetsAt?: number | string | null;
+  now: number;
+}) {
+  const resets = () => localTime(props.resetsAt);
+  const used = () => (props.percent === undefined ? undefined : `${Math.round(props.percent)}%`);
+  return (
+    <div class="sf-meters__meter">
+      <span class="sf-meters__label">{props.label}</span>
+      <Show when={props.percent !== undefined}>
+        <span class="sf-meters__bar" title={props.hint}>
+          <void-progress
+            value={props.percent}
+            max={100}
+            prop:target={props.target}
+            color={props.color}
+            aria-label={`${props.label} ${used()} used`}
+          />
+        </span>
+        <span class="sf-meters__usage">
+          <strong>{used()}</strong> used
+        </span>
+      </Show>
+      <Show when={props.state}>
+        {(state) => (
+          <span class="sf-meters__state">
+            <StateMark color={state().color}>{state().text}</StateMark>
+          </span>
+        )}
+      </Show>
+      <Show when={resets()}>
+        {(r) => (
+          <span class="sf-meters__resets" title={r().full}>
+            {resetText(props.resetsAt!, r().short, props.now)}
+          </span>
+        )}
       </Show>
     </div>
   );
 }
 
-function GroupBlock(props: { group: SlashCommandGroup; now: number }) {
+function UsageGroup(props: { title: string; subtitle?: string; stale?: boolean; children: JSX.Element }) {
   return (
     <div class="sf-meters__group">
       <div class="sf-meters__group-head">
-        <span class="sf-meters__title">{props.group.title}</span>
-        <Show when={props.group.subtitle}>
-          <span class="sf-meters__subtitle">{props.group.subtitle}</span>
+        <span class="sf-meters__title">{props.title}</span>
+        <Show when={props.subtitle}>
+          <span class="sf-meters__subtitle">{props.subtitle}</span>
         </Show>
-        <Show when={props.group.stale}>
+        <Show when={props.stale}>
           <void-badge size="sm" variant="outline" color="warning">stale</void-badge>
         </Show>
       </div>
-      <For each={props.group.meters}>{(meter) => <MeterRow meter={meter} now={props.now} />}</For>
+      {props.children}
     </div>
+  );
+}
+
+/** One bar of a summary. The service supplies every value and text; only the time left is worked out here. */
+function MeterRow(props: { meter: SlashCommandMeter; now: number }) {
+  const m = () => props.meter;
+  return (
+    <UsageRow
+      label={m().label}
+      percent={m().percent}
+      target={m().targetPercent}
+      hint={meterHint(m())}
+      color={completionColor(m().tone)}
+      state={meterState(m())}
+      resetsAt={m().resetsAt}
+      now={props.now}
+    />
   );
 }
 
@@ -134,59 +209,31 @@ function SummaryBody(props: { summary: SlashCommandSummary }) {
   const now = createNow();
   return (
     <div class="sf-meters">
-      <For each={props.summary.groups}>{(group) => <GroupBlock group={group} now={now()} />}</For>
+      <For each={props.summary.groups}>
+        {(group: SlashCommandGroup) => (
+          <UsageGroup title={group.title} subtitle={group.subtitle} stale={group.stale}>
+            <For each={group.meters}>{(meter) => <MeterRow meter={meter} now={now()} />}</For>
+          </UsageGroup>
+        )}
+      </For>
     </div>
   );
 }
 
 function WindowRow(props: { window: QuotasWindow; now: number }) {
   const w = () => props.window;
-  const percent = () => Math.max(0, Math.min(100, Number.isFinite(w().percent) ? w().percent : 0));
-  const resets = () => localTime(w().resetsAt);
-  const delta = () => formatPaceDelta(w().paceDelta);
+  const state = () => windowState(w());
   return (
-    <div class="sf-quotas__window" data-pace={w().paceStatus ?? undefined}>
-      <div class="sf-quotas__window-head">
-        <span class="sf-quotas__label">{windowLabel(w())}</span>
-        <span class="sf-quotas__percent">{Math.round(percent())}%</span>
-        <Show when={delta()}>
-          <span class={`sf-quotas__delta sf-quotas__delta--${paceColor(w().paceStatus)}`}>{delta()}</span>
-        </Show>
-        <void-spacer />
-        <Show when={resets()}>
-          {(r) => (
-            <span class="sf-quotas__resets" title={r().full}>
-              <span class="sf-quotas__resets-part">{resetLead(w().resetsAt!, props.now)}</span>{' '}
-              <span class="sf-quotas__resets-part">{r().short}</span>
-            </span>
-          )}
-        </Show>
-      </div>
-      <void-progress
-        class="sf-quotas__bar"
-        size="sm"
-        value={percent()}
-        max={100}
-        prop:target={paceTarget(w())}
-        color={paceColor(w().paceStatus)}
-        aria-label={`${windowLabel(w())} ${Math.round(percent())}% used`}
-      />
-    </div>
-  );
-}
-
-function PoolBlock(props: { pool: QuotasPool; now: number }) {
-  return (
-    <div class="sf-quotas__pool">
-      <div class="sf-quotas__pool-head">
-        <span class="sf-quotas__provider">{props.pool.provider}</span>
-        <span class="sf-quotas__account">{props.pool.account}</span>
-        <Show when={props.pool.stale}>
-          <void-badge size="sm" variant="outline" color="warning">stale</void-badge>
-        </Show>
-      </div>
-      <For each={props.pool.windows ?? []}>{(w) => <WindowRow window={w} now={props.now} />}</For>
-    </div>
+    <UsageRow
+      label={windowLabel(w())}
+      percent={Math.max(0, Math.min(100, Number.isFinite(w().percent) ? w().percent : 0))}
+      target={paceTarget(w())}
+      hint={formatPaceDelta(w().paceDelta) || undefined}
+      color={state()?.color ?? paceColor(w().paceStatus)}
+      state={state()}
+      resetsAt={w().resetsAt}
+      now={props.now}
+    />
   );
 }
 
@@ -194,11 +241,136 @@ function QuotasBody(props: { result: QuotasResult }) {
   const pools = () => (Array.isArray(props.result.data?.pools) ? props.result.data.pools! : []);
   const now = createNow();
   return (
-    <div class="sf-quotas">
-      <Show when={pools().length > 0} fallback={<div class="sf-muted sf-quotas__empty">No pools to show.</div>}>
-        <For each={pools()}>{(pool) => <PoolBlock pool={pool} now={now()} />}</For>
+    <Show when={pools().length > 0} fallback={<div class="sf-command-card__empty">No pools to show.</div>}>
+      <div class="sf-meters">
+        <For each={pools()}>
+          {(pool: QuotasPool) => (
+            <UsageGroup title={pool.account} subtitle={providerName(pool.provider)} stale={pool.stale}>
+              <For each={pool.windows ?? []}>{(w) => <WindowRow window={w} now={now()} />}</For>
+            </UsageGroup>
+          )}
+        </For>
+      </div>
+    </Show>
+  );
+}
+
+interface InlineProps {
+  renderText?: RenderText;
+  renderCode?: RenderCode;
+  onNavigateDeepLink?: (target: DeepLinkTarget) => void;
+}
+
+type TableBlock = Extract<BlockNode, { type: 'table' }>;
+
+/** A Markdown table as a list of things: what each row is about in bold, and its state with a dot. */
+function ListTable(props: InlineProps & { block: TableBlock; label: string }) {
+  const isState = (i: number) => /^(state|status)$/i.test(flattenInlines(props.block.headers[i] ?? []).trim());
+  const cell = (nodes: InlineNode[]) => (
+    <InlineNodes nodes={nodes} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />
+  );
+  const align = (i: number) => (props.block.alignments[i] === 'right' ? 'end' : undefined);
+  return (
+    <void-table class="sf-command-card__table" stack="30rem" aria-label={props.label}>
+      <table>
+        <thead>
+          <tr>
+            <For each={props.block.headers}>
+              {(header, i) => (
+                <th data-align={align(i())} data-stack={i() === 0 ? 'title' : undefined}>
+                  {cell(header)}
+                </th>
+              )}
+            </For>
+          </tr>
+        </thead>
+        <tbody>
+          <For each={props.block.rows}>
+            {(row) => (
+              <tr>
+                <For each={row}>
+                  {(nodes, i) => (
+                    <td data-align={align(i())}>
+                      <Show when={isState(i()) && flattenInlines(nodes).trim()} fallback={cell(nodes)}>
+                        {(text) => <StateMark color={stateColor(text()) ?? 'default'}>{cell(nodes)}</StateMark>}
+                      </Show>
+                    </td>
+                  )}
+                </For>
+              </tr>
+            )}
+          </For>
+        </tbody>
+      </table>
+    </void-table>
+  );
+}
+
+interface Fact {
+  label: string;
+  value: InlineNode[];
+}
+
+/** `**Leader:** node-1` or `**Leader**: node-1` as a label and its value. */
+function parseFact(nodes: InlineNode[]): Fact | undefined {
+  const [head, ...rest] = nodes;
+  if (head?.type !== 'strong') return undefined;
+  let label = flattenInlines(head.children).trim();
+  const next = rest[0];
+  if (label.endsWith(':')) label = label.slice(0, -1).trimEnd();
+  else if (next?.type === 'text' && next.value.startsWith(':')) rest[0] = { type: 'text', value: next.value.slice(1) };
+  else return undefined;
+  if (rest[0]?.type === 'text') rest[0] = { type: 'text', value: rest[0].value.trimStart() };
+  return label && flattenInlines(rest).trim() ? { label, value: rest } : undefined;
+}
+
+/** The facts of a list in which every item is one; a single one stays as it was written. */
+function parseFacts(block: BlockNode): Fact[] | undefined {
+  if (block.type !== 'list' || block.ordered || block.items.length < 2) return undefined;
+  const facts = block.items.map((item) =>
+    item.sublists?.length || item.checked != null ? undefined : parseFact(item.children),
+  );
+  return facts.every((f) => f !== undefined) ? (facts as Fact[]) : undefined;
+}
+
+function FactsGrid(props: InlineProps & { facts: Fact[] }) {
+  return (
+    <dl class="sf-command-card__facts">
+      <For each={props.facts}>
+        {(fact) => {
+          const value = () => (
+            <InlineNodes nodes={fact.value} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />
+          );
+          return (
+            <div>
+              <dt>{fact.label}</dt>
+              <dd>
+                <Show when={stateColor(flattenInlines(fact.value))} fallback={value()}>
+                  {(color) => <StateMark color={color()}>{value()}</StateMark>}
+                </Show>
+              </dd>
+            </div>
+          );
+        }}
+      </For>
+    </dl>
+  );
+}
+
+/** The app's icon, or its monogram, as a rounded tile in the place of a sender's avatar. */
+export function CommandCardTile(props: { icon?: string; name: string; snapshot?: boolean }) {
+  const [failed, setFailed] = createSignal<string>();
+  const src = () => {
+    const icon = props.icon;
+    const safe = props.snapshot ? isOwnOriginIconUrl(icon) : isSafeIconUrl(icon);
+    return safe && icon !== failed() ? icon : undefined;
+  };
+  return (
+    <span class="sf-command-card-tile" aria-hidden="true">
+      <Show when={src()} fallback={appInitials(props.name)}>
+        {(url) => <img src={url()} alt="" referrerpolicy="no-referrer" onError={() => setFailed(url())} />}
       </Show>
-    </div>
+    </span>
   );
 }
 
@@ -391,7 +563,9 @@ function ArmoryBody(props: { result: ArmoryResult; query: string; onQuery: (q: s
 
 export function CommandCard(props: CommandCardProps) {
   const ok = () => (props.result?.ok && props.result.kind !== 'navigate' ? props.result : null);
-  const error = () => (props.result && !props.result.ok ? props.result : null);
+  /** Nothing found is an answer, not a failure. */
+  const notFound = () => (props.result && !props.result.ok && props.result.code === 'not_found' ? props.result : null);
+  const error = () => (props.result && !props.result.ok && !notFound() ? props.result : null);
   const armory = () => {
     const r = ok();
     return r?.kind === 'armory' ? r : null;
@@ -401,7 +575,7 @@ export function CommandCard(props: CommandCardProps) {
     const r = ok();
     return r?.kind === 'markdown' ? parseSummary(r.summary) : undefined;
   });
-  const title = () => ok()?.title || (armory() ? ARMORY_TITLE : undefined);
+  const title = () => ok()?.title || (armory() ? ARMORY_TITLE : commandTitle(props.command));
   const route = () => {
     const r = ok();
     const value = summary()?.route ?? (r && r.kind !== 'armory' ? r.route : undefined);
@@ -422,10 +596,22 @@ export function CommandCard(props: CommandCardProps) {
   const fetched = () => {
     if (props.snapshot) return localTime(props.snapshotAt);
     const r = ok();
-    return localTime(r?.kind === 'quotas' ? r.fetchedAt : summary()?.observedAt);
+    return localTime((r?.kind === 'quotas' ? r.fetchedAt : summary()?.observedAt) ?? props.at);
   };
   const canShare = () => !props.snapshot && !!props.onShare && !!props.result && isShareable(props.result);
   const commandText = () => `/${props.command}${props.args ? ` ${props.args}` : ''}`;
+
+  const renderBlock: RenderBlock = (block) => {
+    if (block.type === 'table') return () => <ListTable block={block} label={title()} {...inline()} />;
+    const facts = parseFacts(block);
+    return facts && (() => <FactsGrid facts={facts} {...inline()} />);
+  };
+  const inline = (): InlineProps => ({
+    renderText: props.renderText,
+    renderCode: props.renderCode,
+    onNavigateDeepLink: props.onNavigateDeepLink,
+  });
+  const refresh = () => props.onRefresh?.(armory() ? query() : undefined);
 
   return (
     <div
@@ -435,17 +621,36 @@ export function CommandCard(props: CommandCardProps) {
       data-command={props.command}
     >
       <div class="sf-command-card__head">
-        <code class="sf-command-card__command">{commandText()}</code>
-        <Show when={title()}>
-          <span class="sf-command-card__title">{title()}</span>
-        </Show>
-        <void-spacer />
+        <span class="sf-command-card__title" title={commandText()}>{title()}</span>
         <Show when={fetched()}>
           {(f) => (
-            <span class="sf-command-card__time" title={f().full}>
-              {props.snapshot ? `Snapshot · ${f().short}` : f().short}
-            </span>
+            <span class="sf-command-card__time" title={f().full}>{f().short}</span>
           )}
+        </Show>
+        <Show
+          when={props.snapshot}
+          fallback={
+            <span class="sf-command-card__note">
+              <LockIcon />
+              Only you can see this
+            </span>
+          }
+        >
+          <Show when={props.sharedBy}>
+            <span class="sf-command-card__note">Shared by {props.sharedBy}</span>
+          </Show>
+        </Show>
+        {props.headerEnd}
+        <Show when={!props.snapshot && props.onDismiss}>
+          <void-button
+            size="sm"
+            variant="ghost"
+            class="sf-command-card__dismiss"
+            aria-label="Close"
+            ref={voidEvents('void-button', { 'void-click': () => props.onDismiss?.() })}
+          >
+            ×
+          </void-button>
         </Show>
       </div>
       <div class="sf-command-card__body">
@@ -459,10 +664,13 @@ export function CommandCard(props: CommandCardProps) {
           <Match when={error()}>
             {(e) => (
               <div class="sf-command-card__error" role="alert">
-                <void-badge size="sm" variant="outline" color="error">{e().code}</void-badge>
+                <WarningIcon />
                 <span>{e().message}</span>
               </div>
             )}
+          </Match>
+          <Match when={notFound()}>
+            {(e) => <div class="sf-command-card__empty">{e().message}</div>}
           </Match>
           <Match when={ok()?.kind === 'quotas' && (ok() as QuotasResult)}>
             {(r) => <QuotasBody result={r()} />}
@@ -480,6 +688,7 @@ export function CommandCard(props: CommandCardProps) {
                 content={(r() as { body: string }).body}
                 renderText={props.renderText}
                 renderCode={props.renderCode}
+                renderBlock={renderBlock}
                 onNavigateDeepLink={props.onNavigateDeepLink}
               />
             )}
@@ -491,46 +700,38 @@ export function CommandCard(props: CommandCardProps) {
       </Show>
       <Show when={route() || storeRoute() || !props.snapshot}>
         <div class="sf-command-card__foot">
-          <Show when={!props.snapshot}>
-            <span class="sf-command-card__note">Only visible to you</span>
-          </Show>
           <Show when={route()}>
             {(r) => (
-              <a
-                class="sf-command-card__route"
-                href={r()}
-                onClick={navigateClick(r())}
-              >
-                Open
-              </a>
+              <void-button variant="outline" class="sf-command-card__open">
+                <a class="sf-command-card__route" href={r()} onClick={navigateClick(r())}>
+                  Open {props.serviceLabel || title()}
+                </a>
+              </void-button>
             )}
           </Show>
           <Show when={storeRoute()}>
             {(r) => (
-              <void-button size="sm" variant="ghost" class="sf-command-card__route sf-armory__store">
+              <void-button variant="outline" class="sf-command-card__open sf-armory__store">
                 <a href={r()} onClick={navigateClick(r())}>
                   Open full Armory
                 </a>
               </void-button>
             )}
           </Show>
-          <void-spacer />
           <Show when={!props.snapshot}>
-            <Show when={props.onRefresh}>
+            <Show when={props.onRefresh && !notFound()}>
               <void-button
-                size="sm"
-                variant="ghost"
-                class="sf-command-card__refresh"
+                variant="outline"
+                class={error() ? 'sf-command-card__retry' : 'sf-command-card__refresh'}
                 disabled={props.loading || undefined}
-                ref={voidEvents('void-button', { 'void-click': () => props.onRefresh?.(armory() ? query() : undefined) })}
+                ref={voidEvents('void-button', { 'void-click': refresh })}
               >
-                {props.loading && props.result ? 'Refreshing…' : 'Refresh'}
+                {error() ? 'Try again' : props.loading && props.result ? 'Refreshing…' : 'Refresh'}
               </void-button>
             </Show>
             <Show when={canShare()}>
               <void-button
-                size="sm"
-                variant="ghost"
+                variant="outline"
                 class="sf-command-card__share"
                 disabled={props.sharing || props.loading || undefined}
                 ref={voidEvents('void-button', { 'void-click': () => props.onShare?.() })}
@@ -540,12 +741,11 @@ export function CommandCard(props: CommandCardProps) {
             </Show>
             <Show when={props.onDismiss}>
               <void-button
-                size="sm"
-                variant="ghost"
-                class="sf-command-card__dismiss"
+                variant="filled"
+                class="sf-command-card__close"
                 ref={voidEvents('void-button', { 'void-click': () => props.onDismiss?.() })}
               >
-                Dismiss
+                Close
               </void-button>
             </Show>
           </Show>
@@ -565,7 +765,7 @@ export function CommandCardRow(props: CommandCardRowProps) {
   return (
     <div class="sf-msg sf-msg--ephemeral" data-command-card={props.id}>
       <div class="sf-msg__gutter">
-        <void-avatar class="sf-msg__avatar" initials="/" alt="Slash command" size="md" />
+        <CommandCardTile icon={props.serviceIcon} name={props.serviceLabel || commandTitle(props.command)} />
       </div>
       <div class="sf-msg__body">
         <CommandCard {...props} />

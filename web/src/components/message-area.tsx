@@ -11,6 +11,7 @@ import { imageSize } from '../lib/image-size';
 import type { CustomMediaStore } from '../stores/custom-media';
 import type { AttachmentShares } from '../stores/attachment-shares';
 import type { RefreshLink } from './attachments';
+import { parseCommandCard } from '../lib/commands';
 import { Message } from './message';
 import { MessageDrawer } from './message-drawer';
 import { PendingMessages } from './pending-messages';
@@ -105,7 +106,9 @@ function isStructuredMessage(msg: Msg): boolean {
   return (
     isBotType(msg.fromType) ||
     msg.from === 'alertmanager' ||
-    ALERT_LINE_RE.test(msg.body)
+    ALERT_LINE_RE.test(msg.body) ||
+    // Framed as a message from its app, with no name above it to go on from.
+    parseCommandCard(msg.metadata) !== null
   );
 }
 
