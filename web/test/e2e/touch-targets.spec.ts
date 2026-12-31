@@ -1,7 +1,9 @@
 // On a phone the reaction pills are easy to hit with a thumb (#sharkfin#2003): they and their + button are at least
-// 36 px tall, nothing overlaps or overflows a 360px screen. The message's actions are in message-drawer.spec.ts.
+// 36 px tall, nothing overlaps or overflows a 360px screen. A touch laptop used with a mouse gets the same sizes
+// (#workfort-design#341). The message's actions are in message-drawer.spec.ts.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { channelWith, archiveChannel, request } from './image-viewer';
+import { routeUntilClosed } from './route';
 import { getConfig } from './scope-host';
 
 const tokens = () => getConfig().docTokens[test.info().project.name]!;
@@ -133,6 +135,46 @@ test.describe('with a mouse on a desktop', () => {
     await expect(msg.locator('.sf-msg__actions')).toBeVisible();
     for (const [i, b] of (await boxes(barButtons(msg))).entries())
       expect(b.height, `bar button ${i} stays compact`).toBeLessThanOrEqual(30);
+    const reactions = msg.locator('.sf-msg__reactions :is(void-reaction, .sf-msg__react-add)');
+    await expect(reactions).toHaveCount(3);
+    for (const [i, b] of (await boxes(reactions)).entries())
+      expect(b.height, `reaction target ${i} stays compact`).toBeLessThan(36);
     await shoot(page, 'desktop');
+  });
+
+  // Playwright cannot emulate a mouse and a touch screen together, so the style sheets' any-pointer query is rewritten
+  // to always match, while the mouse stays the main pointer. A rule for (pointer: coarse) would not apply here.
+  test('TouchTargetsApplyOnAnyPointerCoarse', async ({ page }) => {
+    const channel = await seededChannel();
+    await routeUntilClosed(page, '**/*.css*', async (route) => {
+      const response = await route.fetch();
+      const css = await response.text();
+      await route.fulfill({ response, body: css.replace(/\(\s*any-pointer\s*:\s*coarse\s*\)/g, 'all') });
+    });
+    await openStandalone(page, channel);
+    expect(await isCoarse(page), 'the mouse is the main pointer').toBe(false);
+
+    const reactions = page
+      .locator('.sf-msg', { hasText: CONTINUED })
+      .locator('.sf-msg__reactions :is(void-reaction, .sf-msg__react-add)');
+    await expect(reactions).toHaveCount(3);
+    const list = await boxes(reactions);
+    for (const [i, b] of list.entries())
+      expect(b.height, `reaction target ${i} is at least 36px tall`).toBeGreaterThanOrEqual(36);
+    expectNoOverlap(list, 'reaction targets');
+
+    // The buttons of the list of references, without opening one.
+    const heights = await page.evaluate(() =>
+      ['sf-refs__view', 'sf-refs__more'].map((name) => {
+        const el = document.createElement('div');
+        el.className = name;
+        document.querySelector('.sf-messages')!.append(el);
+        const height = parseFloat(getComputedStyle(el).minHeight);
+        el.remove();
+        return height;
+      }),
+    );
+    for (const height of heights) expect(height, 'reference buttons are at least 44px tall').toBeGreaterThanOrEqual(44);
+    await shoot(page, 'touch-laptop');
   });
 });

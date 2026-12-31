@@ -82,6 +82,29 @@ test('fits a narrow screen', async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
+test('StatsPageUsesFullAvailableWidth', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  for (const path of ['/stats', '/chat/storage']) {
+    await openStandalone(page, path);
+    const content = page.locator('.sf-stats__content');
+    await expect(content).toBeVisible();
+    const { width, available } = await content.evaluate((el) => {
+      const parent = getComputedStyle(el.parentElement!);
+      const padding = parseFloat(parent.paddingLeft) + parseFloat(parent.paddingRight);
+      return { width: el.getBoundingClientRect().width, available: el.parentElement!.clientWidth - padding };
+    });
+    expect(available, `${path} has more room than the old 1280px cap`).toBeGreaterThan(1280);
+    expect(Math.abs(width - available), `${path} fills it`).toBeLessThanOrEqual(1);
+  }
+
+  // The four charts stay two by two, without a gap in the second row.
+  await openStandalone(page, '/stats');
+  const cards = stats(page).locator('.sf-stats__grid > void-card:not(.sf-stats__channels)');
+  await expect(cards).toHaveCount(4);
+  const lefts = await cards.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
+  expect(new Set(lefts).size).toBe(2);
+});
+
 for (const scopeVoidable of [false, true]) {
   test(`works in Scope${scopeVoidable ? ' on the Voidable it ships' : ''}`, async ({ page }) => {
     const errors = await openScopeHost(page, { scopeVoidable, token: tokens().reader });

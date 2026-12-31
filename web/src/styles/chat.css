@@ -461,17 +461,16 @@ void-drawer .sf-sidebar__order-error {
   display: flex;
   flex-direction: column;
   gap: var(--void-space-lg);
-  max-width: 80rem;
-  margin-inline: auto;
 }
 .sf-stats__totals {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
   gap: var(--void-space-md);
 }
+/* One column or two, never three: the four charts would leave a gap in the second row. */
 .sf-stats__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(max(min(26rem, 100%), (100% - var(--void-space-md)) / 2), 1fr));
   gap: var(--void-space-md);
 }
 .sf-stats__grid > void-card {
@@ -666,7 +665,7 @@ void-drawer .sf-sidebar__order-error {
   width: fit-content;
   margin: var(--void-space-sm) auto 0;
 }
-@media (pointer: coarse) {
+@media (any-pointer: coarse) {
   .sf-refs__view,
   .sf-refs__more {
     --void-button-height: var(--void-hit-target, 2.75rem);
@@ -3790,12 +3789,12 @@ void-compose-input-suggestions > void-option[active] {
   text-decoration: none;
 }
 
-/* Thumb-sized reactions on touch screens (#sharkfin#2003). (pointer: coarse), not a width breakpoint: a narrow desktop
-   window, or a touch laptop driven by a mouse, keeps the compact ones. Every size has a rem fallback for an older host
-   theme without the token, and min-height/min-width are set directly as well as through --void-button-height, which an
-   older Voidable doesn't read. The message action bar has no sizes here: Voidable grows its buttons' tap area without
-   drawing them bigger. */
-@media (pointer: coarse) {
+/* Thumb-sized reactions wherever there is a touch screen (#sharkfin#2003, #workfort-design#341): (any-pointer: coarse)
+   also covers a touch laptop used with a mouse. Not a width breakpoint: a narrow desktop window without a touch screen
+   keeps the compact ones. Every size has a rem fallback for an older host theme without the token, and
+   min-height/min-width are set directly as well as through --void-button-height, which an older Voidable doesn't read.
+   The message action bar has no sizes here: Voidable grows its buttons' tap area without drawing them bigger. */
+@media (any-pointer: coarse) {
   .sf-msg__reactions {
     display: flex;
     flex-wrap: wrap;
