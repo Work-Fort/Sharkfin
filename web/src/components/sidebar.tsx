@@ -13,6 +13,7 @@ import {
 } from '../lib/channel-tree';
 import { initialsFor } from '../lib/date';
 import { titleWhenCutOff } from '../lib/cut-off-title';
+import { navUrl, type NavEntry } from '../lib/nav-history';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { SoundToggleButton } from './sound-toggle';
 import { StarButton } from './star-button';
@@ -80,9 +81,47 @@ interface SidebarProps {
 }
 
 /** What a touch that was scrolling the list must not press. */
-const TAP_CONTROLS = 'void-list-item, .sf-team__head, void-button';
+const TAP_CONTROLS = 'void-list-item, .sf-sidebar__feed-item, .sf-team__head, void-button';
 /** The rows of sub-channels that can be sorted: those with a sibling. */
 const SORTABLE = '.sf-channel-item--child[data-sort-in]';
+
+/** Space presses a page link too, as it does the rows below. */
+function pressOnSpace(e: KeyboardEvent & { currentTarget: HTMLElement }) {
+  if (e.key !== ' ') return;
+  e.preventDefault();
+  if (!e.repeat) e.currentTarget.click();
+}
+
+/** A link to one of the sidebar's pages, drawn by void-nav-links. */
+function PageLink(props: {
+  view: Exclude<NavEntry['view'], 'channel'>;
+  label: string;
+  class?: string;
+  active?: boolean;
+  onOpen?: () => void;
+  icon: JSX.Element;
+  children?: JSX.Element;
+}) {
+  return (
+    <a
+      class={`sf-sidebar__feed-item${props.class ? ` ${props.class}` : ''}`}
+      href={navUrl({ view: props.view }, window.location)}
+      title={props.label}
+      aria-current={props.active ? 'page' : undefined}
+      onClick={(e) => {
+        // Leave "open in a new tab" to the browser.
+        if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        props.onOpen?.();
+      }}
+      onKeyDown={pressOnSpace}
+    >
+      {props.icon}
+      <span class="sf-sidebar__feed-label">{props.label}</span>
+      {props.children}
+    </a>
+  );
+}
 
 export function ChannelSidebar(props: SidebarProps) {
   // Pre-compute permissions as memos for SolidJS reactivity.
@@ -553,64 +592,68 @@ export function ChannelSidebar(props: SidebarProps) {
 
         <Show when={props.onOpenLatestFeed || props.onOpenDecisions || props.onOpenSearch}>
           {/* Every nav icon here and in the stats list spans x 4 to 20 of its viewBox, so the labels keep an even distance. */}
-          <void-list class="sf-sidebar__feed">
+          <void-nav-links class="sf-sidebar__feed" orientation="vertical">
             <Show when={props.onOpenDecisions}>
-              <void-list-item
-                class="sf-sidebar__feed-item sf-sidebar__decisions-item"
-                interactive
-                title="Decisions"
-                selected={props.decisionsActive || undefined}
-                aria-current={props.decisionsActive ? 'page' : undefined}
-                ref={voidEvents('void-list-item', { 'void-click': () => props.onOpenDecisions?.() })}
+              <PageLink
+                view="decisions"
+                label="Decisions"
+                class="sf-sidebar__decisions-item"
+                active={props.decisionsActive}
+                onOpen={props.onOpenDecisions}
+                icon={
+                  <svg class="sf-sidebar__feed-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="4" y="4" width="16" height="16" rx="2" />
+                    <path d="M8.5 12.5l2.5 2.5 4.5-5.5" />
+                  </svg>
+                }
               >
-                <svg class="sf-sidebar__feed-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="4" y="4" width="16" height="16" rx="2" />
-                  <path d="M8.5 12.5l2.5 2.5 4.5-5.5" />
-                </svg>
-                <span class="sf-sidebar__feed-label">Decisions</span>
                 <Show when={(props.decisionsCount ?? 0) > 0}>
                   <void-badge class="sf-sidebar__decisions-count" size="sm" color="error" variant="filled" role="status">
                     {props.decisionsCount}
                   </void-badge>
                 </Show>
-              </void-list-item>
+              </PageLink>
             </Show>
             <Show when={props.onOpenSearch}>
-              <void-list-item
+              {/* It opens a dialog, not a page: a button, as the only links void-nav-links draws are its <a> children. */}
+              <a
                 class="sf-sidebar__feed-item sf-sidebar__search-item"
-                interactive
+                role="button"
+                tabindex="0"
                 title="Search messages"
                 aria-haspopup="dialog"
-                ref={voidEvents('void-list-item', { 'void-click': () => props.onOpenSearch?.() })}
+                onClick={() => props.onOpenSearch?.()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.repeat) e.currentTarget.click();
+                  else pressOnSpace(e);
+                }}
               >
                 <svg class="sf-sidebar__feed-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="11" cy="11" r="7" />
                   <path d="M20 20l-4.05-4.05" />
                 </svg>
                 <span class="sf-sidebar__feed-label">Search messages</span>
-              </void-list-item>
+              </a>
             </Show>
             <Show when={props.onOpenLatestFeed}>
-              <void-list-item
-                class="sf-sidebar__feed-item"
-                interactive
-                title="Latest feed"
-                selected={props.latestFeedActive || undefined}
-                aria-current={props.latestFeedActive ? 'page' : undefined}
-                ref={voidEvents('void-list-item', { 'void-click': () => props.onOpenLatestFeed?.() })}
-              >
-                <svg class="sf-sidebar__feed-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M4 6h16M4 12h16M4 18h16" />
-                </svg>
-                <span class="sf-sidebar__feed-label">Latest feed</span>
-              </void-list-item>
+              <PageLink
+                view="feed"
+                label="Latest feed"
+                active={props.latestFeedActive}
+                onOpen={props.onOpenLatestFeed}
+                icon={
+                  <svg class="sf-sidebar__feed-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 6h16M4 12h16M4 18h16" />
+                  </svg>
+                }
+              />
             </Show>
-          </void-list>
+          </void-nav-links>
         </Show>
 
         <void-tabs
           class="sf-sidebar__tabs"
-          size="sm"
+          size="lg"
           activation="auto"
           value={activeTab()}
           ref={voidEvents('void-tabs', {
@@ -749,39 +792,37 @@ export function ChannelSidebar(props: SidebarProps) {
         </void-tabs>
 
         <Show when={props.onOpenStats || props.onOpenStorage}>
-          <void-list class="sf-sidebar__stats">
+          <void-nav-links class="sf-sidebar__stats" orientation="vertical">
             <Show when={props.onOpenStats}>
-              <void-list-item
-                class="sf-sidebar__feed-item sf-sidebar__stats-item"
-                interactive
-                title="Stats"
-                selected={props.statsActive || undefined}
-                aria-current={props.statsActive ? 'page' : undefined}
-                ref={voidEvents('void-list-item', { 'void-click': () => props.onOpenStats?.() })}
-              >
-                <svg class="sf-sidebar__feed-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M4 20v-6M12 20V4M20 20v-10" />
-                </svg>
-                <span class="sf-sidebar__feed-label">Stats</span>
-              </void-list-item>
+              <PageLink
+                view="stats"
+                label="Stats"
+                class="sf-sidebar__stats-item"
+                active={props.statsActive}
+                onOpen={props.onOpenStats}
+                icon={
+                  <svg class="sf-sidebar__feed-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M4 20v-6M12 20V4M20 20v-10" />
+                  </svg>
+                }
+              />
             </Show>
             <Show when={props.onOpenStorage}>
-              <void-list-item
-                class="sf-sidebar__feed-item sf-sidebar__storage-item"
-                interactive
-                title="Storage"
-                selected={props.storageActive || undefined}
-                aria-current={props.storageActive ? 'page' : undefined}
-                ref={voidEvents('void-list-item', { 'void-click': () => props.onOpenStorage?.() })}
-              >
-                <svg class="sf-sidebar__feed-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <ellipse cx="12" cy="5" rx="8" ry="3" />
-                  <path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
-                </svg>
-                <span class="sf-sidebar__feed-label">Storage</span>
-              </void-list-item>
+              <PageLink
+                view="storage"
+                label="Storage"
+                class="sf-sidebar__storage-item"
+                active={props.storageActive}
+                onOpen={props.onOpenStorage}
+                icon={
+                  <svg class="sf-sidebar__feed-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <ellipse cx="12" cy="5" rx="8" ry="3" />
+                    <path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
+                  </svg>
+                }
+              />
             </Show>
-          </void-list>
+          </void-nav-links>
         </Show>
       </void-stack>
     </nav>

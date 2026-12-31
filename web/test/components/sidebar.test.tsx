@@ -283,8 +283,11 @@ describe('ChannelSidebar', () => {
     expect(input.getAttribute('placeholder') ?? (input as any).placeholder).toBe('Filter channels');
     expect(input.getAttribute('aria-label')).toBe('Filter channels');
     expect([...el.querySelectorAll('.sf-sidebar__feed-label')].map((e) => e.textContent)).toEqual(['Decisions', 'Search messages', 'Latest feed']);
-    el.querySelector('.sf-sidebar__search-item')!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
-    expect(onOpenSearch).toHaveBeenCalledOnce();
+    const search = el.querySelector<HTMLElement>('.sf-sidebar__search-item')!;
+    expect(search.getAttribute('role')).toBe('button');
+    search.click();
+    for (const key of ['Enter', ' ']) search.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    expect(onOpenSearch).toHaveBeenCalledTimes(3);
   });
 
   it('shows urgent @mention badges on channels and unread badges on DMs', () => {
