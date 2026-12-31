@@ -345,9 +345,15 @@ func (h *Hub) clientSees(client *WSClient, polRel *policy.Reloader, store domain
 // broadcastAbout sends data, which reveals the named users, to every connected
 // client that may see all of them, except the clients of skipUser.
 func (h *Hub) broadcastAbout(data []byte, skipUser string, names ...string) {
+	h.broadcastAboutFor(func(string) []byte { return data }, skipUser, names...)
+}
+
+// broadcastAboutFor is broadcastAbout with the event that encode returns for each
+// receiving user. encode is called with the hub locked.
+func (h *Hub) broadcastAboutFor(encode func(username string) []byte, skipUser string, names ...string) {
 	send := func(client *WSClient) {
 		select {
-		case client.send <- data:
+		case client.send <- encode(client.username):
 		default:
 			h.metrics.RecordWSDrop()
 		}

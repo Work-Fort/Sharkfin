@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	sharkfinv1 "github.com/Work-Fort/Proto/gen/go/workfort/sharkfin/v1"
+	"github.com/charmbracelet/log"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
@@ -29,7 +31,8 @@ func (u userListEntry) MarshalJSON() ([]byte, error) {
 	return json.Marshal(c)
 }
 
-// presenceEntryFor builds the presence entry for one identity.
+// presenceEntryFor builds the presence entry for one identity as it really is,
+// also when the user appears offline: use profiles.presence for answers.
 func presenceEntryFor(hub *Hub, presence listenChecker, ident domain.Identity) *sharkfinv1.UserPresence {
 	e := &sharkfinv1.UserPresence{Username: ident.Username, Type: ident.Type, Connections: &sharkfinv1.PresenceConnections{}}
 	if hub == nil {
@@ -52,20 +55,22 @@ func presenceEntryFor(hub *Hub, presence listenChecker, ident domain.Identity) *
 
 // buildUserList renders user_list for active identities with unified online
 // status across /presence, /ws, and notification watchers.
-func buildUserList(hub *Hub, presence listenChecker, identities []domain.Identity) []userListEntry {
+func buildUserList(hub *Hub, presence listenChecker, profiles *profiles, identities []domain.Identity) []userListEntry {
 	list := []userListEntry{}
 	for _, ident := range identities {
 		if ident.IsDeactivated() {
 			continue
 		}
-		e := presenceEntryFor(hub, presence, ident)
+		e := profiles.presence(hub, presence, ident)
 		u := userListEntry{ChatUser: &sharkfinv1.ChatUser{
-			Username: e.Username,
-			Online:   e.Online,
-			Type:     e.Type,
-			State:    e.State,
-			WorkItem: e.WorkItem,
-			LastSeen: e.LastSeen,
+			Username:  e.Username,
+			Online:    e.Online,
+			Type:      e.Type,
+			State:     e.State,
+			WorkItem:  e.WorkItem,
+			LastSeen:  e.LastSeen,
+			AvatarRef: e.AvatarRef,
+			Status:    e.Status,
 		}}
 		if ident.Metadata != nil {
 			u.metadata = json.RawMessage(*ident.Metadata)
@@ -125,6 +130,12 @@ func (h *RESTHandler) handleListPresence(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "list identities failed", http.StatusInternalServerError)
 		return
 	}
+	profiles, err := loadProfiles(h.store, h.policy, view.caller.Username, time.Now())
+	if err != nil {
+		log.Error("rest: list profiles", "err", err)
+		http.Error(w, "list profiles failed", http.StatusInternalServerError)
+		return
+	}
 	var users []*sharkfinv1.UserPresence
 	for _, ident := range view.identities(identities) {
 		if ident.IsDeactivated() {
@@ -133,7 +144,7 @@ func (h *RESTHandler) handleListPresence(w http.ResponseWriter, r *http.Request)
 		if typeFilter != "" && ident.Type != typeFilter {
 			continue
 		}
-		e := presenceEntryFor(h.hub, h.presence, ident)
+		e := profiles.presence(h.hub, h.presence, ident)
 		if onlineFilter != nil && e.Online != *onlineFilter {
 			continue
 		}
@@ -155,13 +166,13 @@ func (h *RESTHandler) handleGetPresence(w http.ResponseWriter, r *http.Request) 
 	}
 	target := strings.TrimSpace(r.PathValue("target"))
 	if ident, err := h.store.GetIdentityByUsername(target); err == nil && ident != nil && !ident.IsDeactivated() && view.sees(*ident) {
-		writeJSON(w, http.StatusOK, presenceEntryFor(h.hub, h.presence, *ident))
+		h.writePresence(w, view, *ident, "")
 		return
 	}
 	slug := strings.TrimPrefix(target, "@")
 	if slug != target {
 		if ident, err := h.store.GetIdentityByUsername(slug); err == nil && ident != nil && !ident.IsDeactivated() && view.sees(*ident) {
-			writeJSON(w, http.StatusOK, presenceEntryFor(h.hub, h.presence, *ident))
+			h.writePresence(w, view, *ident, "")
 			return
 		}
 	}
@@ -186,8 +197,19 @@ func (h *RESTHandler) handleGetPresence(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "handle holder not found: @"+slug, http.StatusNotFound)
 		return
 	}
-	e := presenceEntryFor(h.hub, h.presence, *holder)
-	e.ResolvedHandle = g.Slug
+	h.writePresence(w, view, *holder, g.Slug)
+}
+
+// writePresence answers with the presence of ident as the viewer may see it.
+func (h *RESTHandler) writePresence(w http.ResponseWriter, view *directoryView, ident domain.Identity, handle string) {
+	profiles, err := loadProfile(h.store, h.policy, view.caller.Username, ident.ID, time.Now())
+	if err != nil {
+		log.Error("rest: get profile", "err", err)
+		http.Error(w, "get profile failed", http.StatusInternalServerError)
+		return
+	}
+	e := profiles.presence(h.hub, h.presence, ident)
+	e.ResolvedHandle = handle
 	writeJSON(w, http.StatusOK, e)
 }
 

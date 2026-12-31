@@ -48,6 +48,19 @@ type Hub struct {
 	metrics *Metrics
 	closed  atomic.Bool
 
+	// tellMu keeps the events about a user in the order of the changes they
+	// tell of. Lock it before mu.
+	tellMu sync.Mutex
+	// hidden are the users whom others were told are offline because they appear
+	// so; guarded by tellMu.
+	hidden map[string]bool
+	// awayMu keeps the auto-away settings here as they are stored. Lock it before
+	// tellMu.
+	awayMu     sync.Mutex
+	people     map[string]*personPresence // see user_presence.go
+	awayPolicy domain.AutoAwayPolicy
+	now        func() time.Time
+
 	live liveConns
 
 	cardFunctions cardFunctions
@@ -70,6 +83,9 @@ type WSClient struct {
 	disconnect   func() // closes the connection; nil in tests
 	tokenHash    string // of the session or API key it was opened with, if any
 	session      string // names this connection
+
+	notificationsOnly bool
+	lastInput         time.Time // last ui_activity; guarded by hub.mu
 
 	functionCalls atomic.Int32 // card function calls it waits for
 
@@ -94,6 +110,11 @@ func NewHub(bus domain.EventBus) *Hub {
 		watchers:    make(map[string]int),
 		lastWatcher: make(map[string]time.Time),
 		startedAt:   time.Now(),
+
+		hidden:     make(map[string]bool),
+		people:     make(map[string]*personPresence),
+		awayPolicy: domain.AutoAwayPolicy{DefaultTimeout: domain.DefaultAutoAwayTimeout},
+		now:        time.Now,
 
 		decisions: decisionsNotice{delay: decisionsNotifyDelay},
 	}
@@ -167,6 +188,7 @@ func (h *Hub) ClientCount() int {
 // Register adds a client connection to the hub. When it brings the user
 // online (or resets a pending "waking" state) a presence event is broadcast.
 func (h *Hub) Register(client *WSClient) {
+	h.personConnected(client)
 	h.mu.Lock()
 	conns := h.clients[client.username]
 	if conns == nil {
@@ -193,6 +215,7 @@ func (h *Hub) Unregister(client *WSClient) bool {
 	}
 	if _, ok := conns[client]; ok {
 		delete(conns, client)
+		h.personLeftLocked(client)
 		close(client.send)
 	}
 	if len(conns) == 0 {
@@ -215,6 +238,7 @@ func (h *Hub) detach(client *WSClient) {
 		return
 	}
 	delete(conns, client)
+	h.personLeftLocked(client)
 	if len(conns) == 0 {
 		delete(h.clients, client.username)
 		h.disconnectedLocked(client.username)
@@ -279,6 +303,9 @@ func (h *Hub) PresenceSnapshot(username string, presenceOnline bool) PresenceSna
 		Connections: conns,
 	}
 	st := h.states[username]
+	if snap.Online {
+		st = h.shownLocked(username, st)
+	}
 	// "waking" is meaningful while offline (a wake is in flight); every
 	// other state is only reported for online users.
 	if snap.Online || st.State == PresenceStateWaking {
@@ -762,19 +789,27 @@ func (h *Hub) BroadcastToRole(role string, data []byte, store domain.Store) {
 
 // BroadcastPresence sends a presence event to all connected clients. An
 // optional work item is included when non-empty. Offline events carry no
-// state, except "waking" (a wake is in flight for an offline user).
+// state, except "waking" (a wake is in flight for an offline user). Nothing is
+// sent about a user who appears offline, and a person may be away instead.
 func (h *Hub) BroadcastPresence(username string, online bool, state string, workItem ...string) {
 	wi := ""
 	if len(workItem) > 0 {
 		wi = workItem[0]
 	}
-	h.sendPresence(username, presencePayload(username, online, state, wi))
+	h.tellMu.Lock()
+	defer h.tellMu.Unlock()
+	h.tellPresence(username, online, state, wi)
 }
 
 // BroadcastIdentityType announces an admin's identity type change as a presence
 // event with the user's unchanged presence plus the new type.
 func (h *Hub) BroadcastIdentityType(e *sharkfinv1.UserPresence) {
+	h.tellMu.Lock()
+	defer h.tellMu.Unlock()
 	d := presencePayload(e.Username, e.Online, e.State, e.WorkItem)
+	if h.appearsOffline(e.Username) {
+		d = presencePayload(e.Username, false, "", "")
+	}
 	d.msg.Type = e.Type
 	h.sendPresence(e.Username, d)
 }

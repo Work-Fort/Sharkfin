@@ -318,6 +318,8 @@ func (s *Store) WipeAll() error {
 		"mention_groups",
 		"media_share_links",
 		"live_designs",
+		"user_profiles",
+		"auto_away_policy",
 		"attachments",
 		"attachment_prune_previews",
 		"attachment_prune_runs",
