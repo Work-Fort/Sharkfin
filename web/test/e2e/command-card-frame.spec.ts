@@ -115,12 +115,40 @@ const outside = (card: Locator) =>
       .map((c) => `${c.tagName}.${c.className} ${c.getBoundingClientRect().right} > ${right}`);
   });
 
+const footButtons = (card: Locator) => card.locator('.sf-command-card__foot void-button:visible');
+
+/** No button in the header, the note under the title on a phone, and the buttons in one row from the left, 8px apart. */
+async function expectHeadAndFoot(card: Locator, phone: boolean) {
+  await expect(card.locator('.sf-command-card__head void-button')).toHaveCount(0);
+  const box = async (sel: string) => (await card.locator(sel).boundingBox())!;
+  const [title, note, body] = [await box('.sf-command-card__title'), await box('.sf-command-card__note'), await box('.sf-command-card__body')];
+  if (phone) {
+    expect(note.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+    expect(Math.abs(note.x - title.x)).toBeLessThan(1);
+    expect(Math.abs(body.x - (await box('.sf-command-card-tile')).x)).toBeLessThan(1);
+  } else {
+    expect(note.y).toBeLessThan(title.y + title.height);
+  }
+  const buttons = await footButtons(card).evaluateAll((els) =>
+    els.map((el) => el.getBoundingClientRect()).map(({ x, y, width, height }) => ({ x, y, width, height })),
+  );
+  expect(Math.abs(buttons[0].x - body.x)).toBeLessThan(1);
+  for (const [i, b] of buttons.entries()) {
+    if (phone) expect(b.height).toBeCloseTo(44, 0);
+    if (!i) continue;
+    expect(b.y).toBeCloseTo(buttons[0].y, 0);
+    expect(b.x - buttons[i - 1].x - buttons[i - 1].width).toBeCloseTo(8, 0);
+  }
+}
+
 for (const [name, viewport, theme] of [
   ['desktop-dark', { width: 1440, height: 900 }, 'dark'],
   ['desktop-light', { width: 1440, height: 900 }, 'light'],
   ['phone-dark', { width: 390, height: 844 }, 'dark'],
+  ['phone-light', { width: 390, height: 844 }, 'light'],
 ] as const) {
   test(`SlashCommandCardsUseMessageFrameAndAlignedQuotas (${name})`, async ({ page }) => {
+    const phone = viewport.width < 640;
     await page.setViewportSize(viewport);
     const config = getConfig();
     const channel = await channelWith(config, 'card-frame', [config.aliceToken]);
@@ -133,7 +161,8 @@ for (const [name, viewport, theme] of [
     await expect(quotas.locator('.sf-command-card__title')).toHaveText('Quotas');
     await expect(quotas.locator('.sf-command-card__time')).toHaveText(/\d/);
     await expect(quotas.locator('.sf-command-card__note')).toHaveText('Only you can see this');
-    await expect(quotas.locator('.sf-command-card__foot void-button')).toHaveText(['Open Quotas', 'Refresh', 'Share to channel', 'Close']);
+    await expect(footButtons(quotas)).toHaveText(phone ? ['Open Quotas', '', 'Close'] : ['Open Quotas', 'Refresh', 'Share to channel', 'Close']);
+    await expectHeadAndFoot(quotas, phone);
     const rows = quotas.locator('.sf-meters__meter');
     await expect(rows.locator('.sf-meters__usage')).toHaveText(['22% used', '62% used', '9% used', '100% used', '18% used']);
     await expect(rows.locator('.sf-meters__state')).toHaveText(['Under pace', 'Over pace', 'Under pace', 'Limit reached', 'On pace']);
@@ -146,26 +175,22 @@ for (const [name, viewport, theme] of [
       expect(new Set(await xOf(rows, sel, edge)).size, sel).toBe(1);
     }
     expect(await outside(quotas)).toEqual([]);
-    // Close is filled with the text's colour, at the right end of the card, level with ×.
-    const close = quotas.locator('.sf-command-card__close');
-    const body = (await quotas.locator('.sf-command-card__body').boundingBox())!;
-    const closeBox = (await close.boundingBox())!;
-    expect(Math.abs(closeBox.x + closeBox.width - (body.x + body.width))).toBeLessThan(2);
-    const luma = await close.evaluate((el) => {
-      const ctx = document.createElement('canvas').getContext('2d')!;
-      return [getComputedStyle(el).backgroundColor, getComputedStyle(el).color].map((c) => {
-        ctx.fillStyle = c;
-        ctx.fillRect(0, 0, 1, 1);
-        return ctx.getImageData(0, 0, 1, 1).data[0];
-      });
-    });
-    expect(theme === 'dark' ? luma[0] - luma[1] : luma[1] - luma[0]).toBeGreaterThan(150);
     await shot(page, `quotas-${name}`);
 
-    // Both ways to close it.
-    await quotas.locator('.sf-command-card__dismiss').click();
-    await expect(cards(page)).toHaveCount(0);
-    await (await run(page, 'quotas')).locator('.sf-command-card__close').click();
+    // Refresh runs it again in place; on a phone it is in the three dots menu.
+    if (phone) {
+      await quotas.locator('.sf-command-card__more void-button').click();
+      await expect(quotas.locator('void-dropdown-menu-item:visible')).toHaveText(['Refresh', 'Share to channel']);
+      await shot(page, `quotas-menu-${name}`);
+      await quotas.locator('void-dropdown-menu-item', { hasText: 'Refresh' }).click();
+    } else {
+      await quotas.locator('.sf-command-card__refresh').click();
+    }
+    await expect.poll(() => page.evaluate(() => (window as any).__runs.filter((r: string) => r === 'quotas').length)).toBe(2);
+    await expect(cards(page)).toHaveCount(1);
+
+    // Close is the only way to close it.
+    await quotas.locator('.sf-command-card__close').click();
     await expect(cards(page)).toHaveCount(0);
 
     // A list, short facts, nothing found.
@@ -181,7 +206,8 @@ for (const [name, viewport, theme] of [
     const empty = await run(page, 'workitem');
     await expect(empty.locator('.sf-command-card__body')).toHaveText('No work item matches your search.');
     await expect(empty.locator('[role="alert"]')).toHaveCount(0);
-    await expect(empty.locator('.sf-command-card__foot void-button')).toHaveText(['Close']);
+    await expect(footButtons(empty)).toHaveText(['Close']);
+    for (const card of [roster, cluster, empty]) await expectHeadAndFoot(card, phone);
     await shot(page, `lists-facts-empty-${name}`);
     for (const card of [empty, cluster, roster]) await card.locator('.sf-command-card__close').click();
     await expect(cards(page)).toHaveCount(0);
@@ -194,13 +220,20 @@ for (const [name, viewport, theme] of [
     await expect.poll(() => page.evaluate(() => (window as any).__runs.filter((r: string) => r === 'broken').length)).toBe(2);
 
     // Shared: who shared it, its link, and no other control.
-    await (await run(page, 'quotas')).locator('.sf-command-card__share').click();
+    const toShare = await run(page, 'quotas');
+    if (phone) {
+      await toShare.locator('.sf-command-card__more void-button').click();
+      await toShare.locator('void-dropdown-menu-item', { hasText: 'Share to channel' }).click();
+    } else {
+      await toShare.locator('.sf-command-card__share').click();
+    }
     const shared = page.locator('.sf-msg').filter({ has: page.locator('.sf-command-card--snapshot') });
     await expect(shared).toHaveCount(1);
     await expect(shared.locator('.sf-command-card__note')).toContainText('Shared by alice');
     await expect(shared.locator('.sf-command-card-tile img')).toHaveCount(1);
     await expect(shared.locator('.sf-command-card void-button')).toHaveText(['Open Quotas']);
     await expect(shared.locator('.sf-msg__author')).toHaveCount(0);
+    await expectHeadAndFoot(shared, phone);
     await shot(page, `shared-and-failed-${name}`);
   });
 }

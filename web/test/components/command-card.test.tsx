@@ -192,7 +192,7 @@ describe('CommandCard /quotas', () => {
 
 describe('CommandCard ephemeral chrome', () => {
   const buttons = (el: Element) =>
-    [...el.querySelectorAll('.sf-command-card__foot void-button')].map((b) => b.textContent?.trim());
+    [...el.querySelectorAll('.sf-command-card__foot > void-button')].map((b) => b.textContent?.trim());
 
   it('shows Only you can see this, Refresh, Share and Close and calls them', () => {
     const onRefresh = vi.fn();
@@ -206,6 +206,26 @@ describe('CommandCard ephemeral chrome', () => {
     for (const [cls, fn] of [['refresh', onRefresh], ['share', onShare], ['close', onDismiss]] as const) {
       el.querySelector(`.sf-command-card__${cls}`)!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
       expect(fn).toHaveBeenCalledTimes(1);
+    }
+    expect(el.querySelector('.sf-command-card__head void-button')).toBeNull();
+  });
+
+  it('has Refresh and Share to channel in the phone menu too, and no menu without either', () => {
+    const onRefresh = vi.fn();
+    const onShare = vi.fn();
+    const card = (result: any) => renderInto(() => (
+      <CommandCard command="quotas" result={result} onRefresh={onRefresh} onDismiss={() => {}} onShare={onShare} />
+    ));
+    const items = (el: Element) => [...el.querySelectorAll('void-dropdown-menu-item')].map((i) => i.textContent?.trim());
+    const el = card(QUOTAS);
+    expect(items(el)).toEqual(['Refresh', 'Share to channel']);
+    for (const [value, fn] of [['refresh', onRefresh], ['share', onShare]] as const) {
+      el.querySelector('.sf-command-card__more')!.dispatchEvent(new CustomEvent('void-select', { detail: { value } }));
+      expect(fn).toHaveBeenCalledTimes(1);
+    }
+    expect(items(card({ ...QUOTAS, shareable: false }))).toEqual(['Refresh']);
+    for (const code of ['not_found', 'forbidden']) {
+      expect(card({ ok: false, code, message: 'x' }).querySelector('.sf-command-card__more')).toBeNull();
     }
   });
 
@@ -424,7 +444,7 @@ describe('CommandCard /armory', () => {
       <CommandCardRow id="a1" command="armory" result={{ ...ARMORY, shareable: true } as any} onRefresh={onRefresh} onDismiss={() => {}} onShare={onShare} />
     ));
     expect(el.querySelector('.sf-command-card__note')?.textContent?.trim()).toBe('Only you can see this');
-    expect([...el.querySelectorAll('.sf-command-card__foot void-button')].map((b) => b.textContent?.trim())).toEqual([
+    expect([...el.querySelectorAll('.sf-command-card__foot > void-button')].map((b) => b.textContent?.trim())).toEqual([
       'Open full Armory', 'Refresh', 'Close',
     ]);
     expect(el.querySelector('.sf-command-card__share')).toBeNull();
@@ -540,7 +560,7 @@ describe('CommandCard with a summary', () => {
     expect(link.textContent).toBe('Open Usage');
     link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
     expect(navigate).toHaveBeenCalledWith('/forts/home/usage');
-    expect([...el.querySelectorAll('.sf-command-card__foot void-button')].map((b) => b.textContent?.trim())).toEqual([
+    expect([...el.querySelectorAll('.sf-command-card__foot > void-button')].map((b) => b.textContent?.trim())).toEqual([
       'Open Usage', 'Refresh', 'Share to channel', 'Close',
     ]);
     const unshareable = renderInto(() => <CommandCard command="usage" result={{ ...USAGE, shareable: false }} onShare={noop} />);
@@ -592,7 +612,7 @@ describe('SlashCommandCardsUseMessageFrameAndAlignedQuotas', () => {
   const text = (el: Element, sel: string) => el.querySelector(sel)?.textContent?.replace(/\s+/g, ' ').trim();
   const md = (body: string, title = 'Agents'): MarkdownResult => ({ ok: true, kind: 'markdown', title, body });
 
-  it('frames a private card as a message from its app; × and Close both dismiss it', () => {
+  it('frames a private card as a message from its app; Close is the only control that dismisses it', () => {
     const onDismiss = vi.fn();
     const el = renderInto(() => (
       <CommandCardRow id="c" command="quotas" serviceLabel="Quotas" serviceIcon="/icons/quotas.svg" at={Date.UTC(2026, 11, 18, 9, 12)}
@@ -603,13 +623,11 @@ describe('SlashCommandCardsUseMessageFrameAndAlignedQuotas', () => {
     expect(text(el, '.sf-command-card__time')).toBe(formatLocalizedTimestamp('2026-12-18T09:12:00Z').replace(/\s+/g, ' '));
     expect(text(el, '.sf-command-card__note')).toBe('Only you can see this');
     expect(el.querySelector('.sf-command-card__note svg')).toBeTruthy();
-    const x = el.querySelector('.sf-command-card__head .sf-command-card__dismiss')!;
-    expect([x.textContent?.trim(), x.getAttribute('variant'), x.getAttribute('aria-label')]).toEqual(['×', 'ghost', 'Close']);
+    expect(el.querySelector('.sf-command-card__head void-button')).toBeNull();
     const close = el.querySelector('.sf-command-card__foot')!.lastElementChild!;
-    expect([close.textContent?.trim(), close.getAttribute('variant')]).toEqual(['Close', 'filled']);
-    click(el, '.sf-command-card__dismiss');
+    expect([close.textContent?.trim(), close.getAttribute('variant')]).toEqual(['Close', 'outline']);
     click(el, '.sf-command-card__close');
-    expect(onDismiss).toHaveBeenCalledTimes(2);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
   it('shows a monogram without an icon, for a broken one and for an unsafe one', () => {
@@ -699,7 +717,7 @@ describe('SlashCommandCardsUseMessageFrameAndAlignedQuotas', () => {
     const onRefresh = vi.fn();
     const card = (code: string, message: string) =>
       renderInto(() => <CommandCard command="workitem" result={{ ok: false, code, message }} onRefresh={onRefresh} onDismiss={() => {}} />);
-    const buttons = (el: Element) => [...el.querySelectorAll('.sf-command-card__foot void-button')].map((b) => b.textContent?.trim());
+    const buttons = (el: Element) => [...el.querySelectorAll('.sf-command-card__foot > void-button')].map((b) => b.textContent?.trim());
     const empty = card('not_found', 'No work item matches your search.');
     expect(text(empty, '.sf-command-card__title')).toBe('Work item');
     expect(text(empty, '.sf-command-card__body')).toBe('No work item matches your search.');

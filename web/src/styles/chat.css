@@ -3696,18 +3696,6 @@ void-compose-input-suggestions > void-option[active] {
   flex-wrap: wrap;
   column-gap: var(--void-space-sm);
   min-width: 0;
-  position: relative;
-}
-/* Room for the close button, which stays on the first line however the rest wraps. */
-.sf-command-card__head:has(.sf-command-card__dismiss) {
-  min-height: var(--void-control-height-sm, 1.75rem);
-  padding-inline-end: 2.5rem;
-}
-.sf-command-card__dismiss {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-end: 0;
-  font-size: var(--void-text-lg);
 }
 .sf-command-card__title {
   font-weight: 600;
@@ -3774,13 +3762,38 @@ void-compose-input-suggestions > void-option[active] {
   color: inherit;
   text-decoration: none;
 }
-/* The text's own colours, white on dark and black on light, not the accent.
-   Switch to Voidable's neutral filled button once it ships one (#workfort-design#719). */
-.sf-command-card__foot .sf-command-card__close {
-  margin-inline-start: auto;
-  background: var(--void-color-text);
-  border-color: var(--void-color-text);
-  color: var(--void-color-bg);
+.sf-command-card__more {
+  display: none;
+}
+.sf-command-card__more-icon {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+/* Phone: who can see it on a line of its own, the box as wide as the row, and one row of thumb-sized buttons. */
+@media (max-width: 640px) {
+  .sf-command-card__note {
+    flex-basis: 100%;
+  }
+  .sf-msg:has(> .sf-msg__gutter .sf-command-card-tile) {
+    --sf-msg-gutter: 2.25rem;
+  }
+  .sf-msg__gutter:has(.sf-command-card-tile) + .sf-msg__body .sf-command-card {
+    --sf-command-card-indent: calc(var(--sf-msg-gutter) + var(--void-space-sm));
+    margin-inline-start: calc(-1 * var(--sf-command-card-indent));
+  }
+  .sf-command-card__head {
+    padding-inline-start: var(--sf-command-card-indent, 0);
+  }
+  .sf-command-card__foot void-button {
+    --void-button-height: max(2.75rem, 44px);
+  }
+  .sf-command-card__refresh,
+  .sf-command-card__share {
+    display: none;
+  }
+  .sf-command-card__more {
+    display: inline-flex;
+  }
 }
 .sf-cmd-state {
   display: inline-flex;

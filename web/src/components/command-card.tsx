@@ -561,6 +561,41 @@ function ArmoryBody(props: { result: ArmoryResult; query: string; onQuery: (q: s
   );
 }
 
+/** Refresh and Share to channel on a phone, where the stylesheet shows this in place of their buttons. */
+function CardMenu(props: { onRefresh?: () => void; onShare?: () => void; loading?: boolean; sharing?: boolean }) {
+  return (
+    <void-dropdown-menu
+      class="sf-command-card__more"
+      ref={voidEvents('void-dropdown-menu', {
+        'void-select': (e) => {
+          if (e.detail?.value === 'refresh') props.onRefresh?.();
+          else if (e.detail?.value === 'share') props.onShare?.();
+        },
+      })}
+    >
+      <void-dropdown-menu-trigger>
+        <void-button variant="outline" aria-label="More options">
+          <svg class="sf-command-card__more-icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <circle cx="3" cy="8" r="1.5" />
+            <circle cx="8" cy="8" r="1.5" />
+            <circle cx="13" cy="8" r="1.5" />
+          </svg>
+        </void-button>
+      </void-dropdown-menu-trigger>
+      <void-dropdown-menu-content>
+        <Show when={props.onRefresh}>
+          <void-dropdown-menu-item value="refresh" disabled={props.loading || undefined}>Refresh</void-dropdown-menu-item>
+        </Show>
+        <Show when={props.onShare}>
+          <void-dropdown-menu-item value="share" disabled={props.sharing || props.loading || undefined}>
+            Share to channel
+          </void-dropdown-menu-item>
+        </Show>
+      </void-dropdown-menu-content>
+    </void-dropdown-menu>
+  );
+}
+
 export function CommandCard(props: CommandCardProps) {
   const ok = () => (props.result?.ok && props.result.kind !== 'navigate' ? props.result : null);
   /** Nothing found is an answer, not a failure. */
@@ -611,6 +646,8 @@ export function CommandCard(props: CommandCardProps) {
     renderCode: props.renderCode,
     onNavigateDeepLink: props.onNavigateDeepLink,
   });
+  /** A failure has Try again instead, which stays a button on a phone too. */
+  const canRefresh = () => !!props.onRefresh && !notFound() && !error();
   const refresh = () => props.onRefresh?.(armory() ? query() : undefined);
 
   return (
@@ -641,17 +678,6 @@ export function CommandCard(props: CommandCardProps) {
           </Show>
         </Show>
         {props.headerEnd}
-        <Show when={!props.snapshot && props.onDismiss}>
-          <void-button
-            size="sm"
-            variant="ghost"
-            class="sf-command-card__dismiss"
-            aria-label="Close"
-            ref={voidEvents('void-button', { 'void-click': () => props.onDismiss?.() })}
-          >
-            ×
-          </void-button>
-        </Show>
       </div>
       <div class="sf-command-card__body">
         <Switch>
@@ -739,9 +765,18 @@ export function CommandCard(props: CommandCardProps) {
                 {props.sharing ? 'Sharing…' : 'Share to channel'}
               </void-button>
             </Show>
+            <Show when={canRefresh() || canShare()}>
+              <CardMenu
+                onRefresh={canRefresh() ? refresh : undefined}
+                onShare={canShare() ? () => props.onShare?.() : undefined}
+                loading={props.loading}
+                sharing={props.sharing}
+              />
+            </Show>
             <Show when={props.onDismiss}>
+              {/* Switch to variant="inverse" once Voidable ships it (wi_250d2570). */}
               <void-button
-                variant="filled"
+                variant="outline"
                 class="sf-command-card__close"
                 ref={voidEvents('void-button', { 'void-click': () => props.onDismiss?.() })}
               >
