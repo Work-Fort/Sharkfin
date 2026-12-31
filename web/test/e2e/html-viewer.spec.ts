@@ -398,7 +398,7 @@ test.describe('HTML viewer', () => {
           } else if (size === 'phone') {
             // Cut in the middle, with something to read before the cut.
             expect(await start.evaluate((el) => el.scrollWidth > el.clientWidth), at).toBe(true);
-            expect((await box(start)).width, at).toBeGreaterThan(24);
+            expect((await box(start)).width, at).toBeGreaterThan(40);
           }
 
           for (const button of [

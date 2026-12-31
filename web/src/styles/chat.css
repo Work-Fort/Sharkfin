@@ -1937,6 +1937,12 @@ void-image > :is(void-image-header, void-image-caption) {
   .sf-viewer-header__who:has(> .sf-viewer-header__file) > .sf-viewer-header__time {
     display: none;
   }
+  /* Voidable's small size, so that a long name has room for its start and its ending. */
+  .sf-viewer-header:has(.sf-viewer-header__file) > void-avatar {
+    inline-size: 1.75rem;
+    block-size: 1.75rem;
+    font-size: var(--void-text-xs);
+  }
 }
 
 /* A file that came without its size gets a frame that stays the same once it has loaded. */
