@@ -147,6 +147,8 @@ export interface CommandCardMetadata {
 /** User from user_list response. */
 export interface User {
   username: string;
+  /** The name to show for the user (`display_name`); absent when the server doesn't send one. */
+  displayName?: string;
   online: boolean;
   type: string;
   state?: PresenceState;

@@ -365,27 +365,24 @@ for (const theme of ['dark', 'light']) {
 
     const rows = card.locator('.sf-armory__app');
     await expect(rows).toHaveCount(5);
-    await expect(rows.nth(0).locator('img.sf-armory__icon')).toHaveJSProperty('complete', true);
-    expect(await rows.nth(0).locator('img.sf-armory__icon').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
+    await expect(rows.nth(0).locator('.sf-command-card-tile img')).toHaveJSProperty('complete', true);
+    expect(await rows.nth(0).locator('.sf-command-card-tile img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBeGreaterThan(0);
     // A broken icon falls back to a monogram; unsafe and data: icons never load.
-    await expect(rows.nth(2).locator('void-avatar')).toHaveAttribute('initials', 'SR');
+    await expect(rows.nth(2).locator('.sf-command-card-tile')).toHaveText('SR');
     await expect(rows.nth(2).locator('img')).toHaveCount(0);
     await expect(rows.nth(3).locator('img')).toHaveCount(0);
-    await expect(rows.nth(3).locator('void-avatar')).toHaveAttribute('initials', 'LP');
+    await expect(rows.nth(3).locator('.sf-command-card-tile')).toHaveText('LP');
     await expect(rows.nth(4).locator('img')).toHaveCount(0);
-    await expect(rows.nth(1).locator('void-avatar')).toHaveAttribute('initials', 'A');
+    await expect(rows.nth(1).locator('.sf-command-card-tile')).toHaveText('A');
 
     // Row states: Open, headless Installed, Equip, disabled Equip.
     await expect(rows.nth(0).locator('.sf-armory__action')).toHaveText('Open');
     await expect(rows.nth(1).locator('.sf-armory__status')).toHaveText('Installed');
     await expect(rows.nth(1).locator('.sf-armory__action')).toHaveCount(0);
     await expect(rows.nth(2).locator('.sf-armory__action')).toHaveText('Equip');
-    await expect(rows.nth(2).locator('.sf-armory__cmd')).toHaveText(['/render', '/cut']);
-    await expect(rows.nth(2).locator('.sf-armory__cmd').first()).toHaveAttribute('title', '/render <episode> — Render a cut');
-    await expect(rows.nth(4).locator('.sf-armory__cmds')).toHaveCount(0);
     await expect(rows.nth(3).locator('.sf-armory__action')).toHaveAttribute('disabled', '');
     await expect(rows.nth(3).locator('.sf-armory__reason')).toHaveText('Needs Scope v0.30 or later');
-    await expect(rows.nth(1).locator('.sf-armory__version')).toHaveText('v0.3.0');
+    await expect(rows.nth(1).locator('.sf-armory__meta')).toHaveText('v0.3.0 by Kazatronics');
 
     // No horizontal overflow at the chat's width.
     expect(await card.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
@@ -402,19 +399,18 @@ for (const theme of ['dark', 'light']) {
       '/forts/home/armory',
     ]);
 
-    // Live search (by command name too) and category chips.
+    // Live search (by command name too) and categories.
     const search = card.locator('.sf-armory__search input');
     await search.fill('render');
     await expect(rows).toHaveCount(1);
     await expect(rows.first().locator('.sf-armory__name')).toHaveText('Show Runner');
     await search.fill('');
-    await card.locator('.sf-armory__chip', { hasText: 'Ops' }).click();
-    await expect(card.locator('.sf-armory__chip', { hasText: 'Ops' })).toHaveAttribute('aria-pressed', 'true');
+    await card.locator('.sf-armory__category select').selectOption('Ops');
     await expect(rows).toHaveCount(2);
     await search.fill('zzz');
     await expect(card.locator('.sf-armory__empty')).toHaveText('No matching apps.');
     await search.fill('');
-    await card.locator('.sf-armory__chip', { hasText: 'All' }).click();
+    await card.locator('.sf-armory__category select').selectOption('All categories');
     await expect(rows).toHaveCount(5);
 
     // Refresh re-runs with the search typed in the card and shows Show Runner equipped.

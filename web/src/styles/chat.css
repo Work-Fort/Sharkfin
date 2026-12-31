@@ -3791,6 +3791,10 @@ void-compose-input-suggestions > void-option[active] {
   inline-size: 1rem;
   block-size: 1rem;
 }
+/* As far from the row's highlight below its button as the tile is above. */
+.sf-msg:has(> .sf-msg__body .sf-command-card--snapshot) {
+  padding-block-end: var(--void-space-sm);
+}
 /* Phone: who can see it on a line of its own, the box as wide as the row, and one row of thumb-sized buttons. */
 @media (max-width: 640px) {
   .sf-command-card__note {
@@ -3815,6 +3819,9 @@ void-compose-input-suggestions > void-option[active] {
   }
   .sf-command-card__more {
     display: inline-flex;
+  }
+  .sf-command-card__more void-dropdown-menu-item {
+    min-block-size: max(2.75rem, 44px);
   }
 }
 .sf-cmd-state {
@@ -3962,6 +3969,8 @@ void-compose-input-suggestions > void-option[active] {
 .sf-command-card__facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(var(--sf-facts-rows), auto);
+  grid-auto-flow: column;
   gap: var(--void-space-sm) 3rem;
   margin: 0;
 }
@@ -3985,60 +3994,47 @@ void-compose-input-suggestions > void-option[active] {
 @container (max-width: 30rem) {
   .sf-command-card__facts {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-flow: row;
   }
-}
-.sf-armory {
-  display: flex;
-  flex-direction: column;
-  gap: var(--void-space-sm);
-  min-width: 0;
 }
 .sf-armory__controls {
   display: flex;
-  flex-direction: column;
-  gap: var(--void-space-xs);
+  gap: var(--void-space-sm);
   min-width: 0;
 }
 .sf-armory__search {
-  width: 100%;
+  flex: 1 1 auto;
   min-width: 0;
 }
-.sf-armory__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--void-space-xs);
+.sf-armory__category {
+  flex: 0 1 12rem;
+  min-width: 0;
 }
 .sf-armory__apps {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
 }
 .sf-armory__app {
   display: flex;
-  align-items: flex-start;
-  gap: var(--void-space-sm);
-  padding-block: var(--void-space-xs);
+  align-items: center;
+  gap: var(--void-space-md);
+  padding-block: var(--void-space-md);
   min-width: 0;
+}
+.sf-armory__app:last-child {
+  padding-block-end: 0;
 }
 .sf-armory__app + .sf-armory__app {
   border-top: 1px solid var(--void-color-border);
 }
-.sf-armory__figure {
+.sf-armory__app .sf-command-card-tile {
   flex: none;
-  display: flex;
-  width: 2rem;
-  height: 2rem;
-  align-items: center;
-  justify-content: center;
-}
-.sf-armory__icon {
-  display: block;
-  width: 2rem;
-  height: 2rem;
-  object-fit: contain;
-  border-radius: var(--void-radius-sm, 4px);
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-top: 0;
+  font-size: var(--void-text-sm);
 }
 .sf-armory__main {
   flex: 1 1 auto;
@@ -4046,53 +4042,46 @@ void-compose-input-suggestions > void-option[active] {
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-.sf-armory__identity {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--void-space-xs);
-  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .sf-armory__name {
-  font-size: var(--void-text-sm);
   font-weight: 600;
-  color: var(--void-color-text);
-  overflow-wrap: anywhere;
-}
-.sf-armory__version {
-  font-size: var(--void-text-xs);
-  font-family: var(--void-font-mono);
-  color: var(--void-color-text-secondary);
 }
 .sf-armory__tagline {
-  font-size: var(--void-text-sm);
-  color: var(--void-color-text);
-  overflow-wrap: anywhere;
+  color: var(--void-color-text-secondary);
 }
 .sf-armory__meta,
 .sf-armory__reason {
-  font-size: var(--void-text-xs);
-  color: var(--void-color-text-muted);
-  overflow-wrap: anywhere;
-}
-.sf-armory__cmds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--void-space-xs);
-  padding-top: 2px;
-}
-.sf-armory__cmd {
-  font-family: var(--void-font-mono);
+  font-size: var(--void-text-sm);
+  color: var(--void-color-text-secondary);
 }
 .sf-armory__side {
   flex: none;
   display: flex;
   align-items: center;
+  gap: var(--void-space-md);
 }
 .sf-armory__empty {
-  font-size: var(--void-text-sm);
-  padding-block: var(--void-space-xs);
+  padding-block-start: var(--void-space-md);
+}
+/* Narrow: the category under the search, and the state above its button, which leaves the text more room. */
+@container (max-width: 30rem) {
+  .sf-armory__controls {
+    flex-direction: column;
+  }
+  .sf-armory__category {
+    flex-basis: auto;
+  }
+  .sf-armory__side {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--void-space-sm);
+  }
+}
+@media (max-width: 640px) {
+  .sf-armory__action {
+    --void-button-height: max(2.75rem, 44px);
+  }
 }
 .sf-armory__store a {
   color: inherit;
