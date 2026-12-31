@@ -58,6 +58,7 @@ const measure = (page: Page) =>
       paddings: [style.paddingLeft, style.paddingRight],
       pane: el.clientWidth,
       image: el.querySelector('void-image')!.getBoundingClientRect().width,
+      body: el.querySelector('.sf-msg__files')!.getBoundingClientRect().width,
       sideways: el.scrollWidth - el.clientWidth,
     };
   }, COLUMN);
@@ -104,8 +105,10 @@ for (const mount of ['standalone', 'scope'] as const) {
       expect(m.free, 'no gutter beside the text').toBeLessThanOrEqual(12);
       expect(m.paddings[0], 'the same padding on both sides').toBe(m.paddings[1]);
       expect(m.sideways).toBe(0);
-      // As wide as its share, unless its height is what limits it.
-      expect(Math.abs(m.image - Math.min(0.8 * m.pane, 0.3 * height * 1.6))).toBeLessThanOrEqual(4);
+      // The message's body has the pane but for the avatar's column and the paddings.
+      expect(m.body).toBeGreaterThanOrEqual(m.pane - 7 * (m.column / COLUMN));
+      // As wide as its share, unless the body or its height is what limits it.
+      expect(Math.abs(m.image - Math.min(0.8 * m.pane, m.body, 0.3 * height * 1.6))).toBeLessThanOrEqual(4);
       await expectFloatingBar(page);
       await shoot(page, `pane-${mount}-${width}x${height}`);
     });

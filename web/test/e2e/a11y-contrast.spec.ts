@@ -90,14 +90,17 @@ async function textContrastFailures(page: Page, rootSelector = 'body') {
   }, rootSelector);
 }
 
-/** WCAG 1.4.11: the active row's border against the surface around it. */
+/** WCAG 1.4.11: the active row's border, or else its leading bar, against the surface around it. */
 async function indicator(page: Page, rowSelector: string) {
   return page.locator(rowSelector).first().evaluate((el) => {
     const { rgba, over, parentOf, bgOf, ratio, hex } = window.__color;
     const style = getComputedStyle(el);
     const surface = bgOf(parentOf(el));
-    const width = Math.max(parseFloat(style.borderTopWidth), parseFloat(style.outlineStyle === 'none' ? '0' : style.outlineWidth));
-    const color = parseFloat(style.borderTopWidth) > 0 ? style.borderTopColor : style.outlineColor;
+    // Computed as "<color> <x> <y> <blur> <spread> inset".
+    const bar = style.boxShadow.match(/^(.+?\)|\S+) (\d[\d.]*)px 0px 0px 0px inset$/);
+    const border = parseFloat(style.borderTopWidth);
+    const width = Math.max(border, bar ? parseFloat(bar[2]) : 0);
+    const color = border > 0 ? style.borderTopColor : (bar?.[1] ?? 'transparent');
     const line = over(rgba(color), surface);
     return {
       width,

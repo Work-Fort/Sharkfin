@@ -35,7 +35,7 @@ describe('sidebar width persistence', () => {
   });
 
   it('ranges from 180 to 480 px, like the sidebar in Scope', () => {
-    expect([MIN_SIDEBAR_WIDTH, DEFAULT_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH]).toEqual([180, 240, 480]);
+    expect([MIN_SIDEBAR_WIDTH, DEFAULT_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH]).toEqual([180, 264, 480]);
   });
 
   it('clamps values within configured bounds', () => {

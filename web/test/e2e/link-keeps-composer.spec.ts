@@ -53,7 +53,7 @@ async function reply(page: Page, room: Room): Promise<void> {
 }
 
 async function viewFromFeed(page: Page, room: Room): Promise<void> {
-  await page.locator('void-list-item').filter({ hasText: 'Latest feed', visible: true }).click();
+  await page.getByRole('link', { name: 'Latest feed' }).filter({ visible: true }).click();
   await expect(page.locator('.sf-feed__header')).toBeVisible();
   const msg = message(page, room);
   await msg.hover();

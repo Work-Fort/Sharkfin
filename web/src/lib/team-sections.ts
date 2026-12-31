@@ -4,6 +4,7 @@ import type { Channel, ChannelTeam } from '@workfort/sharkfin-client';
 import {
   compareNames,
   flattenChannelTree,
+  rankChildren,
   rankStarredChannels,
   remainingChannels,
   sidebarChannelOrder,
@@ -128,6 +129,22 @@ export function defaultChannels(channels: Channel[], { unreads, active }: ListSt
     }
   }
   return channels.filter((ch) => keep.has(ch.name));
+}
+
+/**
+ * The sub-channels the sidebar lists together with this one, in the reader's order; empty when it can't be sorted
+ * there: it is starred, has no sibling, or its parent is not listed above it. Channels behind "Show N more channels"
+ * are left out, so that a move is always past a row the reader sees.
+ */
+export function sortableSiblings(channels: Channel[], ch: Channel, state: ListState, order?: ChildOrder): Channel[] {
+  if (!ch.uuid || !ch.parentUuid) return [];
+  const remaining = remainingChannels(channels);
+  const listed = needsTeamSections(channels)
+    ? defaultChannels(remaining.filter((c) => teamKeyOf(c) === teamKeyOf(ch)), state)
+    : remaining;
+  if (!listed.includes(ch) || !listed.some((c) => c.name === ch.parentName)) return [];
+  const siblings = listed.filter((c) => c.parentName === ch.parentName);
+  return siblings.length > 1 ? rankChildren(siblings, order) : [];
 }
 
 /** For memos of lists: whether two have the same items in the same order. */

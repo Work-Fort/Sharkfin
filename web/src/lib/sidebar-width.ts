@@ -3,7 +3,7 @@
 import { patchPreferences, readPreferences, watchPreferences } from './preferences';
 
 export const SIDEBAR_WIDTH_KEY = 'sharkfin:sidebar-width';
-export const DEFAULT_SIDEBAR_WIDTH = 240;
+export const DEFAULT_SIDEBAR_WIDTH = 264;
 export const MIN_SIDEBAR_WIDTH = 180;
 export const MAX_SIDEBAR_WIDTH = 480;
 

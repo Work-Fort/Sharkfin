@@ -31,6 +31,7 @@ import { getCommandStore } from '../stores/commands';
 import { OfflineStart } from './pending-messages';
 import { connectionProblem } from '../lib/session-identity';
 import type { Outbox } from '../stores/outbox';
+import { CreateChannelDialog, type NewChannelOptions } from './create-channel-dialog';
 import { InviteDialog } from './invite-dialog';
 import { RenameChannelDialog } from './rename-channel-dialog';
 import { SetTeamDialog } from './set-team-dialog';
@@ -47,7 +48,7 @@ import { QuickSwitcher } from './quick-switcher';
 import { SearchDialog } from './search-dialog';
 import { rankDms, unreadLookup } from '../lib/channel-rank';
 import { channelLabel, channelLabelOf } from '../lib/channel-tree';
-import { availableTeams, teamChannelOrder } from '../lib/team-sections';
+import { availableTeams, sortableSiblings, teamChannelOrder } from '../lib/team-sections';
 import type { createFeedStore, FeedFilter } from '../stores/feed';
 
 type FeedStore = ReturnType<typeof createFeedStore>;
@@ -195,6 +196,9 @@ function ChatContent(props: { route?: string; username?: string }) {
   const pageActive = () => feedActive() || statsActive() || storageActive() || decisionsActive();
   const readCursors = () =>
     (stores as { readCursors?: { cursors: () => import('@workfort/sharkfin-client').ReadCursor[] } }).readCursors?.cursors() ?? [];
+  /** The parent of the sub-channel being created. It stays set while the dialog closes. */
+  const [subChannelParent, setSubChannelParent] = createSignal<Channel | null>(null);
+  const [subChannelOpen, setSubChannelOpen] = createSignal(false);
   const [inviteOpen, setInviteOpen] = createSignal(false);
   const [renameOpen, setRenameOpen] = createSignal(false);
   const [teamOpen, setTeamOpen] = createSignal(false);
@@ -876,6 +880,25 @@ function ChatContent(props: { route?: string; username?: string }) {
     return ch && !ch.parentName ? availableTeams(channels.channels(), channels.myTeams?.()) : [];
   });
   const hasSubChannels = createMemo(() => channels.channels().some((c) => c.parentName === channels.activeChannel()));
+  /** The active sub-channel among those it can be sorted with; empty when it can't be. */
+  const siblings = createMemo(() => {
+    const ch = activeChannelObj();
+    if (!ch || !stores.sidebarOrder) return [];
+    const state = { unreads: unreadLookup(unreadStore?.unreads?.() ?? []), active: ch.name };
+    return sortableSiblings(channels.channels(), ch, state, stores.sidebarOrder.childOrder);
+  });
+  /** Moves the active sub-channel past the sibling before or after it; undefined when there is none. */
+  const siblingMove = (step: -1 | 1) => {
+    const ch = activeChannelObj();
+    const target = ch && siblings()[siblings().indexOf(ch) + step]?.uuid;
+    if (!target) return undefined;
+    return () => void stores.sidebarOrder.move(ch.parentUuid!, ch.uuid!, target, step < 0 ? 'before' : 'after');
+  };
+  const orderReset = () => {
+    const parent = siblings()[0]?.parentUuid;
+    if (!parent || stores.sidebarOrder.childOrder(parent).length === 0) return undefined;
+    return () => void stores.sidebarOrder.reset(parent);
+  };
   const isArchivedChannel = createMemo(() => Boolean(activeChannelObj()?.archived));
   const activeDMObj = () => channels.dms().find((d) => d.channel === channels.activeChannel());
   const isActiveDM = createMemo(() => Boolean(activeDMObj()));
@@ -1019,6 +1042,19 @@ function ChatContent(props: { route?: string; username?: string }) {
     // The channel.updated event refreshes the list, here and in other sessions.
     await getClient().setChannelTeam(ref, slug);
     setTeamOpen(false);
+  }
+
+  function openNewSubChannel() {
+    setSubChannelParent(activeChannelObj() ?? null);
+    setSubChannelOpen(true);
+  }
+
+  // Rejects when the server refuses: the dialog stays open and says why.
+  async function handleCreateSubChannel(name: string, isPublic: boolean, opts: NewChannelOptions) {
+    const created = await getClient().createChannel(name, isPublic, opts);
+    setSubChannelOpen(false);
+    channels.refreshChannels().catch(() => {});
+    channels.setActiveChannel(created?.name || name);
   }
 
   async function handleMove(parent: string) {
@@ -1215,6 +1251,10 @@ function ChatContent(props: { route?: string; username?: string }) {
               notifyCritical={(activeDMObj() ?? activeChannelObj())?.notifyCritical}
               onNotifyChange={isActiveDM() ? undefined : (level) => saveNotify(level)}
               onCriticalChange={(critical) => saveNotify(undefined, critical)}
+              onNewSubChannel={activeChannelObj() && !activeChannelObj()?.parentName ? openNewSubChannel : undefined}
+              onMoveUp={siblingMove(-1)}
+              onMoveDown={siblingMove(1)}
+              onResetOrder={orderReset()}
               onInvite={() => setInviteOpen(true)}
               onRename={() => setRenameOpen(true)}
               onSetTeam={teamChoices().length > 0 ? () => setTeamOpen(true) : undefined}
@@ -1395,6 +1435,16 @@ function ChatContent(props: { route?: string; username?: string }) {
             {(design) => <LiveDesignPane design={design()} designs={stores.liveDesigns} refreshLink={stores.attachmentLinks?.refresh} />}
           </Show>
         </div>
+        <Show when={subChannelParent()}>
+          {(parent) => (
+            <CreateChannelDialog
+              open={subChannelOpen()}
+              parentChannel={parent()}
+              onCreate={handleCreateSubChannel}
+              onClose={() => setSubChannelOpen(false)}
+            />
+          )}
+        </Show>
         <InviteDialog
           channel={channels.activeChannel()}
           users={users.users()}

@@ -9,6 +9,7 @@ import {
   OTHER_CHANNELS,
   ownTeamIds,
   reuseNodes,
+  sortableSiblings,
   sumUnreads,
   teamChannelOrder,
   teamSections,
@@ -172,5 +173,36 @@ describe('teamChannelOrder with sorted sub-channels', () => {
     ]);
     const order = (parent: string) => (parent === 'two' ? ['two-b', 'two-a'] : []);
     expect(teamChannelOrder(list, [], order).map((c) => c.name)).toEqual(['one', 'one-a', 'one-b', 'two', 'two-b', 'two-a']);
+  });
+});
+
+describe('sortableSiblings', () => {
+  const ch = (name: string, over: Partial<Channel> = {}): Channel => ({ uuid: `u-${name}`, name, public: true, member: true, ...over });
+  const child = (name: string, over: Partial<Channel> = {}) => ch(`film-${name}`, { parentName: 'film', parentUuid: 'u-film', ...over });
+  const film = ch('film');
+  const [cast, edit, music] = [child('cast'), child('edit'), child('music')];
+  const of = (channels: Channel[], c: Channel, order?: () => string[]) => names(sortableSiblings(channels, c, state([], c.name), order));
+
+  it("lists the sub-channels of the same parent in the reader's order", () => {
+    const all = [film, music, edit, cast, ch('other')];
+    expect(of(all, edit)).toEqual(['film-cast', 'film-edit', 'film-music']);
+    expect(of(all, edit, () => ['u-film-music'])).toEqual(['film-music', 'film-cast', 'film-edit']);
+  });
+
+  it('is empty where the sidebar has no order menu', () => {
+    expect(of([film, cast, edit], film)).toEqual([]);
+    expect(of([film, cast], cast)).toEqual([]);
+    expect(of([cast, edit], cast), 'parent not visible').toEqual([]);
+    expect(of([{ ...film, starred: true }, cast, edit], cast), 'parent starred').toEqual([]);
+    const starred = child('cast', { starred: true });
+    expect(of([film, starred, edit, music], starred)).toEqual([]);
+    expect(of([film, starred, edit, music], edit)).toEqual(['film-edit', 'film-music']);
+  });
+
+  it('leaves out siblings behind "Show more channels" of a team', () => {
+    const team = { id: 't1', slug: 'studio', name: 'Studio' };
+    const inTeam = (c: Channel, over: Partial<Channel> = {}): Channel => ({ ...c, team, ...over });
+    const [a, b, c] = [inTeam(cast), inTeam(edit, { member: false }), inTeam(music)];
+    expect(of([inTeam(film), a, b, c, ch('lobby')], a)).toEqual(['film-cast', 'film-music']);
   });
 });

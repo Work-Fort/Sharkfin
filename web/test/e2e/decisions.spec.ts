@@ -87,7 +87,7 @@ for (const host of ['standalone', 'scope'] as const) {
     }
     await expect(badge(page)).toHaveText('2');
     // Above everything else in the sidebar.
-    await expect(page.locator('.sf-sidebar__feed void-list-item:visible').first()).toContainText('Decisions');
+    await expect(page.locator('.sf-sidebar__feed > a:visible').first()).toContainText('Decisions');
     await shots(page, `${host}-1-badge`, true);
 
     await entry(page).click();

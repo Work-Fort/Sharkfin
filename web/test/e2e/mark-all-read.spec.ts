@@ -110,7 +110,7 @@ test('Latest feed keeps badges until Shift+Escape clears them', async ({ page })
   const badges = (name: string) =>
     page.locator(`void-list-item[data-channel="${name}"]:not([data-section="mentions"] *)`).filter({ visible: true }).locator('void-badge');
   await expect(page.locator('.sf-main__channel-name')).toContainText(HOME);
-  await page.locator('void-list-item').filter({ hasText: 'Latest feed', visible: true }).click();
+  await page.getByRole('link', { name: 'Latest feed' }).filter({ visible: true }).click();
   await expect(page.locator('.sf-feed__header')).toBeVisible();
 
   const admin = await session(daemonAddr, adminToken);

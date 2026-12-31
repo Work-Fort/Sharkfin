@@ -216,7 +216,8 @@ test('dragging sorts sub-channels and opens none; Escape and other places change
 });
 
 test('dragging to the edge of the list scrolls it to sub-channels out of view', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 520 });
+  // Low, yet with room between the strips at the list's top and bottom that scroll it.
+  await page.setViewportSize({ width: 1280, height: 548 });
   await open(page);
   const list = page.locator('.sf-standalone__sidebar void-tabs-content[value="channels"]');
   // The last sub-channel at the bottom of the list, however many channels of other specs follow it.

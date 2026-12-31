@@ -6,10 +6,20 @@ import { ChannelSidebar } from '../../src/components/sidebar';
 import { MessageArea } from '../../src/components/message-area';
 
 const isSelected = (el: Element) => Boolean((el as any).selected) || el.hasAttribute('selected');
+const isCurrent = (el: Element) => el.getAttribute('aria-current') === 'page';
 const selectedChannelRows = (root: Element) => [...root.querySelectorAll('.sf-channel-item, .sf-dm-item')].filter(isSelected);
+
+/** Clicks a page link, which must not load the page anew. */
+function pressEntry(el: Element) {
+  const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+  el.dispatchEvent(click);
+  expect(click.defaultPrevented).toBe(true);
+}
 
 function renderInto(component: () => any) {
   const container = document.createElement('div');
+  // In the document: Solid listens for clicks there.
+  document.body.append(container);
   render(component, container);
   return container;
 }
@@ -57,7 +67,7 @@ describe('Latest feed sidebar entry', () => {
     expect(badge.textContent!.trim()).toBe('3');
     expect(badge.getAttribute('color')).toBe('error');
     expect(badge.getAttribute('variant')).toBe('filled');
-    el.querySelector('.sf-sidebar__decisions-item')!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    pressEntry(el.querySelector('.sf-sidebar__decisions-item')!);
     expect(onOpen).toHaveBeenCalledTimes(1);
 
     const none = show(0, true);
@@ -85,12 +95,11 @@ describe('Latest feed sidebar entry', () => {
       />
     ));
     const feed = el.querySelector('.sf-sidebar__feed-item')!;
-    expect(isSelected(feed)).toBe(true);
-    expect(feed.getAttribute('aria-current')).toBe('page');
+    expect(isCurrent(feed)).toBe(true);
     expect(selectedChannelRows(el).length).toBe(0);
     expect(el.querySelectorAll('[aria-current="page"]').length).toBe(1);
 
-    feed.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    pressEntry(feed);
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
@@ -102,7 +111,7 @@ describe('Latest feed sidebar entry', () => {
         onOpenLatestFeed={() => {}}
       />
     ));
-    expect(isSelected(el.querySelector('.sf-sidebar__feed-item')!)).toBe(false);
+    expect(isCurrent(el.querySelector('.sf-sidebar__feed-item')!)).toBe(false);
     expect(selectedChannelRows(el).length).toBe(1);
   });
 });
@@ -152,10 +161,18 @@ describe('Stats sidebar entry', () => {
     const el = entry({ onOpenStats: open });
     const item = el.querySelector('.sf-sidebar__stats-item')!;
     expect(item.textContent).toContain('Stats');
-    const items = el.querySelectorAll('void-list-item');
+    const items = el.querySelectorAll('void-list-item, .sf-sidebar__feed-item');
     expect(items[items.length - 1]).toBe(item);
-    item.dispatchEvent(new CustomEvent('void-click'));
+    pressEntry(item);
     expect(open).toHaveBeenCalledOnce();
+    // Space as well as the Enter a link has, and a modified click stays with the browser.
+    const space = new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true });
+    item.dispatchEvent(space);
+    expect(space.defaultPrevented).toBe(true);
+    expect(open).toHaveBeenCalledTimes(2);
+    item.addEventListener('click', (e) => e.preventDefault());
+    item.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }));
+    expect(open).toHaveBeenCalledTimes(2);
   });
 
   it('is the only selected item while the page is shown', () => {

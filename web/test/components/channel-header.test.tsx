@@ -127,6 +127,38 @@ describe('ChannelHeader', () => {
     expect(labels(header({ archived: true }))).toEqual([]);
   });
 
+  it('ChannelHeaderMenuIncludesNewSubChannelAndSubChannelOrder', () => {
+    const on = { onNewSubChannel: vi.fn(), onMoveUp: vi.fn(), onMoveDown: vi.fn(), onResetOrder: vi.fn(), onRename: vi.fn(), onArchive: vi.fn() };
+    const header = (over: object) =>
+      renderInto(() => <ChannelHeader name="ops" isPublic={true} onRename={on.onRename} onArchive={on.onArchive} can={() => true} {...over} />);
+    /** The menu's items in order, with "|" for the line. */
+    const layout = (el: HTMLElement) => {
+      channelActions(el);
+      return Array.from(el.querySelectorAll('void-menu-item, void-menu void-divider')).map((i) =>
+        i.localName === 'void-divider' ? '|' : i.textContent?.trim(),
+      );
+    };
+
+    const top = header({ onNewSubChannel: on.onNewSubChannel });
+    expect(layout(top)).toEqual(['New sub-channel', '|', 'Rename', 'Archive']);
+    chooseChannelAction(top, 'New sub-channel');
+    expect(on.onNewSubChannel).toHaveBeenCalledOnce();
+    expect(layout(header({ onNewSubChannel: on.onNewSubChannel, can: (p: string) => p !== 'create_channel' }))).toEqual(['Rename', 'Archive']);
+
+    const order = { onMoveUp: on.onMoveUp, onMoveDown: on.onMoveDown, onResetOrder: on.onResetOrder };
+    const sub = header(order);
+    expect(layout(sub)).toEqual(['Move up', 'Move down', 'Reset order', '|', 'Rename', 'Archive']);
+    for (const [label, handler] of [['Move up', on.onMoveUp], ['Move down', on.onMoveDown], ['Reset order', on.onResetOrder]] as const) {
+      chooseChannelAction(sub, label);
+      expect(handler, label).toHaveBeenCalledOnce();
+    }
+    expect(layout(header({ onMoveDown: on.onMoveDown }))).toEqual(['Move down', '|', 'Rename', 'Archive']);
+    // Sorting is the reader's own, so it needs no permission; there is no line without other actions.
+    expect(layout(header({ onMoveUp: on.onMoveUp, can: () => false }))).toEqual(['Move up']);
+    expect(layout(header({}))).toEqual(['Rename', 'Archive']);
+    for (const over of [{ archived: true }, { isDM: true }]) expect(layout(header({ ...order, onNewSubChannel: on.onNewSubChannel, ...over }))).toEqual([]);
+  });
+
   it('renders void-divider', () => {
     const el = renderInto(() => <ChannelHeader name="general" />);
     expect(el.querySelector('void-divider')).toBeTruthy();

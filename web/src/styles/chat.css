@@ -7,6 +7,10 @@
   /* Where a channel row's "#" starts; section headings line up with it. */
   --sf-channel-row-inset: calc(var(--void-space-4) + var(--void-space-0h));
 }
+/* The phone's drawer has padding of its own: the sidebar lines up with its title, and gets the room. */
+void-drawer .sf-sidebar {
+  padding-inline: 0;
+}
 .sf-sidebar__head {
   display: flex;
   align-items: center;
@@ -28,8 +32,8 @@
   opacity: 0.6;
 }
 .sf-sidebar__title {
-  /* Starts where the icons of the rows below do: a list item's padding and 1px border. */
-  padding-inline-start: calc(var(--void-control-padding) + 1px);
+  /* Starts where the icons of the rows below do. */
+  padding-inline-start: var(--void-control-padding);
   margin-inline-end: auto;
   font-size: var(--void-text-base);
   font-weight: 600;
@@ -54,12 +58,11 @@
   gap: var(--void-space-xs);
 }
 .sf-sidebar__section > .sf-sidebar__section-head {
-  /* Plus the 1px border a list item draws before its padding. */
-  padding-inline-start: calc(var(--sf-channel-row-inset) + 1px);
+  padding-inline-start: var(--sf-channel-row-inset);
 }
 /* DM rows have the padding of a plain list item. */
 .sf-sidebar__section > .sf-sidebar__section-head--dms {
-  padding-inline-start: calc(var(--void-control-padding) + 1px);
+  padding-inline-start: var(--void-control-padding);
 }
 /* One section per team, its chevron where a parent channel has it. */
 .sf-teams {
@@ -68,8 +71,8 @@
   gap: var(--void-space-sm);
 }
 .sf-sidebar__section > .sf-team__head {
-  /* As the rows: their padding and 1px border. */
-  padding-inline: calc(0.125rem + 1px) calc(var(--void-space-3) + 1px);
+  /* As the rows. */
+  padding-inline: 0.125rem var(--void-space-3);
   cursor: pointer;
 }
 .sf-team__head > h3 {
@@ -102,10 +105,29 @@
 .sf-teams__more {
   font-size: var(--void-text-xs);
 }
+.sf-sidebar__tabs {
+  /* The labels are centered, and need all of their half beside a count. */
+  --void-tabs-padding: 0px;
+}
+/* The tabs share the whole row evenly, without Voidable's baseline before and after them. */
 .sf-sidebar__tabs void-tabs-trigger {
-  display: inline-flex;
-  align-items: center;
+  flex: 1 1 0;
+  /* Even in any font: a label too wide for its half is cut short instead of taking from the other tab. */
+  min-width: 0;
+  justify-content: center;
   gap: var(--void-space-xs);
+}
+.sf-sidebar__tabs void-tabs-trigger > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sf-sidebar__tabs void-tabs-trigger > void-badge {
+  flex-shrink: 0;
+}
+.sf-sidebar__tabs > void-tabs-list::before,
+.sf-sidebar__tabs > void-tabs-list::after {
+  content: none;
 }
 .sf-sidebar__panel {
   display: flex;
@@ -125,29 +147,27 @@
 .sf-sidebar__new-btn {
   width: 100%;
   justify-content: flex-start;
-  /* The label starts where the rows' "#" does: both have a 1px border before their padding. */
-  padding-inline-start: var(--sf-channel-row-inset);
+  /* The label starts where the rows' "#" does: a button has a 1px border before its padding. */
+  padding-inline-start: calc(var(--sf-channel-row-inset) - 1px);
   color: var(--void-color-text-muted);
 }
 .sf-sidebar__new-btn--dm {
   /* DM rows keep the list item's own padding. */
-  padding-inline-start: var(--void-control-padding);
+  padding-inline-start: calc(var(--void-control-padding) - 1px);
 }
 
 /* Latest feed entry (between search and the Channels / DMs tabs) */
+/* void-nav-links colors the items, their icons and the current one. */
 .sf-sidebar__feed-item {
-  display: flex;
-  align-items: center;
   gap: var(--void-space-xs);
+  cursor: pointer;
 }
 .sf-sidebar__feed-icon {
   flex-shrink: 0;
-  color: var(--void-color-text-muted);
 }
 .sf-sidebar__feed-label {
   font-size: var(--void-text-sm);
   font-weight: 600;
-  color: var(--void-color-text);
 }
 
 .sf-sidebar__decisions-count {
@@ -426,6 +446,13 @@ void-drawer .sf-sidebar__order-error {
 }
 .sf-main__actions > void-popover-content {
   padding: 0;
+}
+/* Every action in view, Archive too: the menu's own limit is 14rem. It still scrolls in a low window. */
+.sf-main__actions void-menu[size='sm'] > void-menu-content {
+  max-height: calc(100dvh - 8rem);
+}
+.sf-main__structure-actions > void-divider {
+  margin-block: var(--void-space-xs);
 }
 .sf-main__more-icon {
   width: 1rem;
@@ -2781,6 +2808,10 @@ void-compose-input-suggestions > void-option > void-status-dot {
   .sf-standalone__sidebar {
     display: none;
   }
+  /* As much room inside its padding as the sidebar has at its default width, so both tabs fit a count. */
+  void-drawer.sf-standalone__drawer[side='left'][size='sm']::part(surface) {
+    width: 18rem;
+  }
 
   .sf-standalone__username,
   .sf-standalone__sound-label,
@@ -3398,33 +3429,30 @@ void-badge.sf-setup-grants__inactive[variant='outline'] {
   gap: var(--void-space-xs);
 }
 
-/* Selected rows: an accent border and leading bar on a tinted surface.
+/* The sidebar's selected rows keep Voidable's own look, the one of void-nav-links: a gray fill and an accent bar. */
+.sf-sidebar void-list-item[selected] .sf-channel__hash {
+  color: inherit;
+}
+
+/* Selected rows elsewhere: an accent border and leading bar on a tinted surface.
    Voidable's default (an 8% foreground mix) is all but invisible, and a solid
    accent fill would hide badges and status dots. Resting rows reserve the
    border so selection does not shift the layout. Voidable draws the bar. */
-.sf-sidebar,
 .sf-quick-switcher__list,
 void-compose-input-suggestions {
   --void-item-border-width-selected: 3px;
-}
-.sf-sidebar {
-  --void-list-item-surface-selected: color-mix(in srgb, var(--void-color-accent) 15%, var(--void-color-bg));
-  --void-list-item-ink-selected: var(--void-color-text);
 }
 .sf-quick-switcher__list {
   --void-list-item-surface-selected: color-mix(in srgb, var(--void-color-accent) 16%, var(--void-float-surface, var(--void-color-bg-elevated)));
   --void-list-item-ink-selected: var(--void-color-text);
 }
-.sf-sidebar void-list-item,
 .sf-quick-switcher__list void-list-item {
   border: 1px solid transparent;
 }
-.sf-sidebar void-list-item[selected],
 .sf-quick-switcher__list void-list-item[selected] {
   border-color: var(--void-color-accent);
   font-weight: var(--void-weight-semibold, 600);
 }
-.sf-sidebar void-list-item[selected] .sf-channel__hash,
 .sf-quick-switcher__list void-list-item[selected] .sf-channel__hash {
   color: var(--void-color-text);
 }
@@ -3441,22 +3469,109 @@ void-compose-input-suggestions > void-option[active] {
   font-weight: var(--void-weight-semibold, 600);
 }
 
+/* The slash command list (#workfort-design#720): rows of one height, six before it scrolls, in columns. */
+.sf-slash {
+  --sf-slash-row: 3.25rem;
+  --sf-slash-pad: 0.375rem;
+  max-block-size: calc(6 * var(--sf-slash-row) + 2 * var(--sf-slash-pad) + 2 * var(--void-float-border-width, 1px));
+  padding: var(--sf-slash-pad);
+  scroll-padding-block: var(--sf-slash-pad);
+  overscroll-behavior: contain;
+}
+.sf-slash > void-option {
+  box-sizing: border-box;
+  height: var(--sf-slash-row);
+  min-height: var(--sf-slash-row);
+  margin-inline: 0;
+  padding-block: 0;
+  gap: var(--void-space-3);
+  font-size: var(--void-text-base);
+  transition: none;
+}
+/* One highlight for the arrow keys and the mouse: pointing at a row marks it (input-bar.tsx), so :hover draws nothing. */
+.sf-slash > void-option:hover {
+  background: none;
+}
+.sf-slash > void-option[active] {
+  background: color-mix(in srgb, var(--void-color-text) 9%, var(--void-float-surface, var(--void-color-bg-elevated)));
+  border-color: transparent;
+  box-shadow: none;
+  font-weight: inherit;
+}
+.sf-slash .sf-command-card-tile {
+  flex-shrink: 0;
+  width: 2rem;
+  height: 2rem;
+  margin-top: 0;
+}
+.sf-slash__command {
+  display: flex;
+  align-items: baseline;
+  gap: var(--void-space-1);
+  min-width: 0;
+}
+.sf-slash__command > .sf-autocomplete__name {
+  font-size: inherit;
+  flex-shrink: 0;
+  max-width: 100%;
+  font-weight: var(--void-weight-semibold, 600);
+}
+.sf-slash__hint,
+.sf-slash__desc,
+.sf-slash__app {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--void-color-text-secondary);
+}
+.sf-slash__desc {
+  flex: 1;
+}
+.sf-slash__app {
+  flex-shrink: 0;
+  font-size: var(--void-text-sm);
+  text-align: end;
+}
+@media (min-width: 641px) {
+  .sf-slash {
+    left: var(--sf-slash-left); /* physical: viewport coordinates from input-bar.tsx */
+    top: auto;
+    bottom: calc(100dvh - var(--sf-slash-above) + var(--void-space-3));
+    box-sizing: border-box;
+    width: var(--sf-slash-width);
+    max-inline-size: none;
+    max-block-size: min(
+      calc(6 * var(--sf-slash-row) + 2 * var(--sf-slash-pad) + 2 * var(--void-float-border-width, 1px)),
+      calc(var(--sf-slash-above) - 2 * var(--void-space-3))
+    );
+  }
+  .sf-slash > void-option {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 13.25rem) minmax(0, 1fr) auto;
+  }
+}
+
 /* Forced colors paints transparent borders and drops shadows. */
 @media (forced-colors: active) {
-  .sf-sidebar void-list-item,
   .sf-quick-switcher__list void-list-item,
-  void-compose-input-suggestions > void-option {
+  void-compose-input-suggestions > void-option,
+  .sf-slash > void-option {
     border-color: Canvas;
   }
-  .sf-sidebar void-list-item[selected],
   .sf-quick-switcher__list void-list-item[selected],
-  void-compose-input-suggestions > void-option[active] {
+  void-compose-input-suggestions > void-option[active],
+  .sf-slash > void-option[active] {
     border-color: Highlight;
   }
   /* Voidable trims this padding to make room for its own Highlight bar, which
-     the border above replaces. :where() keeps the channel rows' indents. */
-  :where(.sf-sidebar, .sf-quick-switcher__list) :where(void-list-item[selected]) {
+     the border above replaces. */
+  .sf-quick-switcher__list void-list-item[selected] {
     padding-inline-start: var(--void-control-padding);
+  }
+  /* In the sidebar Voidable's bar stays, taken out of the channel rows' own indents as it does for plain rows. */
+  .sf-channel-item[selected] > :first-child {
+    margin-inline-start: calc(-1 * var(--void-space-1));
   }
   .sf-msg--bot {
     border-left: 3px solid CanvasText;
@@ -3987,13 +4102,6 @@ void-compose-input-suggestions > void-option[active] {
 
 /* Slash command results (#workfort#1416): a card only you see among the messages, or a snapshot
    shared to the channel (metadata.command_card). Same surface as alerts and question cards. */
-.sf-autocomplete__alias,
-.sf-autocomplete__arg {
-  flex-shrink: 0;
-}
-.sf-autocomplete__arg {
-  font-family: var(--void-font-mono);
-}
 /* A slash command's answer: a message from its app, with a tile for the avatar and a box for the text. */
 .sf-command-card-tile {
   display: flex;
@@ -4104,6 +4212,10 @@ void-compose-input-suggestions > void-option[active] {
   inline-size: 1rem;
   block-size: 1rem;
 }
+/* As far from the row's highlight below its button as the tile is above. */
+.sf-msg:has(> .sf-msg__body .sf-command-card--snapshot) {
+  padding-block-end: var(--void-space-sm);
+}
 /* Phone: who can see it on a line of its own, the box as wide as the row, and one row of thumb-sized buttons. */
 @media (max-width: 640px) {
   .sf-command-card__note {
@@ -4128,6 +4240,9 @@ void-compose-input-suggestions > void-option[active] {
   }
   .sf-command-card__more {
     display: inline-flex;
+  }
+  .sf-command-card__more void-dropdown-menu-item {
+    min-block-size: max(2.75rem, 44px);
   }
 }
 .sf-cmd-state {
@@ -4275,6 +4390,8 @@ void-compose-input-suggestions > void-option[active] {
 .sf-command-card__facts {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(var(--sf-facts-rows), auto);
+  grid-auto-flow: column;
   gap: var(--void-space-sm) 3rem;
   margin: 0;
 }
@@ -4298,60 +4415,47 @@ void-compose-input-suggestions > void-option[active] {
 @container (max-width: 30rem) {
   .sf-command-card__facts {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-flow: row;
   }
-}
-.sf-armory {
-  display: flex;
-  flex-direction: column;
-  gap: var(--void-space-sm);
-  min-width: 0;
 }
 .sf-armory__controls {
   display: flex;
-  flex-direction: column;
-  gap: var(--void-space-xs);
+  gap: var(--void-space-sm);
   min-width: 0;
 }
 .sf-armory__search {
-  width: 100%;
+  flex: 1 1 auto;
   min-width: 0;
 }
-.sf-armory__chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--void-space-xs);
+.sf-armory__category {
+  flex: 0 1 12rem;
+  min-width: 0;
 }
 .sf-armory__apps {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
 }
 .sf-armory__app {
   display: flex;
-  align-items: flex-start;
-  gap: var(--void-space-sm);
-  padding-block: var(--void-space-xs);
+  align-items: center;
+  gap: var(--void-space-md);
+  padding-block: var(--void-space-md);
   min-width: 0;
+}
+.sf-armory__app:last-child {
+  padding-block-end: 0;
 }
 .sf-armory__app + .sf-armory__app {
   border-top: 1px solid var(--void-color-border);
 }
-.sf-armory__figure {
+.sf-armory__app .sf-command-card-tile {
   flex: none;
-  display: flex;
-  width: 2rem;
-  height: 2rem;
-  align-items: center;
-  justify-content: center;
-}
-.sf-armory__icon {
-  display: block;
-  width: 2rem;
-  height: 2rem;
-  object-fit: contain;
-  border-radius: var(--void-radius-sm, 4px);
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-top: 0;
+  font-size: var(--void-text-sm);
 }
 .sf-armory__main {
   flex: 1 1 auto;
@@ -4359,53 +4463,46 @@ void-compose-input-suggestions > void-option[active] {
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-.sf-armory__identity {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--void-space-xs);
-  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .sf-armory__name {
-  font-size: var(--void-text-sm);
   font-weight: 600;
-  color: var(--void-color-text);
-  overflow-wrap: anywhere;
-}
-.sf-armory__version {
-  font-size: var(--void-text-xs);
-  font-family: var(--void-font-mono);
-  color: var(--void-color-text-secondary);
 }
 .sf-armory__tagline {
-  font-size: var(--void-text-sm);
-  color: var(--void-color-text);
-  overflow-wrap: anywhere;
+  color: var(--void-color-text-secondary);
 }
 .sf-armory__meta,
 .sf-armory__reason {
-  font-size: var(--void-text-xs);
-  color: var(--void-color-text-muted);
-  overflow-wrap: anywhere;
-}
-.sf-armory__cmds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--void-space-xs);
-  padding-top: 2px;
-}
-.sf-armory__cmd {
-  font-family: var(--void-font-mono);
+  font-size: var(--void-text-sm);
+  color: var(--void-color-text-secondary);
 }
 .sf-armory__side {
   flex: none;
   display: flex;
   align-items: center;
+  gap: var(--void-space-md);
 }
 .sf-armory__empty {
-  font-size: var(--void-text-sm);
-  padding-block: var(--void-space-xs);
+  padding-block-start: var(--void-space-md);
+}
+/* Narrow: the category under the search, and the state above its button, which leaves the text more room. */
+@container (max-width: 30rem) {
+  .sf-armory__controls {
+    flex-direction: column;
+  }
+  .sf-armory__category {
+    flex-basis: auto;
+  }
+  .sf-armory__side {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--void-space-sm);
+  }
+}
+@media (max-width: 640px) {
+  .sf-armory__action {
+    --void-button-height: max(2.75rem, 44px);
+  }
 }
 .sf-armory__store a {
   color: inherit;

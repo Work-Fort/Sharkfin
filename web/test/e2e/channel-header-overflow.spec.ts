@@ -10,7 +10,7 @@ import { getConfig, openScopeHost } from './scope-host';
 test.use({ viewport: { width: 1600, height: 900 } });
 
 const SHOTS = process.env.HEADER_SHOTS_DIR;
-const ACTIONS = ['Rename', 'Set team', 'Move', 'Make private', 'Make default', 'Wake agents', 'Archive'];
+const ACTIONS = ['New sub-channel', 'Rename', 'Set team', 'Move', 'Make private', 'Make default', 'Wake agents', 'Archive'];
 
 const channels: string[] = [];
 test.afterAll(async () => {
@@ -69,7 +69,7 @@ for (const where of ['standalone', 'scope'] as const) {
         await chooseAction(page, label);
         await expect(dialog, label).toHaveCount(1);
         await expect(dialog, label).toContainText(
-          { Rename: 'Rename Channel', 'Wake agents': 'Wake sleeping agents when a person posts here' }[label] ?? label,
+          { 'New sub-channel': 'New Sub-Channel in #', Rename: 'Rename Channel', 'Wake agents': 'Wake sleeping agents when a person posts here' }[label] ?? label,
         );
         await page.keyboard.press('Escape');
         await expect(dialog, label).toHaveCount(0);
