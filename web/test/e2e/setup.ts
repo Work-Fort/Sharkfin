@@ -134,6 +134,8 @@ export default async function globalSetup() {
     webkit: await signJWT('uploader-2-id', 'uploader-webkit', 'Uploader', 'user'),
     'chromium-layout': await signJWT('uploader-3-id', 'layout-chromium', 'Layout', 'user'),
     'webkit-layout': await signJWT('uploader-4-id', 'layout-webkit', 'Layout', 'user'),
+    'chromium-multi': await signJWT('uploader-13-id', 'multi-chromium', 'Multi', 'user'),
+    'webkit-multi': await signJWT('uploader-14-id', 'multi-webkit', 'Multi', 'user'),
     'chromium-player': await signJWT('uploader-5-id', 'player-chromium', 'Player', 'user'),
     'webkit-player': await signJWT('uploader-6-id', 'player-webkit', 'Player', 'user'),
     'chromium-remote': await signJWT('uploader-7-id', 'remote-chromium', 'Remote', 'user'),

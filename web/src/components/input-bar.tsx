@@ -233,7 +233,7 @@ export function InputBar(props: InputBarProps) {
     { defer: true },
   );
 
-  // The upload queue counts the files: the dropzone would give the one place to a file the queue then refuses.
+  // The upload queue counts the files: the dropzone would give places to files the queue then refuses.
   const refusalMessage = (reason: 'type' | 'size' | 'count') => {
     if (reason === 'size') return tooLargeMessage(props.media?.maxUploadBytes());
     // No file types are refused, so this can only be a folder.

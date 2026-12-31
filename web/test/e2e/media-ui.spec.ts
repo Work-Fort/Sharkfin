@@ -20,6 +20,8 @@ const userToken = () => getConfig().uploaderTokens[test.info().project.name]!;
 const layoutToken = () => getConfig().uploaderTokens[`${test.info().project.name}-layout`]!;
 /** Who posts the files of the playback and portrait tests, for the same reason. */
 const playerToken = () => getConfig().uploaderTokens[`${test.info().project.name}-player`]!;
+/** Who attaches as many files as a message takes, for the same reason. */
+const multiToken = () => getConfig().uploaderTokens[`${test.info().project.name}-multi`]!;
 
 const request = (type: string, d: object, token = userToken()) => requestAs(type, d, token);
 const post = (channel: string, body: string, files: TestFile[], token = userToken()) => postAs(channel, body, files, token);
@@ -31,6 +33,7 @@ async function newChannel(): Promise<string> {
   await request('channel_join', { channel: name });
   await request('channel_join', { channel: name }, layoutToken());
   await request('channel_join', { channel: name }, playerToken());
+  await request('channel_join', { channel: name }, multiToken());
   created.push(name);
   return name;
 }
@@ -42,9 +45,9 @@ test.afterAll(async () => {
   }
 });
 
-async function open(page: Page, channel: string): Promise<void> {
+async function open(page: Page, channel: string, token = userToken()): Promise<void> {
   const { daemonAddr } = getConfig();
-  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${userToken()}` });
+  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token}` });
   await page.goto(`http://${daemonAddr}/ui/?channel=${channel}`);
   await expect(page.locator('void-compose-input')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Attach files' })).toBeVisible();
@@ -112,8 +115,12 @@ test('picks, pastes and drops a file, and shows each after a reload', async ({ p
   }
 });
 
-test('takes one file per message, however it comes', async ({ page }) => {
+test('takes one file per message when the server says so, however it comes', async ({ page }) => {
   const channel = await newChannel();
+  await page.route('**/media/config', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...(await response.json()), max_attachments: 1 } });
+  });
   await open(page, channel);
   const note = (name: string): TestFile => ({ name, mimeType: 'text/plain', buffer: Buffer.from(name) });
   const alert = page.locator('.sf-upload-error');
@@ -139,6 +146,76 @@ test('takes one file per message, however it comes', async ({ page }) => {
   }
   const { messages } = await request('history', { channel, limit: 5 });
   expect(messages.map((m: any) => m.attachments.length)).toEqual([1, 1, 1]);
+});
+
+test('ComposerAttachesMultipleImagesMatchingServerLimit', async ({ page }) => {
+  const channel = await newChannel();
+  await open(page, channel, multiToken());
+  const { daemonAddr } = getConfig();
+  const res = await fetch(`http://${daemonAddr}/api/v1/media/config`, { headers: { Authorization: `Bearer ${multiToken()}` } });
+  const { max_attachments: limit } = (await res.json()) as { max_attachments: number };
+  expect(limit).toBe(10);
+
+  const shot = (name: string, i: number) => png(page, name, 320, 200, `hsl(${i * 36} 70% 50%)`);
+  await pick(page, [await shot('picked-1.png', 0), await shot('picked-2.png', 1), await shot('picked-3.png', 2), await shot('picked-4.png', 3)]);
+  await expect(tray(page)).toHaveCount(4);
+  await transfer(page, 'drop', [await shot('dropped-1.png', 4), await shot('dropped-2.png', 5), await shot('dropped-3.png', 6)]);
+  await expect(tray(page)).toHaveCount(7);
+  // Screenshots are pasted one after another, all under the same name.
+  for (const i of [7, 8]) {
+    await transfer(page, 'paste', [await shot('image.png', i)]);
+    await expect(tray(page)).toHaveCount(i + 1);
+  }
+  const alert = page.locator('.sf-upload-error');
+  await expect(alert).toHaveCount(0);
+
+  // One place left for two files: the first gets it.
+  await transfer(page, 'drop', [await shot('last.png', 9), await shot('eleventh.png', 10)]);
+  await expect(alert).toContainText(`eleventh.png: You can attach up to ${limit} files to a message.`);
+  await expect(alert).not.toContainText('last.png');
+  await expect(tray(page)).toHaveCount(limit);
+  for (const [name, attach] of [
+    ['more-picked.png', (f: TestFile) => pick(page, [f])],
+    ['more-pasted.png', (f: TestFile) => transfer(page, 'paste', [f])],
+  ] as const) {
+    await attach(await shot(name, 10));
+    await expect(alert).toContainText(`${name}: You can attach up to ${limit} files to a message.`);
+    await expect(tray(page)).toHaveCount(limit);
+  }
+
+  // The files wrap in the tray, which scrolls rather than grow, with none over another.
+  for (const width of [1280, 380]) {
+    await page.setViewportSize({ width, height: 800 });
+    const layout = await page.locator('void-attachment-tray').evaluate((el) => {
+      const boxes = [...el.querySelectorAll('void-file-chip')].map((c) => c.getBoundingClientRect());
+      const overlaps = boxes.flatMap((a, i) =>
+        boxes.slice(i + 1).filter((b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1),
+      );
+      return { sideways: el.scrollWidth - el.clientWidth, height: el.getBoundingClientRect().height, overlaps: overlaps.length };
+    });
+    expect(layout.sideways, `${width}`).toBe(0);
+    expect(layout.overlaps, `${width}`).toBe(0);
+    expect(layout.height, `${width}`).toBeLessThanOrEqual(12 * REM);
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  await send(page, 'all together');
+  await expect(alert).toHaveCount(0);
+  await expect(page.locator('.sf-msg')).toHaveCount(1);
+  const images = lastMessage(page).locator('void-image > img');
+  await expect(images).toHaveCount(limit);
+  for (const img of await images.all()) await imageLoaded(img);
+  await lastMessage(page).getByRole('button', { name: 'View image: picked-1.png' }).click();
+  await expect(page.getByRole('dialog', { name: 'Image viewer' })).toContainText(`1 / ${limit}`);
+
+  const { messages } = await request('history', { channel, limit: 5 });
+  expect(messages).toHaveLength(1);
+  expect(messages[0].attachments.map((a: any) => a.filename)).toEqual([
+    'picked-1.png', 'picked-2.png', 'picked-3.png', 'picked-4.png',
+    'dropped-1.png', 'dropped-2.png', 'dropped-3.png',
+    expect.stringMatching(/^image-.*\.png$/), expect.stringMatching(/^image-.*\.png$/),
+    'last.png',
+  ]);
 });
 
 const REM = 16;
