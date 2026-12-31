@@ -177,6 +177,7 @@ export function MessageArea(props: MessageAreaProps) {
   let scrollAnchor: ScrollAnchor | null = null;
   let anchorAdjustTarget: number | null = null;
   let lastReaderInput = -Infinity;
+  let lastWheelUp = -Infinity;
   let scrolledHighlightKey: string | null = null;
   let settleFrame: number | null = null;
   let pendingHighlight: { key: string; firstId: number | undefined } | null = null;
@@ -290,6 +291,9 @@ export function MessageArea(props: MessageAreaProps) {
     pinnedToBottom = true;
     setShowJumpLatest(false);
     setNewBelowCount(0);
+    // WebKit scrolls a turn of the wheel over many frames. The first of them is still near the end, and going back there
+    // would stop the rest; the next one leaves the end.
+    if (isNearBottom(messagesEl) && performance.now() - lastWheelUp < READER_SCROLL_MS) return;
     scheduleScrollBottom();
   }
 
@@ -323,6 +327,7 @@ export function MessageArea(props: MessageAreaProps) {
   function onReaderInput(ev: Event) {
     if (!isReaderScrollInput(ev)) return;
     lastReaderInput = performance.now();
+    if (ev instanceof WheelEvent) lastWheelUp = ev.deltaY < 0 ? lastReaderInput : -Infinity;
     awaitingTail = false;
     if (isHolding()) endJump();
   }
