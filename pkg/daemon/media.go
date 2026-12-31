@@ -814,7 +814,11 @@ func (m *MediaService) serveBlob(w http.ResponseWriter, r *http.Request, a *doma
 	hdr.Set("Referrer-Policy", "no-referrer")
 	hdr.Set("Cache-Control", cacheControl)
 	hdr.Set("Accept-Ranges", "bytes")
+	m.streamBlob(w, r, a)
+}
 
+// streamBlob sends the file under the headers the caller has set.
+func (m *MediaService) streamBlob(w http.ResponseWriter, r *http.Request, a *domain.Attachment) {
 	// Prefer a seekable stream: net/http then handles Range and conditional
 	// requests locally. Otherwise relay the store's own ranged read.
 	switch s := m.cfg.Store.(type) {

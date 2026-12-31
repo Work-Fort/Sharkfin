@@ -514,6 +514,8 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 			// requests carry no Authorization header.
 			mux.HandleFunc("GET /media/{id}", mediaSvc.handleServe)
 			mux.HandleFunc("GET /media/{id}/poster", mediaSvc.handleServePoster)
+			mux.HandleFunc("GET /media/{id}/html-preview", mediaSvc.handleHTMLPreview)
+			mux.HandleFunc("GET /media/{id}/html-preview-scripts", mediaSvc.handleHTMLPreviewScripts)
 		}
 	}
 

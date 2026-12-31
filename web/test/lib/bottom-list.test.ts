@@ -45,6 +45,13 @@ function setup(heights: number[]) {
       scrolled();
     },
     topOf: (i: number) => rows[i]!.getBoundingClientRect().top,
+    /** The mouse moves onto a row, or off the list. */
+    mouse: (i: number | null, pointerType = 'mouse') => {
+      const e = new MouseEvent('pointermove', { bubbles: true, composed: true, clientX: i ?? -1, clientY: 5 });
+      Object.defineProperty(e, 'pointerType', { value: pointerType });
+      (i === null ? document.body : rows[i]!).dispatchEvent(e);
+    },
+    stop: watch.stop,
   };
 }
 
@@ -85,5 +92,32 @@ describe('watchBottomList', () => {
     list.sizes[2] = 260;
     list.frame();
     expect(list.scroller.scrollTop).toBe(360);
+  });
+
+  it('keeps the row under the mouse in place at the end, and goes back to the end once the mouse has left', () => {
+    vi.useFakeTimers();
+    const list = setup([200, 200, 200, 0]);
+    list.mouse(2);
+    const place = list.topOf(2);
+    list.sizes[3] = 200;
+    list.frame();
+    expect(list.topOf(2)).toBe(place);
+    list.sizes[0] = 260;
+    list.frame();
+    expect(list.topOf(2)).toBe(place);
+    list.mouse(null);
+    vi.advanceTimersByTime(1000);
+    expect(list.scroller.scrollTop).toBe(560);
+    list.stop();
+    vi.useRealTimers();
+  });
+
+  it('does not hold for a finger', () => {
+    const list = setup([200, 200, 200, 0]);
+    list.mouse(2, 'touch');
+    list.sizes[3] = 200;
+    list.frame();
+    expect(list.scroller.scrollTop).toBe(500);
+    list.stop();
   });
 });

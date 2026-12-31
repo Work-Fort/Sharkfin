@@ -7,33 +7,11 @@ import { mkdirSync } from 'fs';
 import { join } from 'path';
 import { routeUntilClosed } from './route';
 import { getConfig, openScopeHost } from './scope-host';
+import { busyStats } from './stats-fixture';
 
 const SHOTS = process.env.STATS_SHOTS;
-const SIZES = { desktop: { width: 1280, height: 900 }, narrow: { width: 390, height: 844 } };
+const SIZES = { wide: { width: 1920, height: 1080 }, laptop: { width: 1440, height: 900 }, desktop: { width: 1280, height: 900 }, narrow: { width: 390, height: 844 } };
 const RANGES = [7, 30, 90];
-
-/** Counts of a busy server, so that the value axes have labels like `2.5k` and `100k` too. */
-function busyStats(days: number) {
-  let total = 84_000;
-  const daily = Array.from({ length: days }, (_, i) => {
-    const count = 900 + ((i * 7919) % 1300);
-    total += count;
-    return { date: new Date(Date.UTC(2026, 11, 24 - (days - 1 - i))).toISOString().slice(0, 10), count, total };
-  });
-  return {
-    days,
-    time_zone: 'America/Edmonton',
-    totals: {
-      today: { count: 1204, previous: 1100 },
-      week: { count: 6120, previous: 7015 },
-      all_time: { count: total, previous: 84_000 },
-    },
-    daily,
-    hourly: Array.from({ length: 24 }, (_, h) => 300 + ((h * 487) % 1900)),
-    channels: ['lounge', 'releases', 'random'].map((name, i) => ({ uuid: `stats-${i}`, name, count: 900 - i * 210 })),
-    senders: { people: 4100, agents: 38_200, services: 950 },
-  };
-}
 
 async function serveStats(page: Page) {
   await routeUntilClosed(page, '**/api/v1/stats/messages**', (route) =>
@@ -60,7 +38,7 @@ interface Axes {
 async function readAxes(page: Page, days: number): Promise<Axes[]> {
   const stats = page.getByRole('region', { name: 'Message statistics' });
   await expect(stats.getByRole('table', { name: `Messages per day, last ${days} days` })).toBeAttached();
-  await expect(stats.locator(':is(void-bar-chart, void-line-chart) > svg[data-phase="idle"]')).toHaveCount(4);
+  await expect(stats.locator(':is(void-bar-chart, void-line-chart) > svg[data-phase="idle"]')).toHaveCount(3);
   const read = () =>
     stats.locator(':is(void-bar-chart, void-line-chart)').evaluateAll((charts) =>
       charts.map((chart) => {
@@ -169,6 +147,14 @@ if (SHOTS) {
         for (const days of RANGES) {
           await showRange(page, days);
           await readAxes(page, days);
+          if (size === 'laptop') {
+            // The review size as it is, then the whole page.
+            await page.setViewportSize(viewport);
+            await readAxes(page, days);
+            await page.screenshot({ path: join(SHOTS, `stats-${days}d-1440x900-${theme}-${test.info().project.name}.png`) });
+            await page.setViewportSize({ width: viewport.width, height: 1300 });
+            await readAxes(page, days);
+          }
           await page.screenshot({ path: join(SHOTS, `stats-${days}d-${size}-${theme}-${test.info().project.name}.png`) });
         }
       });

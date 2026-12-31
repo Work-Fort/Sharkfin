@@ -14,6 +14,7 @@ import { PolicyActivation } from './policy-activation';
 import { PolicyRevisions } from './policy-revisions';
 import { RoleHandlesSettings } from './role-handles-settings';
 import { ConfirmDialog, type Confirmation } from './settings-parts';
+import { SetupGrantsSettings } from './setup-grants-settings';
 import { WebhooksSettings } from './webhooks-settings';
 import { changeFailure } from '../lib/mention-names';
 import { voidEvents } from '../lib/void-events';
@@ -54,7 +55,7 @@ interface AdminIdentityInfo {
 /** The tabs everyone has; the others are for administrators, and Emojis for who manages those. */
 const EVERYONES_TABS = new Set<string>(['preferences', 'notifications', 'groups', 'handles', 'webhooks']);
 /** The tabs where each change is saved at once. */
-const SAVED_AT_ONCE = new Set<string>([...EVERYONES_TABS, 'emojis', 'keys']);
+const SAVED_AT_ONCE = new Set<string>([...EVERYONES_TABS, 'emojis', 'keys', 'setup-grants']);
 
 const VALID_LEVELS = new Set<string>(['all', 'mentions', 'none']);
 
@@ -181,9 +182,16 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const [chosenTab, setActiveTab] = createSignal('preferences');
   const canAdminister = createMemo(() => Boolean(props.canAdminister));
   const managedMedia = createMemo(() => (props.customMedia?.canUpload() ? props.customMedia : undefined));
+  /** The server let the caller read the setup grant rules: a delegated administrator may not. */
+  const [policyAdmin, setPolicyAdmin] = createSignal(false);
   const activeTab = () => {
     const tab = chosenTab();
-    const allowed = tab === 'emojis' ? Boolean(managedMedia()) : canAdminister() || EVERYONES_TABS.has(tab);
+    const allowed =
+      tab === 'emojis'
+        ? Boolean(managedMedia())
+        : tab === 'setup-grants'
+          ? canAdminister() && policyAdmin()
+          : canAdminister() || EVERYONES_TABS.has(tab);
     return allowed ? tab : 'preferences';
   };
   // The list of channels can be long: it is drawn once its tab was opened.
@@ -306,6 +314,15 @@ export function SettingsDialog(props: SettingsDialogProps) {
       setPolicyError(err instanceof Error ? err.message : 'Failed to load policy.');
     } finally {
       setPolicyLoading(false);
+    }
+  }
+
+  async function loadPolicyAdmin() {
+    try {
+      await getClient().setupGrantRules();
+      setPolicyAdmin(true);
+    } catch {
+      setPolicyAdmin(false);
     }
   }
 
@@ -608,6 +625,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
       .finally(() => setLoading(false));
 
     void loadPolicyState();
+    void loadPolicyAdmin();
     void loadRolesState();
     void loadArchivedState();
     void loadUsersState();
@@ -799,6 +817,9 @@ export function SettingsDialog(props: SettingsDialogProps) {
               <void-tabs-trigger value="archived">Archived</void-tabs-trigger>
               <void-tabs-trigger value="users">Users</void-tabs-trigger>
               <void-tabs-trigger value="policy">Policy</void-tabs-trigger>
+              <Show when={policyAdmin()}>
+                <void-tabs-trigger value="setup-grants">Setup grants</void-tabs-trigger>
+              </Show>
               <void-tabs-trigger value="roles">Roles</void-tabs-trigger>
             </Show>
           </void-tabs-list>
@@ -1185,6 +1206,17 @@ export function SettingsDialog(props: SettingsDialogProps) {
                 </Show>
               </void-stack>
             </void-tabs-content>
+
+            <Show when={policyAdmin()}>
+              <void-tabs-content value="setup-grants">
+                <Show when={props.open && activeTab() === 'setup-grants'}>
+                  <SetupGrantsSettings
+                    services={identities().filter((i) => i.type === 'service' && !i.deactivated).map((i) => i.username)}
+                    channels={props.channels}
+                  />
+                </Show>
+              </void-tabs-content>
+            </Show>
 
             <void-tabs-content value="archived">
               <void-stack gap="inside">

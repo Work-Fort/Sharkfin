@@ -18,6 +18,7 @@ permissions:
 
 concurrency:
   group: build-image-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 env:
   IMAGE: ghcr.io/work-fort/sharkfin-build

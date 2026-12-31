@@ -1,7 +1,9 @@
 // The Stats page (#sharkfin#998): opened from the sidebar and by its own path, standalone and in Scope.
 import { test, expect, type Page } from '@playwright/test';
 import { request } from './files';
+import { routeUntilClosed } from './route';
 import { getConfig, openScopeHost } from './scope-host';
+import { busyStats, PEAK_LABEL } from './stats-fixture';
 
 const run = Date.now().toString(36);
 const BUSY = `stats-busy-${run}`;
@@ -50,9 +52,11 @@ test('opens from the sidebar, counts messages, and links to a channel', async ({
   await expect(today).toBeVisible();
   const shown = Number((await today.getAttribute('value'))!.replace(/\D/g, ''));
   expect(shown).toBeGreaterThanOrEqual(81);
-  for (const name of [/^Messages per day/, /^Messages per hour/, /^Messages from people/]) {
+  for (const name of [/^Messages per day/, /^Messages per hour/]) {
     expect(await chartTotal(page, name), String(name)).toBeGreaterThanOrEqual(81);
   }
+  const senders = await stats(page).getByRole('list', { name: /^Messages from people/ }).locator('.sf-stats__sender-count').allTextContents();
+  expect(senders.reduce((sum, v) => sum + Number(v.replace(/\D/g, '')), 0)).toBeGreaterThanOrEqual(81);
   // Direct messages count, but are never listed.
   await expect(stats(page).getByRole('link', { name: `#${BUSY}` })).toBeVisible();
   await expect(stats(page).locator(`a[href*="${dm}"]`)).toHaveCount(0);
@@ -80,6 +84,81 @@ test('fits a narrow screen', async ({ page }) => {
   await expect(stats(page).locator('void-stat').first()).toBeVisible();
   const overflow = await stats(page).evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+});
+
+test('StatsPageUsesFullAvailableWidth', async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  for (const path of ['/stats', '/chat/storage']) {
+    await openStandalone(page, path);
+    const content = page.locator('.sf-stats__content');
+    await expect(content).toBeVisible();
+    const { width, available } = await content.evaluate((el) => {
+      const parent = getComputedStyle(el.parentElement!);
+      const padding = parseFloat(parent.paddingLeft) + parseFloat(parent.paddingRight);
+      return { width: el.getBoundingClientRect().width, available: el.parentElement!.clientWidth - padding };
+    });
+    expect(available, `${path} has more room than the old 1280px cap`).toBeGreaterThan(1280);
+    expect(Math.abs(width - available), `${path} fills it`).toBeLessThanOrEqual(1);
+  }
+
+  // The four charts stay two by two, without a gap in the second row.
+  await openStandalone(page, '/stats');
+  const cards = stats(page).locator('.sf-stats__grid > void-card:not(.sf-stats__channels)');
+  await expect(cards).toHaveCount(4);
+  const lefts = await cards.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)));
+  expect(new Set(lefts).size).toBe(2);
+});
+
+test('StatsPageShowsPeakDayHorizontalSendersAndUniformGaps', async ({ page }) => {
+  let empty = false;
+  await routeUntilClosed(page, '**/api/v1/stats/messages**', (route) => {
+    const json = busyStats(Number(new URL(route.request().url()).searchParams.get('days') ?? 30));
+    if (empty) {
+      json.daily = json.daily.map((d) => ({ ...d, count: 0 }));
+      json.senders = { people: 0, agents: 0, services: 0 };
+    }
+    return route.fulfill({ json });
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openStandalone(page, '/stats');
+  await expect(stats(page).locator('.sf-stats__peak')).toHaveText(PEAK_LABEL);
+
+  // One bar per row, all from the same left edge, as long as its share of the largest, with its count right after it.
+  const { senders } = busyStats(30);
+  const expected = [['People', senders.people], ['Agents', senders.agents], ['Services', senders.services]] as const;
+  const rows = stats(page).getByRole('list', { name: /^Messages from people/ }).getByRole('listitem');
+  await expect(rows).toHaveText(expected.map(([name, n]) => `${name}${n.toLocaleString('en-US')}`));
+  const bars = await rows.evaluateAll((els) =>
+    els.map((el) => {
+      const box = (selector: string) => el.querySelector(selector)!.getBoundingClientRect();
+      const [name, bar, value] = [box(':scope > span'), box('.sf-stats__sender-bar'), box('.sf-stats__sender-count')];
+      const card = el.closest('void-card')!.getBoundingClientRect();
+      return { top: bar.top, left: bar.left, width: bar.width, height: bar.height, nameGap: bar.left - name.right, countGap: value.left - bar.right, room: card.right - value.right };
+    }),
+  );
+  const longest = Math.max(...bars.map((b) => b.width));
+  expect(longest).toBeGreaterThan(200);
+  for (const [i, bar] of bars.entries()) {
+    expect(bar.left).toBeCloseTo(bars[0]!.left, 0);
+    if (i > 0) expect(bar.top).toBeGreaterThan(bars[i - 1]!.top + bar.height);
+    expect(Math.abs(bar.width - (longest * expected[i]![1]) / senders.agents)).toBeLessThanOrEqual(1);
+    expect(bar.nameGap).toBeGreaterThan(0);
+    expect(bar.countGap).toBeGreaterThan(0);
+    expect(bar.countGap).toBeLessThanOrEqual(16);
+    expect(bar.room).toBeGreaterThan(0);
+  }
+
+  for (const part of ['content', 'totals', 'grid']) {
+    const locator = stats(page).locator(`.sf-stats__${part}`);
+    await expect(locator, part).toHaveCSS('row-gap', '24px');
+    await expect(locator, part).toHaveCSS('column-gap', '24px');
+  }
+
+  empty = true;
+  await page.getByRole('radio', { name: '7 days' }).click();
+  await expect(stats(page).getByRole('table', { name: 'Messages per day, last 7 days' })).toBeAttached();
+  await expect(stats(page).locator('.sf-stats__peak')).toHaveCount(0);
+  await expect(rows).toHaveText(['People0', 'Agents0', 'Services0']);
 });
 
 for (const scopeVoidable of [false, true]) {

@@ -139,7 +139,12 @@ export function SearchDialog(props: SearchDialogProps) {
                 voidEvents('void-input', { 'void-input': (e) => setQuery(e.detail.value ?? '') }),
               ]}
             />
-            <void-button size="sm" disabled={!query().trim()} ref={voidEvents('void-button', { 'void-click': search })}>
+            <void-button
+              size="sm"
+              variant="filled"
+              disabled={!query().trim()}
+              ref={voidEvents('void-button', { 'void-click': search })}
+            >
               Search
             </void-button>
           </div>

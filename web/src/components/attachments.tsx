@@ -378,7 +378,7 @@ function DocumentHeader(props: { sender?: ViewerSender; file: string; part: 'ima
 }
 
 /**
- * A Markdown, PDF or Word file: its card, with View and Download in it. Its name opens it too. With a Voidable that
+ * A Markdown, PDF, Word or HTML file: its card, with View and Download in it. Its name opens it too. With a Voidable that
  * has `void-lightbox` it is an item of the message's gallery, browsed with its pictures and other documents;
  * otherwise it opens in a viewer of its own.
  */
@@ -494,6 +494,8 @@ function DocumentFile(props: DocumentFileProps) {
                     setShown(true);
                     loadViewer(() => lightbox && closeLightbox(lightbox.querySelector('void-lightbox-content') ?? lightbox));
                   },
+                  // An HTML file starts over when the reader comes back to it: its scripts don't go on unseen.
+                  'void-hide': () => props.kind === 'html' && setShown(false),
                   'void-download': (e) => props.gallery!.onDownload(e),
                 }),
               ]}
@@ -517,6 +519,7 @@ function DocumentFile(props: DocumentFileProps) {
                       component={m().DocumentContent}
                       attachment={props.attachment}
                       kind={props.kind}
+                      sender={props.sender}
                       refreshLink={props.refreshLink}
                       renderText={props.renderText}
                       renderCode={props.renderCode}
@@ -804,6 +807,13 @@ export interface ViewerSender {
   sentAt: string;
 }
 
+/** The day and time a sender's message came. */
+export function sentWhen(sender: ViewerSender): string {
+  const day = formatDateLabel(sender.sentAt);
+  const time = formatTime(sender.sentAt);
+  return day && time ? `${day} at ${time}` : time;
+}
+
 /** Avatar, name and time of the sender, as the large view shows them above the picture or document. */
 export function ViewerHeader(props: {
   sender: ViewerSender;
@@ -812,11 +822,6 @@ export function ViewerHeader(props: {
   /** A control for the file, beside who sent it. */
   action?: () => JSX.Element;
 }) {
-  const when = () => {
-    const day = formatDateLabel(props.sender.sentAt);
-    const time = formatTime(props.sender.sentAt);
-    return day && time ? `${day} at ${time}` : time;
-  };
   return (
     <Dynamic component={`void-${props.part ?? 'image'}-header`} class="sf-viewer-header">
       {/* The name beside it says who it is. */}
@@ -827,7 +832,7 @@ export function ViewerHeader(props: {
           <IdentityBadge type={props.sender.type} />
         </span>
         <time class="sf-viewer-header__time" datetime={props.sender.sentAt}>
-          {when()}
+          {sentWhen(props.sender)}
         </time>
         <Show when={props.file}>
           <span class="sf-viewer-header__file">{props.file}</span>

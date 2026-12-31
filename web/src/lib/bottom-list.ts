@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { dropRoom, scrollIntoPlace, watchHoverTarget } from './hover-target';
 
 /** This close to the end counts as at the end. */
 const NEAR_BOTTOM_PX = 40;
@@ -15,7 +16,8 @@ interface BottomListOptions {
 
 /**
  * Scrolls a list as a chat does, with the newest row at the end: at the end it stays there whatever comes or goes,
- * elsewhere the rows in view stay where they are, and near the start it loads older ones.
+ * elsewhere the rows in view stay where they are, and near the start it loads older ones. While the mouse is on a row,
+ * that row stays under it, also at the end.
  * `content` is the only child of `scroller`, which needs `overflow-anchor: none`.
  */
 export function watchBottomList(scroller: HTMLElement, content: HTMLElement, opts: BottomListOptions) {
@@ -23,6 +25,8 @@ export function watchBottomList(scroller: HTMLElement, content: HTMLElement, opt
   // The rows in view and how far below the top of the list they are. More than one, as any of them may go.
   let places: { row: HTMLElement; top: number }[] = [];
   let size = '';
+  // The row under the mouse. `atEnd` then says whether to go back to the end once the mouse has left.
+  let held: { row: HTMLElement; top: number } | null = null;
   // Where settle left the list, until the reader scrolls.
   let settledAt: number | undefined;
 
@@ -32,6 +36,10 @@ export function watchBottomList(scroller: HTMLElement, content: HTMLElement, opt
   /** Takes where the list is now as the reader's place. */
   function remember(): void {
     atEnd = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= NEAR_BOTTOM_PX;
+    rememberPlaces();
+  }
+
+  function rememberPlaces(): void {
     places = [];
     if (atEnd) return;
     const view = scroller.getBoundingClientRect();
@@ -49,7 +57,11 @@ export function watchBottomList(scroller: HTMLElement, content: HTMLElement, opt
   /** Puts the list back to the reader's place after its contents or its size changed. */
   function settle(): void {
     if (scroller.clientHeight === 0) return;
-    if (atEnd) {
+    hover.check();
+    if (held) {
+      const { row, top } = held;
+      scrollIntoPlace(scroller, content, () => topOf(row) - top);
+    } else if (atEnd) {
       scroller.scrollTop = scroller.scrollHeight;
     } else {
       const place = places.find((p) => p.row.isConnected && p.row.matches(opts.rows));
@@ -70,9 +82,28 @@ export function watchBottomList(scroller: HTMLElement, content: HTMLElement, opt
     if (scroller.scrollTop === settledAt) return;
     settledAt = undefined;
     remember();
+    if (held) {
+      held.top = topOf(held.row);
+      // Another row may be under the mouse now, or none.
+      hover.recheck();
+    }
     loadNearTop();
   }
 
+  function onHover(row: HTMLElement | null): void {
+    if (row) {
+      if (held?.row !== row) held = { row, top: topOf(row) };
+      return;
+    }
+    if (!held) return;
+    const last = held;
+    held = null;
+    if (dropRoom(content) && !atEnd && last.row.isConnected) scroller.scrollTop += topOf(last.row) - last.top;
+    rememberPlaces();
+    settle();
+  }
+
+  const hover = watchHoverTarget(scroller, { targetOf: (el) => el.closest<HTMLElement>(opts.rows), onHover });
   scroller.addEventListener('scroll', onScroll, { passive: true });
   const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(settle);
   observer?.observe(scroller);
@@ -81,6 +112,7 @@ export function watchBottomList(scroller: HTMLElement, content: HTMLElement, opt
   return {
     settle,
     stop(): void {
+      hover.stop();
       scroller.removeEventListener('scroll', onScroll);
       observer?.disconnect();
     },

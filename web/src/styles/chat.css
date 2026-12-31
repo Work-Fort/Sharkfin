@@ -10,7 +10,9 @@
 .sf-sidebar__head {
   display: flex;
   align-items: center;
-  gap: var(--void-space-sm);
+  /* Buttons sit at the end, also without the title. */
+  justify-content: flex-end;
+  gap: var(--void-space-xs);
   /* Keeps the last button clear of an overlay scrollbar, which WebKitGTK draws over the sidebar's edge,
      and still fits the title row in Scope's narrowest sidebar (180px). */
   padding-inline-end: calc(var(--void-space-3) + var(--void-space-0h));
@@ -26,6 +28,9 @@
   opacity: 0.6;
 }
 .sf-sidebar__title {
+  /* Starts where the icons of the rows below do: a list item's padding and 1px border. */
+  padding-inline-start: calc(var(--void-control-padding) + 1px);
+  margin-inline-end: auto;
   font-size: var(--void-text-base);
   font-weight: 600;
   color: var(--void-color-text);
@@ -136,9 +141,7 @@
   gap: var(--void-space-xs);
 }
 .sf-sidebar__feed-icon {
-  min-width: 15px;
-  text-align: center;
-  font-size: var(--void-text-md);
+  flex-shrink: 0;
   color: var(--void-color-text-muted);
 }
 .sf-sidebar__feed-label {
@@ -460,19 +463,18 @@ void-drawer .sf-sidebar__order-error {
 .sf-stats__content {
   display: flex;
   flex-direction: column;
-  gap: var(--void-space-lg);
-  max-width: 80rem;
-  margin-inline: auto;
+  gap: var(--void-space-6);
 }
 .sf-stats__totals {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
-  gap: var(--void-space-md);
+  gap: var(--void-space-6);
 }
+/* One column or two, never three: the four charts would leave a gap in the second row. */
 .sf-stats__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
-  gap: var(--void-space-md);
+  grid-template-columns: repeat(auto-fit, minmax(max(min(26rem, 100%), (100% - var(--void-space-6)) / 2), 1fr));
+  gap: var(--void-space-6);
 }
 .sf-stats__grid > void-card {
   min-width: 0;
@@ -490,6 +492,50 @@ void-drawer .sf-sidebar__order-error {
 .sf-stats [data-label-step="15"] > svg:not([width]) :is(.void-bar-chart-x-axis, .void-line-chart-x-axis) text:not(:nth-last-child(15n + 1)),
 .sf-stats [data-label-step="3"] > svg:not([width]) .void-bar-chart-x-axis text:not(:nth-child(3n + 1)) {
   display: none;
+}
+.sf-stats__peak {
+  font-size: var(--void-text-sm);
+  font-weight: var(--void-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+/* Sideways bars: the names in one column, the bars from the same edge in the next. */
+.sf-stats__senders {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--void-space-8) var(--void-space-6);
+  margin: 0;
+  padding: var(--void-space-4) 0;
+  list-style: none;
+  font-size: var(--void-text-sm);
+}
+.sf-stats__senders > li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+/* The padding is room for the count beside the longest bar. */
+.sf-stats__sender-value {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-3);
+  padding-inline-end: calc(11ch + var(--void-space-3));
+}
+.sf-stats__sender-bar {
+  flex: none;
+  height: var(--void-space-6);
+  border-radius: var(--void-radius-sm);
+  background: var(--void-chart-series-1);
+  forced-color-adjust: none;
+}
+/* A few messages next to very many still show. */
+.sf-stats__sender-bar:not([data-empty]) {
+  min-width: var(--void-space-1);
+}
+.sf-stats__sender-count {
+  flex: none;
+  font-weight: var(--void-weight-semibold);
+  font-variant-numeric: tabular-nums;
 }
 .sf-stats__channels a {
   overflow-wrap: anywhere;
@@ -670,7 +716,7 @@ void-drawer .sf-sidebar__order-error {
   width: fit-content;
   margin: var(--void-space-sm) auto 0;
 }
-@media (pointer: coarse) {
+@media (any-pointer: coarse) {
   .sf-refs__view,
   .sf-refs__more {
     --void-button-height: var(--void-hit-target, 2.75rem);
@@ -950,8 +996,13 @@ void-drawer .sf-sidebar__order-error {
 }
 .sf-search__filters {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
-  gap: var(--void-space-sm);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--void-space-lg) var(--void-space-6);
+}
+@media (max-width: 640px) {
+  .sf-search__filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .sf-search__results {
   display: flex;
@@ -2645,6 +2696,26 @@ body,
   min-inline-size: 0;
 }
 
+.sf-settings-confirm__detail {
+  font-size: var(--void-text-sm);
+  color: var(--void-color-text);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* The badge's default colour is the accent, which can look like the green of Active. */
+void-badge.sf-setup-grants__inactive[variant='outline'] {
+  --void-badge-border: var(--void-color-border);
+  background: transparent;
+  color: var(--void-color-text-muted);
+}
+
+.sf-setup-grants__filter {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--void-space-sm);
+}
+
 .sf-users__result {
   flex: 1 0 100%;
   font-size: var(--void-text-xs);
@@ -3412,6 +3483,83 @@ void-compose-input-suggestions > void-option[active] {
   color: var(--void-color-text-secondary);
   font-variant-numeric: tabular-nums;
 }
+/* Above an HTML file: whether its scripts run, and the one button that changes it. Solid, as the scrim is not. */
+.sf-html-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--void-space-3);
+  padding: var(--void-space-2) var(--void-space-2) var(--void-space-2) var(--void-space-3);
+  border: var(--void-container-border-width, 1px) solid var(--void-color-border);
+  border-radius: var(--void-container-radius);
+  background: var(--void-color-bg-elevated, var(--void-color-page));
+  color: var(--void-color-text);
+}
+.sf-html-bar__status {
+  min-inline-size: 0;
+  font-size: var(--void-text-sm);
+}
+.sf-html-bar > void-button {
+  flex: none;
+}
+/* The question before an HTML file's scripts run. */
+.sf-html-ask__title {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-3);
+}
+.sf-html-ask__icon {
+  flex: none;
+  inline-size: 1.25em;
+  block-size: 1.25em;
+  color: var(--void-color-caution);
+}
+.sf-html-ask__file {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-1);
+  padding: var(--void-space-3) var(--void-space-4);
+  border: var(--void-container-border-width, 1px) solid var(--void-color-border);
+  border-radius: var(--void-container-radius);
+}
+.sf-html-ask__sender {
+  overflow-wrap: anywhere;
+  font-size: var(--void-text-sm);
+  color: var(--void-color-text-secondary);
+}
+.sf-file-name {
+  display: flex;
+  min-inline-size: 0;
+  font-weight: 600;
+  white-space: pre;
+}
+.sf-file-name__start {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sf-file-name__end {
+  flex: none;
+}
+@media (pointer: coarse), (max-width: 480px) {
+  /* Not the hit target's token: without a touch screen that is smaller, or nothing. */
+  .sf-html-ask__actions > void-button {
+    --void-button-height: 2.75rem;
+    flex: 1 1 0;
+    min-height: 2.75rem;
+  }
+}
+/* The page's own background, or a browser's white: not the scrim or the app's theme. */
+.sf-html-frame {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-block-size: 0;
+  border: var(--void-container-border-width, 1px) solid var(--void-color-border);
+  border-radius: var(--void-container-radius);
+  background: #fff;
+  color-scheme: light;
+}
 .sf-doc-scroll {
   flex: 1 1 auto;
   min-block-size: 0;
@@ -3799,12 +3947,12 @@ void-compose-input-suggestions > void-option[active] {
   text-decoration: none;
 }
 
-/* Thumb-sized reactions on touch screens (#sharkfin#2003). (pointer: coarse), not a width breakpoint: a narrow desktop
-   window, or a touch laptop driven by a mouse, keeps the compact ones. Every size has a rem fallback for an older host
-   theme without the token, and min-height/min-width are set directly as well as through --void-button-height, which an
-   older Voidable doesn't read. The message action bar has no sizes here: Voidable grows its buttons' tap area without
-   drawing them bigger. */
-@media (pointer: coarse) {
+/* Thumb-sized reactions wherever there is a touch screen (#sharkfin#2003, #workfort-design#341): (any-pointer: coarse)
+   also covers a touch laptop used with a mouse. Not a width breakpoint: a narrow desktop window without a touch screen
+   keeps the compact ones. Every size has a rem fallback for an older host theme without the token, and
+   min-height/min-width are set directly as well as through --void-button-height, which an older Voidable doesn't read.
+   The message action bar has no sizes here: Voidable grows its buttons' tap area without drawing them bigger. */
+@media (any-pointer: coarse) {
   .sf-msg__reactions {
     display: flex;
     flex-wrap: wrap;
