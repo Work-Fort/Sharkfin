@@ -727,11 +727,15 @@ A service that serves previews can ask whether a person may see one: `POST /api/
 
 ### Checking that a live design still stands
 
-A service that keeps something of its own for a live design can ask whether the design still stands: `POST /api/v1/live-designs/owner-check` with `{"session_id": "ld_...", "channel_id": "<channel UUID>", "preview_ref": "pvw_8c1f"}` (`preview_ref` is optional). It needs the same capability. Sharkfin checks the owner it stored, of any type. A `200` always has an `outcome`:
+A service that keeps something of its own for a live design can ask whether the design still stands: `POST /api/v1/live-designs/owner-check` with `{"session_id": "ld_...", "channel_id": "<channel UUID>", "preview_ref": "pvw_8c1f", "expected_owner_auth_id": "mtls:cad-dev"}` (`preview_ref` and `expected_owner_auth_id` are optional). It needs the same capability. Sharkfin checks the owner it stored, of any type. A `200` always has an `outcome`:
 
-- `live`: the design is live and its owner may still read the channel. Only then are `status` and `session_id` set.
-- `inactive`: the design is missing or ended, the channel or preview doesn't match, or the owner is deactivated or may no longer read the channel. Only this lets the service end what depends on the design.
+- `live`: the design is live and its owner may still read the channel. Only then are `status` and `session_id` set, and `can_write` can be `true`.
+- `inactive`: the design is missing or ended, the channel, preview or expected owner doesn't match, or the owner is deactivated or may no longer read the channel. Only this lets the service end what depends on the design.
 - `indeterminate`: Sharkfin can't tell, for example because only the groups in the owner's login token could give access, or the team list from Hive is out of date. Grant nothing and end nothing. Treat errors and unknown outcomes the same way.
+
+`expected_owner_auth_id` is compared exactly with the auth ID that Sharkfin stored for the owner: `mtls:<name>` for a certificate, `key:<name>` for an API key, or the subject of the login token. An agent that uses both a key and a certificate has the one of its latest sign-in, so the other one gives `inactive`.
+
+`can_write` is `true` only when the owner certainly may write to the channel: they have `send_message`, the channel's rules and membership allow it, and the channel isn't archived. Otherwise it is absent, also when only login token groups or an out-of-date team list could allow it. Absent means no, but it ends nothing: the design stays `live` while its owner may read the channel.
 
 ## Checklist Cards (`sharkfin ask --checklist`)
 

@@ -106,6 +106,15 @@ func TestRESTClientCheckLiveDesignOwnerSession(t *testing.T) {
 		t.Errorf("asked %q, want %q", asked, want)
 	}
 
+	answer = `{"outcome":"live","status":"live","session_id":"ld_1","can_write":true}`
+	got, err = c.CheckLiveDesignOwnerSession(context.Background(), LiveDesignOwnerCheck{SessionID: "ld_1", ChannelID: "u", ExpectedOwnerAuthID: "mtls:cad-dev"})
+	if err != nil || *got != (LiveDesignOwnerSession{Outcome: LiveDesignOwnerLive, Status: "live", SessionID: "ld_1", CanWrite: true}) {
+		t.Errorf("got %+v, err = %v", got, err)
+	}
+	if want := `POST /api/v1/live-designs/owner-check {"session_id":"ld_1","channel_id":"u","expected_owner_auth_id":"mtls:cad-dev"}`; asked != want {
+		t.Errorf("asked %q, want %q", asked, want)
+	}
+
 	for _, outcome := range []string{LiveDesignOwnerInactive, LiveDesignOwnerIndeterminate} {
 		answer = `{"outcome":"` + outcome + `"}`
 		got, err = c.CheckLiveDesignOwnerSession(context.Background(), LiveDesignOwnerCheck{SessionID: "ld_1", ChannelID: "u"})

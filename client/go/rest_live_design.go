@@ -76,13 +76,17 @@ const (
 	LiveDesignOwnerIndeterminate = "indeterminate"
 )
 
-// LiveDesignOwnerCheck names the live design to check, never its owner.
+// LiveDesignOwnerCheck names the live design to check.
 type LiveDesignOwnerCheck struct {
 	SessionID string `json:"session_id"`
 	// ChannelID is the UUID of its channel.
 	ChannelID string `json:"channel_id"`
 	// PreviewRef must be the design's current one, unless it is empty.
 	PreviewRef string `json:"preview_ref,omitempty"`
+	// ExpectedOwnerAuthID must be the auth ID of the design's owner, such as
+	// "mtls:cad-dev", unless it is empty. For another owner the outcome is
+	// LiveDesignOwnerInactive.
+	ExpectedOwnerAuthID string `json:"expected_owner_auth_id,omitempty"`
 }
 
 // LiveDesignOwnerSession is the answer. Status and SessionID are set only when
@@ -91,6 +95,9 @@ type LiveDesignOwnerSession struct {
 	Outcome   string `json:"outcome"`
 	Status    string `json:"status,omitempty"`
 	SessionID string `json:"session_id,omitempty"`
+	// CanWrite says that the owner may write to the channel too. It is set only
+	// when that is certain and Outcome is LiveDesignOwnerLive. False ends nothing.
+	CanWrite bool `json:"can_write,omitempty"`
 }
 
 // StartLiveDesign says what to show, and where.
