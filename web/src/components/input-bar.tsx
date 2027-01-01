@@ -39,6 +39,11 @@ import { channelLabel } from '../lib/channel-tree';
 import { CommandCardTile } from './command-card';
 import { IdentityBadge } from './identity-badge';
 import { UploadTray } from './upload-tray';
+import { CameraDialog } from './camera-dialog';
+import { createCameraAvailable } from '../lib/camera';
+import { detectCompactViewport, detectTouchPrimary } from '../lib/device';
+
+export { detectCompactViewport, detectTouchPrimary };
 
 interface InputBarProps {
   channel: string;
@@ -103,23 +108,6 @@ const ofKind = <K extends AutocompleteItem['kind']>(item: AutocompleteItem, kind
 const userItem = (item: AutocompleteItem) => ('user' in item ? item : undefined);
 const handleItem = (item: AutocompleteItem) => ('handle' in item ? item : undefined);
 const broadcastItem = (item: AutocompleteItem) => ('broadcast' in item ? item : undefined);
-
-/**
- * Returns true on primary touch devices (phones/tablets with virtual keyboards)
- * while excluding desktop mice and docked setups with a fine pointer + hover.
- */
-export function detectTouchPrimary(): boolean {
-  if (typeof window === 'undefined') return false;
-  const mm = typeof window.matchMedia === 'function' ? window.matchMedia.bind(window) : null;
-  if (mm?.('(hover: hover) and (pointer: fine)')?.matches) return false;
-  if (mm?.('(hover: none) and (pointer: coarse)')?.matches) return true;
-  return Boolean((window as { WorkFortAndroid?: unknown }).WorkFortAndroid);
-}
-
-export function detectCompactViewport(): boolean {
-  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-  return Boolean(window.matchMedia('(max-width: 640px)')?.matches);
-}
 
 export function InputBar(props: InputBarProps) {
   let composeEl: HTMLElement & {
@@ -203,6 +191,30 @@ export function InputBar(props: InputBarProps) {
     'void-close': () => setEmojiOpen(false),
   });
   const canAttach = () => Boolean(props.uploads && props.media?.canUpload());
+  const cameraAvailable = createCameraAvailable();
+  const [attachMenuOpen, setAttachMenuOpen] = createSignal(false);
+  const [cameraOpen, setCameraOpen] = createSignal(false);
+  let dropzoneEl: (HTMLElement & { browse?: () => void }) | undefined;
+  let attachMenuEl: HTMLElement | undefined;
+  let attachByKeyboard = false;
+  // The menu is only rendered while open, so the popover finds nothing to focus by itself.
+  const handleAttachMenuOpen = () => {
+    setAttachMenuOpen(true);
+    // The first item is marked either way; the focus ring is for the keyboard.
+    const options = { focusVisible: attachByKeyboard } as FocusOptions;
+    requestAnimationFrame(() => attachMenuEl?.querySelector<HTMLElement>('void-menu-item')?.focus(options));
+  };
+  const attachFrom = (source: string | undefined) => {
+    if (source === 'files') dropzoneEl?.browse?.();
+    else if (source === 'camera') setCameraOpen(true);
+  };
+  const attachPhoto = (file: File) => {
+    setCameraOpen(false);
+    if (!props.uploads) return;
+    refuse(props.uploads.add(props.channel, [file]).rejected);
+    // Once the dialog is gone: it hands focus back as it closes.
+    requestAnimationFrame(focusComposer);
+  };
   const files = () => props.uploads?.items(props.channel) ?? [];
   const sendBlocker = () => props.uploads?.sendBlocker(props.channel);
   const canSendFilesOnly = () => props.uploads?.canSend(props.channel, '') ?? false;
@@ -231,7 +243,12 @@ export function InputBar(props: InputBarProps) {
   };
   createEffect(
     () => props.channel,
-    () => setRefusals([]),
+    () => {
+      setRefusals([]);
+      // A photo never goes to another channel than the one it was started in.
+      setAttachMenuOpen(false);
+      setCameraOpen(false);
+    },
     { defer: true },
   );
 
@@ -848,6 +865,21 @@ export function InputBar(props: InputBarProps) {
     </void-button>
   );
 
+  const attachButton = () => (
+    <button
+      type="button"
+      class="sf-attach-btn"
+      aria-label="Attach files"
+      title="Attach files"
+      onMouseDown={(e: MouseEvent) => e.preventDefault()}
+      ref={domEvent('click', (e) => (attachByKeyboard = e.detail === 0), { capture: true })}
+    >
+      <svg class="sf-attach-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path d="M13.25 7.5 8 12.75a3.25 3.25 0 0 1-4.6-4.6l5.5-5.5a2.15 2.15 0 0 1 3.05 3.05l-5.4 5.4a1.05 1.05 0 0 1-1.5-1.5L9.9 4.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </svg>
+    </button>
+  );
+
   return (
     <div class="sf-input">
       <Show when={refusals().length > 0}>
@@ -871,15 +903,20 @@ export function InputBar(props: InputBarProps) {
         paste
         disabled={!canAttach()}
         max-size={props.media?.maxUploadBytes() ?? 0}
-        ref={voidEvents('void-dropzone', {
-          'void-reject': (e) =>
-            refuse(e.detail.rejected.map(({ file, reason }) => ({ file, message: refusalMessage(reason) }))),
-          'void-files': (e) => {
-            if (!canAttach()) return;
-            refuse(props.uploads!.add(props.channel, e.detail.files).rejected);
-            focusComposer();
+        ref={[
+          (el: HTMLElement) => {
+            dropzoneEl = el;
           },
-        })}
+          voidEvents('void-dropzone', {
+            'void-reject': (e) =>
+              refuse(e.detail.rejected.map(({ file, reason }) => ({ file, message: refusalMessage(reason) }))),
+            'void-files': (e) => {
+              if (!canAttach()) return;
+              refuse(props.uploads!.add(props.channel, e.detail.files).rejected);
+              focusComposer();
+            },
+          }),
+        ]}
       >
         <UploadTray
           items={files()}
@@ -1110,19 +1147,58 @@ export function InputBar(props: InputBarProps) {
                 </void-compose-input-toolbar>
                 <void-compose-input-actions>
                   <Show when={canAttach()}>
-                    <void-dropzone-trigger>
-                      <button
-                        type="button"
-                        class="sf-attach-btn"
-                        aria-label="Attach files"
-                        title="Attach files"
-                        onMouseDown={(e: MouseEvent) => e.preventDefault()}
+                    <Show when={cameraAvailable()} fallback={<void-dropzone-trigger>{attachButton()}</void-dropzone-trigger>}>
+                      <void-popover
+                        class="sf-attach-menu"
+                        side="top"
+                        align="center"
+                        close-on-select
+                        ref={[
+                          (el: HTMLElement) => {
+                            attachMenuEl = el;
+                          },
+                          voidEvents('void-popover', {
+                            'void-open': handleAttachMenuOpen,
+                            'void-close': () => setAttachMenuOpen(false),
+                          }),
+                        ]}
                       >
-                        <svg class="sf-attach-btn__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-                          <path d="M13.25 7.5 8 12.75a3.25 3.25 0 0 1-4.6-4.6l5.5-5.5a2.15 2.15 0 0 1 3.05 3.05l-5.4 5.4a1.05 1.05 0 0 1-1.5-1.5L9.9 4.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-                        </svg>
-                      </button>
-                    </void-dropzone-trigger>
+                        <void-popover-trigger>{attachButton()}</void-popover-trigger>
+                        <void-popover-content>
+                          <Show when={attachMenuOpen()}>
+                            <void-menu
+                              open
+                              aria-label="Attach files"
+                              ref={[
+                                // Escape is left to the popover, which closes and returns focus to the button.
+                                (el: HTMLElement) => el.setAttribute('keys', '{"close":[]}'),
+                                voidEvents('void-menu', { 'void-select': (e) => attachFrom(e.detail?.value) }),
+                              ]}
+                            >
+                              <void-menu-content>
+                                <void-menu-item value="files">
+                                  <void-menu-item-icon>
+                                    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                                      <path d="M9 1.75H4.5A1.25 1.25 0 0 0 3.25 3v10a1.25 1.25 0 0 0 1.25 1.25h7A1.25 1.25 0 0 0 12.75 13V5.5zM9 1.75V5.5h3.75" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" />
+                                    </svg>
+                                  </void-menu-item-icon>
+                                  Files
+                                </void-menu-item>
+                                <void-menu-item value="camera">
+                                  <void-menu-item-icon>
+                                    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                                      <path d="M6.25 2.75h3.5l1.25 2h2a1.25 1.25 0 0 1 1.25 1.25v6A1.25 1.25 0 0 1 13 13.25H3A1.25 1.25 0 0 1 1.75 12V6A1.25 1.25 0 0 1 3 4.75h2z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" />
+                                      <circle cx="8" cy="8.75" r="2.1" stroke="currentColor" stroke-width="1.25" />
+                                    </svg>
+                                  </void-menu-item-icon>
+                                  Camera
+                                </void-menu-item>
+                              </void-menu-content>
+                            </void-menu>
+                          </Show>
+                        </void-popover-content>
+                      </void-popover>
+                    </Show>
                   </Show>
                   <button
                     type="button"
@@ -1139,7 +1215,6 @@ export function InputBar(props: InputBarProps) {
                   <void-button
                     type="submit"
                     variant="filled"
-                    color="success"
                     size="sm"
                     aria-label="Send message"
                     disabled={Boolean(sendBlocker())}
@@ -1278,6 +1353,16 @@ export function InputBar(props: InputBarProps) {
           </For>
         </div>
       </void-dropzone>
+      <Show when={cameraOpen()}>
+        <CameraDialog
+          onPhoto={attachPhoto}
+          onClose={() => setCameraOpen(false)}
+          onChooseFile={() => {
+            setCameraOpen(false);
+            dropzoneEl?.browse?.();
+          }}
+        />
+      </Show>
     </div>
   );
 }

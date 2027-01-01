@@ -144,6 +144,8 @@ export default async function globalSetup() {
     'webkit-size': await signJWT('uploader-10-id', 'size-webkit', 'Size', 'user'),
     'chromium-seek': await signJWT('uploader-11-id', 'seek-chromium', 'Seek', 'user'),
     'webkit-seek': await signJWT('uploader-12-id', 'seek-webkit', 'Seek', 'user'),
+    'chromium-camera': await signJWT('uploader-15-id', 'camera-chromium', 'Camera', 'user'),
+    'webkit-camera': await signJWT('uploader-16-id', 'camera-webkit', 'Camera', 'user'),
   };
 
   // The mention cards have users of their own. Both agents may claim @mcard.
