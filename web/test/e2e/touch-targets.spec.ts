@@ -1,4 +1,4 @@
-// On a phone the reaction pills are easy to hit with a thumb (#sharkfin#2003): they and their + button are at least
+// On a phone the reaction pills are easy to hit with a thumb (#sharkfin#2003): they and their add button are at least
 // 36 px tall, nothing overlaps or overflows a 360px screen. A touch laptop used with a mouse gets the same sizes
 // (#workfort-design#341). The message's actions are in message-drawer.spec.ts.
 import { test, expect, type Locator, type Page } from '@playwright/test';
@@ -104,7 +104,7 @@ test.describe('on a phone', () => {
       'no horizontal scrollbar',
     ).toBe(true);
 
-    // Reaction pills and their + button.
+    // Reaction pills and their add button.
     const pills = msg.locator('.sf-msg__reactions void-reaction');
     await expect(pills).toHaveCount(2);
     const reactionBoxes = [...(await boxes(pills)), (await msg.locator('.sf-msg__react-add').boundingBox())!];
@@ -115,7 +115,7 @@ test.describe('on a phone', () => {
     expectNoOverlap(reactionBoxes, 'reaction targets');
     await shoot(page, 'mobile');
 
-    // The + button opens the picker, inside the screen.
+    // The add button opens the picker, inside the screen.
     await msg.locator('.sf-msg__react-add').tap();
     const picker = page.getByRole('group', { name: 'Quick reactions' });
     await expect(picker).toBeVisible();
@@ -178,3 +178,88 @@ test.describe('with a mouse on a desktop', () => {
     await shoot(page, 'touch-laptop');
   });
 });
+
+/** Enough to wrap on a laptop too. */
+const MANY = [
+  ...['👍', '🎉', '❤️', '😂', '🚀', '👀', '🔥', '✅', '🙏', '💯', '😮', '🤔', '👏', '🥳', '😎', '🤖'],
+  ...['🌟', '💡', '🐛', '📌', '🍕', '🎯', '🏆', '🎁', '🌈', '🌍', '🍀', '🎵', '📚', '🔔', '🧠', '🦄'],
+];
+
+/** What makes a pill look like one. */
+const look = (pill: Locator) =>
+  pill.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return {
+      height: el.getBoundingClientRect().height,
+      border: [s.borderTopWidth, s.borderTopStyle, s.borderTopColor],
+      radius: s.borderTopLeftRadius,
+      background: s.backgroundColor,
+      color: s.color,
+      padding: [s.paddingLeft, s.paddingRight],
+      outline: [s.outlineWidth, s.outlineStyle, s.outlineColor, s.outlineOffset],
+    };
+  });
+
+for (const { name, use } of [
+  { name: 'laptop', use: { viewport: { width: 1440, height: 900 }, hasTouch: false } },
+  { name: 'phone', use: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } },
+]) {
+  test.describe(`the add-reaction button on a ${name}`, () => {
+    test.use(use);
+
+    test('is a pill like the reactions beside it', async ({ page }) => {
+      const channel = await seededChannel();
+      const { poster } = tokens();
+      const seq = await post(poster, channel, 'Many reactions');
+      for (const emoji of MANY) await request(getConfig(), poster, 'reaction_add', { channel, seq, emoji });
+      await openStandalone(page, channel);
+      const coarse = await page.evaluate(() => matchMedia('(any-pointer: coarse)').matches);
+
+      const msg = page.locator('.sf-msg', { hasText: 'Many reactions' });
+      const pills = msg.locator('.sf-msg__reactions void-reaction');
+      const add = msg.locator('.sf-msg__react-add');
+      await expect(pills).toHaveCount(MANY.length);
+      await expect(add).toHaveAccessibleName('Add reaction');
+      await expect(add).toHaveText('');
+      const icon = (await add.locator('svg').boundingBox())!;
+      expect([icon.width, icon.height]).toEqual([20, 20]);
+      await shoot(page, `add-reaction-${name}`);
+
+      for (const theme of ['dark', 'light'] as const) {
+        await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+        await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), theme);
+        // Colours fade for a moment after each change.
+        await expect.poll(async () => await look(add), `${theme}, at rest`).toEqual(await look(pills.last()));
+        if (name === 'laptop') {
+          await pills.last().hover();
+          await page.waitForTimeout(300);
+          const hovered = await look(pills.last());
+          await add.hover();
+          await expect.poll(() => look(add), `${theme}, hovered`).toEqual(hovered);
+          await page.mouse.move(0, 0);
+        }
+        await page.keyboard.press('Shift');
+        await pills.last().focus();
+        await page.waitForTimeout(300);
+        const focused = await look(pills.last());
+        expect(focused.outline[1], 'the focus ring shows').toBe('solid');
+        await add.focus();
+        await expect.poll(() => look(add), `${theme}, focused`).toEqual(focused);
+        await add.blur();
+      }
+
+      // In line with the pills of its row, also after they wrap.
+      const list = await boxes(pills);
+      const own = (await add.boundingBox())!;
+      if (coarse) expect(own.height, 'easy to hit with a thumb').toBeGreaterThanOrEqual(36);
+      expect(new Set(list.map((b) => Math.round(b.y))).size, 'the pills wrap').toBeGreaterThan(1);
+      const last = list.at(-1)!;
+      if (own.x > last.x) expect(own.y, 'level with its row').toBeCloseTo(last.y, 0);
+      else expect(own.x, 'at the start of a new row').toBeCloseTo(list[0]!.x, 0);
+      expectNoOverlap([...list, own], 'reaction targets');
+
+      await add.click();
+      await expect(page.getByRole('group', { name: 'Quick reactions' })).toBeVisible();
+    });
+  });
+}

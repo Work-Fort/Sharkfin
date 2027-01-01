@@ -877,6 +877,18 @@ describe('Message parts mounted on demand', () => {
     return { el, row: el.querySelector('.sf-msg')!, done: () => { dispose(); el.remove(); } };
   }
 
+  it('names the add-reaction button and draws it as an icon', () => {
+    const { el, row, done } = show();
+    const add = el.querySelector('.sf-msg__react-add')!;
+    expect(add.getAttribute('aria-label')).toBe('Add reaction');
+    expect(add.getAttribute('title')).toBe('Add reaction');
+    expect(add.textContent).toBe('');
+    expect(add.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    reach(row);
+    expect(add.closest('void-popover-trigger')).toBeTruthy();
+    done();
+  });
+
   it('leaves the action bar, tooltips and cards out until the pointer reaches the message', () => {
     const { el, row, done } = show();
     expect(el.querySelectorAll(PARTS)).toHaveLength(0);
