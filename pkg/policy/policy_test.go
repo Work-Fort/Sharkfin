@@ -527,3 +527,36 @@ func TestResolvedRoleIdentityTypeNeverGrantsAdmin(t *testing.T) {
 	require.Equal(t, "admin", pol.ResolvedRole(Person{Username: "alice"}, "user"))
 	require.Equal(t, "super_admin", pol.ResolvedRole(Person{Username: "owner"}, "admin"))
 }
+
+func TestPolicyReadGroups(t *testing.T) {
+	parse := func(doc string) *Policy {
+		pol, err := Parse([]byte(doc))
+		require.NoError(t, err)
+		return pol
+	}
+	require.Empty(t, (*Policy)(nil).ReadGroups())
+	require.Equal(t, []string{"admin", "agent-build", "agent-operations", "designers", "human"}, parse(`{
+		"channels": [{"channel": "studio", "read": ["group:designers", "ann", "team:core"], "write": ["group:writers"], "manage": ["group:leads"]}]
+	}`).ReadGroups())
+	require.Equal(t, []string{"everywhere", "public"}, parse(`{
+		"public_channels": {"read": ["group:public"], "write": ["group:writers"]},
+		"public_channels_always": {"read": ["group:everywhere"], "write": ["group:writers"]}
+	}`).ReadGroups())
+}
+
+func TestReloaderAssumingTeams(t *testing.T) {
+	pol, err := Parse([]byte(`{"channels": [{"channel": "crew", "read": ["team:crew"]}, {"channel": "studio", "read": ["bob"]}]}`))
+	require.NoError(t, err)
+	r := NewDynamicReloader(pol, nil)
+	r.SetTeams(fakeTeams{})
+	r.SetUnified(true)
+	ann := Person{Subject: "sub-ann", Username: "ann"}
+	all := r.AssumingTeams()
+	require.True(t, all.Unified())
+	require.True(t, all.Current().CanChannel(ann, "crew", "read"))
+	require.True(t, all.InTeamID("tm-1", ann))
+	require.False(t, all.Current().CanChannel(ann, "studio", "read"), "only teams are assumed")
+	require.False(t, r.Current().CanChannel(ann, "crew", "read"), "r stays as it is")
+	require.False(t, r.InTeamID("tm-1", ann))
+	require.Nil(t, NewDynamicReloader(nil, nil).AssumingTeams().Current())
+}

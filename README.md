@@ -717,12 +717,21 @@ sharkfin live-design get ld_...
 - **Kinds:** `artifact` shows an attachment of the same channel; `web_preview` and `cad_live` take a `preview_ref`. That is an opaque reference of at most 128 letters, digits, `-` and `_`, never a URL or a credential. Each reference belongs to one design, also after it ended (`409`).
 - **Who:** starting one needs what a post in the channel needs. Only the owner publishes revisions. The owner, an admin and whoever manages the channel can end it. To someone who can't read the channel, a design looks like one that doesn't exist (`404`).
 - **Revisions:** a revision is published only if its number is higher than the current one, else `409`, so a late upload never replaces a newer version. Without a number it gets the next one. An ended design stays ended.
+- **`can_write`:** only `GET /api/v1/live-designs/{id}` has it: `true` when the design is live and the caller may write to its channel. Absent means no. Lists and events never have it.
 - **Live events** (WebSocket): `live_design.changed` goes to clients that may read the channel. `live_design.error` goes only to the owner's connections. Error reports aren't stored: `"recorded": true` means that a connection of the owner got it. A viewer can send 60 a minute.
 - Backups don't include live designs.
 
 ### Checking a person's access to a preview
 
 A service that serves previews can ask whether a person may see one: `POST /api/v1/live-designs/access-check` with `{"issuer": "https://id.example.com", "subject": "1001", "preview_ref": "pvw_8c1f"}`. The answer is `{"allowed":true,"status":"live","session_id":"ld_..."}`, or `{}` for no, also for an ended design. The rules are those of [the attachment check](#checking-a-persons-access-for-a-service), with the capability `sharkfin:live_designs:check_access`.
+
+### Checking that a live design still stands
+
+A service that keeps something of its own for a live design can ask whether the design still stands: `POST /api/v1/live-designs/owner-check` with `{"session_id": "ld_...", "channel_id": "<channel UUID>", "preview_ref": "pvw_8c1f"}` (`preview_ref` is optional). It needs the same capability. Sharkfin checks the owner it stored, of any type. A `200` always has an `outcome`:
+
+- `live`: the design is live and its owner may still read the channel. Only then are `status` and `session_id` set.
+- `inactive`: the design is missing or ended, the channel or preview doesn't match, or the owner is deactivated or may no longer read the channel. Only this lets the service end what depends on the design.
+- `indeterminate`: Sharkfin can't tell, for example because only the groups in the owner's login token could give access, or the team list from Hive is out of date. Grant nothing and end nothing. Treat errors and unknown outcomes the same way.
 
 ## Checklist Cards (`sharkfin ask --checklist`)
 

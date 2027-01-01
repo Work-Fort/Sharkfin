@@ -183,8 +183,12 @@ func (c *liveDesignSocket) changed() *sharkfinv1.LiveDesignSession {
 	return ev.Session
 }
 
+// requireSameDesign compares the design itself: can_write is about the caller, and
+// only in the answer to a GET.
 func requireSameDesign(t *testing.T, want, got *sharkfinv1.LiveDesignSession) {
 	t.Helper()
+	want, got = proto.CloneOf(want), proto.CloneOf(got)
+	want.CanWrite, got.CanWrite = false, false
 	require.True(t, proto.Equal(want, got), "want %v\ngot  %v", want, got)
 }
 

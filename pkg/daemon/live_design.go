@@ -140,6 +140,16 @@ func (l liveDesigns) get(who liveDesignCaller, id string) (*domain.LiveDesign, *
 	return d, ch, nil
 }
 
+// canWrite reports whether the caller may write to the channel of a live design.
+// Doubt is a no.
+func (l liveDesigns) canWrite(who liveDesignCaller, d *domain.LiveDesign, ch *domain.Channel) bool {
+	if d.Status != domain.LiveDesignLive || ch.IsArchived() || l.require(who, "send_message") != nil {
+		return false
+	}
+	_, err := canWriteChannel(l.store, l.policy, who.Identity, ch, who.stored.ID)
+	return err == nil
+}
+
 func (l liveDesigns) list(ch *domain.Channel) (*sharkfinv1.ListLiveDesignsResponse, error) {
 	designs, err := l.store.ListLiveDesigns(ch.ID, maxLiveDesignList)
 	if err != nil {

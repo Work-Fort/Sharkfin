@@ -219,6 +219,25 @@ func (r *Reloader) InTeamID(id string, who Person) bool {
 	return inTeamID(m, id, who)
 }
 
+// everyTeam says that everybody is in every team.
+type everyTeam struct{}
+
+func (everyTeam) InTeam(_, _, _ string) bool       { return true }
+func (everyTeam) InTeamID(_, _, _ string) bool     { return true }
+func (everyTeam) ShareTeam(_, _, _, _ string) bool { return true }
+
+// AssumingTeams returns a copy of r with the policy of now, under which everybody
+// is in every team. It shows what somebody could do while the teams aren't known:
+// never use it to allow anything.
+func (r *Reloader) AssumingTeams() *Reloader {
+	out := &Reloader{teams: everyTeam{}}
+	out.unified.Store(r.Unified())
+	if pol := r.Current(); pol != nil {
+		out.current.Store(pol.WithTeams(everyTeam{}))
+	}
+	return out
+}
+
 // CheckOutsiders is Policy.CheckOutsiders with the configured issuers.
 func (r *Reloader) CheckOutsiders(pol *Policy) error {
 	if r == nil {

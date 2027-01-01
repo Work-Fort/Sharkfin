@@ -53,6 +53,7 @@ var serviceCalls = map[string]protoCall{
 	"POST /api/v1/live-designs/{id}/end":                                    {&sharkfinv1.EndLiveDesignRequest{}, &sharkfinv1.LiveDesignSession{}},
 	"POST /api/v1/live-designs/{id}/errors":                                 {&sharkfinv1.ReportLiveDesignErrorRequest{}, &sharkfinv1.ReportLiveDesignErrorResponse{}},
 	"POST /api/v1/live-designs/access-check":                                {&sharkfinv1.CheckLiveDesignAccessRequest{}, &sharkfinv1.CheckLiveDesignAccessResponse{}},
+	"POST /api/v1/live-designs/owner-check":                                 {&sharkfinv1.CheckLiveDesignOwnerSessionRequest{}, &sharkfinv1.CheckLiveDesignOwnerSessionResponse{}},
 	"POST /api/v1/channels":                                                 {&sharkfinv1.CreateChannelRequest{}, &sharkfinv1.CreateChannelResponse{}},
 	"POST /api/v1/channels/{channel}/join":                                  {},
 	"POST /api/v1/provisioning/channels/preview":                            {&sharkfinv1.PreviewChannelProvisioningRequest{}, &sharkfinv1.PreviewChannelProvisioningResponse{}},
