@@ -233,6 +233,7 @@ describe('holding', () => {
     let answer!: (h: Hold | undefined) => void;
     client.agentHold.mockReturnValue(new Promise((r) => (answer = r)));
     await click(card, 'Interrupt & hold');
+    expect(dialog(el).textContent).toContain('Asking Workflows…');
     expect(dialog(el).textContent).not.toContain(TARGET);
     expect(button(dialog(el), 'Interrupt & hold')?.hasAttribute('disabled')).toBe(true);
     answer(undefined);
@@ -243,13 +244,14 @@ describe('holding', () => {
 
   it('keeps Hold disabled when Flow cannot answer for the target', async () => {
     const { el, client } = setup();
-    client.agentHold.mockRejectedValue(new SharkfinError('Flow could not be reached or did not answer.', 502));
+    client.agentHold.mockRejectedValue(new SharkfinError('Workflows could not be reached or did not answer.', 502));
     const card = await open(el);
-    expect(card.querySelector('[role="alert"]')?.textContent).toContain('Flow could not be reached');
+    expect(card.querySelector('[role="alert"]')?.textContent).toContain('Workflows could not be reached');
     expect(card.textContent).not.toContain(TARGET);
     await click(card, 'Interrupt & hold');
     await flushPromises();
-    expect(dialog(el).textContent).toContain('Flow could not be reached');
+    expect(dialog(el).textContent).toContain('Nothing can be held until Workflows answers.');
+    expect(dialog(el).textContent).toContain('Workflows could not be reached');
     expect(dialog(el).textContent).not.toContain(TARGET);
     expect(button(dialog(el), 'Interrupt & hold')?.hasAttribute('disabled')).toBe(true);
     await click(dialog(el), 'Interrupt & hold');
@@ -277,13 +279,22 @@ describe('holding', () => {
     expect(button(dialog(el), 'Interrupt & hold')).toBeUndefined();
   });
 
-  it('shows a failure and does not try again', async () => {
+  it('says when Chat itself cannot be reached', async () => {
     const { el, client } = setup();
-    client.holdAgent.mockRejectedValue(new SharkfinError('Flow could not be reached or did not answer.', 502));
+    client.holdAgent.mockRejectedValue(new TypeError('Failed to fetch'));
     await ask(el, 'x');
     await click(dialog(el), 'Interrupt & hold');
     await flushPromises();
-    expect(dialog(el).textContent).toContain('Flow could not be reached');
+    expect(dialog(el).textContent).toContain('Chat could not be reached. Nothing was tried again.');
+  });
+
+  it('shows a failure and does not try again', async () => {
+    const { el, client } = setup();
+    client.holdAgent.mockRejectedValue(new SharkfinError('Workflows could not be reached or did not answer.', 502));
+    await ask(el, 'x');
+    await click(dialog(el), 'Interrupt & hold');
+    await flushPromises();
+    expect(dialog(el).textContent).toContain('Workflows could not be reached');
     expect(client.holdAgent).toHaveBeenCalledTimes(1);
     // What the person typed stays, to try again with.
     expect((dialog(el).querySelector('void-textarea') as HTMLElement & { value: string }).value).toBe('x');
@@ -322,10 +333,10 @@ describe('releasing', () => {
 
   it('shows a failure and does not try again', async () => {
     const { el, client } = setup({ active: hold() });
-    client.releaseAgent.mockRejectedValue(new SharkfinError('Flow refused the request: forbidden', 403));
+    client.releaseAgent.mockRejectedValue(new SharkfinError('Workflows refused the request: forbidden', 403));
     const card = await open(el);
     await click(card, 'Release');
-    expect(card.querySelector('[role="alert"]')?.textContent).toContain('Flow refused the request: forbidden');
+    expect(card.querySelector('[role="alert"]')?.textContent).toContain('Workflows refused the request: forbidden');
     expect(card.querySelector('.sf-hold__state')?.textContent).toBe('Holding');
     expect(client.releaseAgent).toHaveBeenCalledTimes(1);
   });

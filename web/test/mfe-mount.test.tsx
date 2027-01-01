@@ -44,8 +44,8 @@ describe('MFE mount/unmount data-wf-busy', () => {
 });
 
 describe('MFE manifest', () => {
-  it('ManifestAdvertisesSharkfinLabel', () => {
-    expect(manifest.label).toBe('Sharkfin');
+  it('ManifestAdvertisesChatLabel', () => {
+    expect(manifest.label).toBe('Chat');
     expect(manifest.name).toBe('sharkfin');
     expect(manifest.route).toBe('/chat');
   });

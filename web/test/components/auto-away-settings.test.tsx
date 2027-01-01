@@ -70,7 +70,7 @@ describe('AutoAwaySettingsAndForegroundActivitySignal: settings', () => {
 
   it('a user chooses a preset, their own minutes, and never', async () => {
     await open();
-    expect(row().textContent).toContain('Counts from the last time you used Sharkfin.');
+    expect(row().textContent).toContain('Counts from the last time you used Chat.');
     expect(Array.from(row().querySelectorAll('option'), (o) => o.textContent)).toEqual([
       'After 5 minutes', 'After 10 minutes', 'After 15 minutes', 'After 30 minutes', 'After 1 hour', 'Custom…', 'Never',
     ]);
@@ -116,7 +116,7 @@ describe('AutoAwaySettingsAndForegroundActivitySignal: settings', () => {
       'Preferences', 'Notifications', 'Groups', 'Handles', 'Webhooks', 'Server',
     ]);
     await tab('general');
-    expect(server()!.textContent).toContain('Counts from the last time someone used Sharkfin.');
+    expect(server()!.textContent).toContain('Counts from the last time someone used Chat.');
     expect(server()!.textContent).toContain('When this is off, everyone uses the time above.');
     expect(el.textContent).not.toContain('Runtime Overrides');
     expect(el.querySelector('void-dialog-actions')!.textContent).toBe('Close');

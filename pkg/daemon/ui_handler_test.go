@@ -37,8 +37,8 @@ func TestUIHealthReturnsManifest(t *testing.T) {
 	if health.Name != "sharkfin" {
 		t.Fatalf("expected name=sharkfin, got %s", health.Name)
 	}
-	if health.Label != "Sharkfin" {
-		t.Fatalf("expected label=Sharkfin, got %s", health.Label)
+	if health.Label != "Chat" {
+		t.Fatalf("expected label=Chat, got %s", health.Label)
 	}
 	if health.Route != "/chat" {
 		t.Fatalf("expected route=/chat, got %s", health.Route)

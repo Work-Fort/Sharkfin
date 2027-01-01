@@ -104,6 +104,9 @@ func TestHandles_ClaimReleaseNoticesAndWarnings(t *testing.T) {
 	require.Equal(t, "agent-sharkfin-claude", c.Holder)
 	require.Empty(t, c.PreviousHolder)
 	require.Equal(t, []string{"**agent-sharkfin-claude** claimed `@sharkfin`."}, botMessages(sfID))
+	bot, err := store.GetIdentityByUsername(handlesBotUsername)
+	require.NoError(t, err)
+	require.Equal(t, "Chat", bot.DisplayName)
 
 	// Re-claim on restart is a silent no-op.
 	c = change(do(claude, http.MethodPost, "/api/v1/handles/@sharkfin/claim", ""))

@@ -1,5 +1,5 @@
 // "+ New channel" and "+ New DM" start where the list below them does, with even room above and below (#scope#3951).
-// So does the "Sharkfin" title, with the rows right below it (#sharkfin#5063).
+// So does the "Chat" title, with the rows right below it (#sharkfin#5063).
 //
 // `ALIGN_SHOTS=<dir>` saves review screenshots, dark and light.
 import { test, expect, type Locator, type Page } from '@playwright/test';
@@ -115,7 +115,7 @@ for (const width of [180, 240, 480]) {
     await page.addStyleTag({ content: `#app { grid-template-columns: ${width}px minmax(0, 1fr) !important; }` });
     const sidebar = shown(page, '#sidebar .sf-sidebar');
     const title = shown(sidebar, '.sf-sidebar__title');
-    await expect(title).toHaveText('Sharkfin');
+    await expect(title).toHaveText('Chat');
     const icons = shown(sidebar, '.sf-sidebar__feed .sf-sidebar__feed-icon');
     await expect(icons).toHaveCount(3);
 

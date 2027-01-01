@@ -22,7 +22,7 @@ test.describe('Sharkfin Web UI E2E', () => {
 
   test('UI serves index.html with correct title', async ({ page }) => {
     await page.goto(`http://${config.daemonAddr}/ui/`);
-    await expect(page).toHaveTitle('Sharkfin');
+    await expect(page).toHaveTitle('Chat');
     // The #root mount point should be present.
     await expect(page.locator('#root')).toBeAttached();
   });

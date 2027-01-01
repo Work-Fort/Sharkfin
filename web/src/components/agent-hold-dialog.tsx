@@ -80,7 +80,7 @@ export function AgentHoldDialog(props: { control: HoldStore }) {
             fallback={
               <>
                 <div class="sf-settings__desc">
-                  <Show when={checked()} fallback={error() ? 'Nothing can be held until Flow answers.' : 'Asking Flow…'}>
+                  <Show when={checked()} fallback={error() ? 'Nothing can be held until Workflows answers.' : 'Asking Workflows…'}>
                     Stops <strong>{request()?.target}</strong> and keeps it stopped until someone releases it.
                   </Show>
                 </div>
