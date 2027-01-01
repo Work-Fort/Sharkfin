@@ -1215,7 +1215,6 @@ export function InputBar(props: InputBarProps) {
                   <void-button
                     type="submit"
                     variant="filled"
-                    color="success"
                     size="sm"
                     aria-label="Send message"
                     disabled={Boolean(sendBlocker())}

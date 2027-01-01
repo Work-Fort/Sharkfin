@@ -343,7 +343,6 @@ export function CameraDialog(props: CameraDialogProps) {
             </void-button>
             <void-button
               variant="filled"
-              color="success"
               data-camera-main
               ref={voidEvents('void-button', { 'void-click': usePhoto })}
             >
@@ -356,7 +355,6 @@ export function CameraDialog(props: CameraDialogProps) {
             </void-button>
             <void-button
               variant="filled"
-              color="success"
               data-camera-main
               ref={voidEvents('void-button', { 'void-click': restart })}
             >

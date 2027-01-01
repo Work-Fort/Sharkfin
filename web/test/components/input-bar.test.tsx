@@ -35,7 +35,9 @@ describe('InputBar', () => {
     const submitBtn = actions?.querySelector('void-button[type="submit"]') as any;
     expect(submitBtn).toBeTruthy();
     expect(submitBtn.textContent?.trim()).toBe('Send');
-    expect(submitBtn.color ?? submitBtn.getAttribute('color')).toBe('success');
+    // The theme's main green, not the one for success.
+    expect(submitBtn.getAttribute('variant')).toBe('filled');
+    expect(submitBtn.hasAttribute('color')).toBe(false);
   });
 
   it('wraps in sf-input div', () => {

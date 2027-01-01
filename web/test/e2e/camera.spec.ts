@@ -142,7 +142,7 @@ for (const [name, viewport, row] of [['laptop', LAPTOP, 44], ['phone', PHONE, 48
     await expect(menuItem(page, 'Files')).toBeFocused();
     const panel = (await page.locator('.sf-attach-menu > void-popover-content').boundingBox())!;
     expect(Math.round(panel.width)).toBe(200);
-    expect(panel.y + panel.height).toBeLessThanOrEqual((await paperclip(page).boundingBox())!.y);
+    expect(Math.round(before.y - panel.y - panel.height)).toBe(8);
     expect((await menuItem(page, 'Camera').boundingBox())!.height).toBe(row);
     expect(await page.locator('void-compose-input').boundingBox()).toEqual(before);
     await shot(page, `1-menu-${name}`);

@@ -2680,6 +2680,10 @@ void-player.sf-media--unsized > video {
   min-width: 0;
   padding: 0;
 }
+/* 8px above the message box, whose edge is 9px above the paperclip. */
+.sf-attach-menu > void-popover-content[data-void-side='top'] {
+  margin-block-end: calc(var(--void-space-2) + 9px);
+}
 .sf-attach-menu void-menu {
   min-width: 0;
   border: 0;
@@ -2762,7 +2766,7 @@ void-player.sf-media--unsized > video {
   height: 64px;
   margin-block-end: var(--void-space-3);
   border-radius: 50%;
-  background: var(--void-color-bg-hover);
+  background: color-mix(in srgb, var(--void-color-text) 12%, transparent);
   color: var(--void-color-text);
 }
 .sf-camera__error-title {
