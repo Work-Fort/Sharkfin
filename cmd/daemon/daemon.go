@@ -235,6 +235,10 @@ func NewDaemonCmd(version string) *cobra.Command {
 				}
 				pushCfg.Relay, pushCfg.RelayOrigin = relay, relay.Origin()
 			}
+			var previewsCfg *pkgdaemon.LinkPreviewConfig
+			if viper.GetBool("link-previews") {
+				previewsCfg = &pkgdaemon.LinkPreviewConfig{OwnURLs: []string{viper.GetString("oidc-redirect-url")}}
+			}
 			bus := domain.NewEventBus()
 			srv, err := pkgdaemon.NewServerWithConfig(cmd.Context(), pkgdaemon.ServerConfig{
 				Addr:                      addr,
@@ -263,6 +267,7 @@ func NewDaemonCmd(version string) *cobra.Command {
 				WebhookTLS:                webhookTLS,
 				FlowURL:                   viper.GetString("flow-url"),
 				FlowWebhookSecret:         flowWebhookSecret,
+				LinkPreviews:              previewsCfg,
 				Push:                      pushCfg,
 				MetricsAddr:               viper.GetString("metrics-addr"),
 			})
@@ -382,6 +387,8 @@ func NewDaemonCmd(version string) *cobra.Command {
 	cmd.Flags().Bool("local-mode", false, "Local WorkFort mode: import the seed on first start and refuse to run without a policy")
 	_ = viper.BindPFlag("local-mode", cmd.Flags().Lookup("local-mode"))
 
+	cmd.Flags().Bool("link-previews", true, "Show previews of links in messages, for which the server reads those pages; turn it off on a server without internet access")
+	_ = viper.BindPFlag("link-previews", cmd.Flags().Lookup("link-previews"))
 	cmd.Flags().Bool("require-policy", false, "Without an active policy, refuse everyone except bootstrap and super admins (default: everything is open)")
 	_ = viper.BindPFlag("require-policy", cmd.Flags().Lookup("require-policy"))
 

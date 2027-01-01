@@ -711,7 +711,7 @@ func (s *SharkfinMCP) handleUnreadMessages(ctx context.Context, req mcp.CallTool
 		}
 		msg := newChannelMessage(ctx, s.media, cr.name, m, viewer)
 		msg.MentionsExplicit = false // not a part of the tool's result
-		list = append(list, msg)
+		list = append(list, withoutLinkPreviews(msg))
 	}
 
 	data, _ := json.Marshal(clientList(list))
@@ -864,7 +864,7 @@ func (s *SharkfinMCP) handleHistory(ctx context.Context, req mcp.CallToolRequest
 	for _, m := range messages {
 		msg := newChannelMessage(ctx, s.media, channel, m, viewer)
 		msg.MentionsExplicit = false // not a part of the tool's result
-		list = append(list, msg)
+		list = append(list, withoutLinkPreviews(msg))
 	}
 
 	data, _ := json.Marshal(clientList(list))

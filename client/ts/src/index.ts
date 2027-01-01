@@ -67,6 +67,8 @@ export type {
   SlashCommandMeter,
   SlashCommandSummary,
   BroadcastMessage,
+  LinkPreview,
+  MessageLinkPreviewsUpdated,
   PresenceUpdate,
   PresenceEvent,
   PresenceState,

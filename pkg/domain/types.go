@@ -555,7 +555,9 @@ type Message struct {
 	Attachments []Attachment
 	// CustomContent is hydrated with the attachments.
 	CustomContent
-	CreatedAt time.Time
+	// LinkPreviews is hydrated with the attachments.
+	LinkPreviews LinkPreviews
+	CreatedAt    time.Time
 }
 
 // NewMessage is a message to store with SendMessageOnce.

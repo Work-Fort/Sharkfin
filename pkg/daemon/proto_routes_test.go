@@ -155,6 +155,8 @@ var serviceCalls = map[string]protoCall{
 	"POST /api/v1/messages/{id}/card-function-calls":                          {&sharkfinv1.CallCardFunctionRequest{}, &sharkfinv1.CallCardFunctionResponse{}},
 	"POST /api/v1/card-function-calls/{call_id}/respond":                      {&sharkfinv1.RespondCardFunctionRequest{}, &sharkfinv1.RespondCardFunctionResponse{}},
 	"POST /api/v1/messages/{id}/card-errors":                                  {&sharkfinv1.ReportCardErrorRequest{}, &sharkfinv1.ReportCardErrorResponse{}},
+	"DELETE /api/v1/messages/{id}/link-previews":                              {},
+	"GET /api/v1/messages/{id}/link-previews/{index}/{asset}":                 {}, // a redirect or the file
 	"GET /api/v1/messages/{id}/card-errors":                                   {nil, &sharkfinv1.ListCardErrorsResponse{}},
 
 	"GET /api/v1/watches":                                      {nil, &sharkfinv1.ChannelWatch{}}, // a bare array of them
