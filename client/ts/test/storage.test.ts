@@ -44,9 +44,19 @@ describe("attachment storage", () => {
             ...at,
             media_kinds: [{ media_kind: "ATTACHMENT_MEDIA_KIND_ARCHIVE", attachment_count: "4", live_bytes: "0", ...at }],
             can_prune: true,
+            effective_retention: {
+              mode: "ATTACHMENT_RETENTION_MODE_TTL",
+              ttl_seconds: "86400",
+              source: "ATTACHMENT_STORAGE_SCOPE_KIND_CHANNEL",
+            },
           },
         ],
         next_page_token: "n",
+        total_attachment_count: "9",
+        total_live_bytes: "0",
+        total_media_kinds: [{ media_kind: "ATTACHMENT_MEDIA_KIND_VIDEO", attachment_count: "9", live_bytes: "0", ...at }],
+        can_prune_fort: true,
+        fort_effective_retention: { mode: "ATTACHMENT_RETENTION_MODE_DISABLED", source: "ATTACHMENT_STORAGE_SCOPE_KIND_FORT" },
       }),
     );
     const times = { oldestAttachedAt: at.oldest_attached_at, newestAttachedAt: at.newest_attached_at };
@@ -61,13 +71,24 @@ describe("attachment storage", () => {
           ...times,
           mediaKinds: [{ mediaKind: "archive", attachmentCount: 4, liveBytes: 0, ...times }],
           canPrune: true,
+          effectiveRetention: { mode: "ttl", ttlSeconds: 86400, source: "channel" },
         },
       ],
       nextPageToken: "n",
+      totalAttachmentCount: 9,
+      totalLiveBytes: 0,
+      totalMediaKinds: [{ mediaKind: "video", attachmentCount: 9, liveBytes: 0, ...times }],
+      canPruneFort: true,
+      fortEffectiveRetention: { mode: "disabled", source: "fort" },
     });
     expect(url()).toBe(
       "http://host/api/v1/storage/attachments?media_kinds=ATTACHMENT_MEDIA_KIND_ARCHIVE&media_kinds=ATTACHMENT_MEDIA_KIND_VIDEO&page_size=5&page_token=p",
     );
+  });
+
+  it("grants and claims nothing when an older server sends no totals", async () => {
+    const { client } = answering({});
+    expect(await client.attachmentStorage()).toEqual({ channels: [], totalAttachmentCount: 0, totalMediaKinds: [], canPruneFort: false });
   });
 
   it("tells unknown and withheld sizes from zero", async () => {
