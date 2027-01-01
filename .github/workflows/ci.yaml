@@ -21,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Reject unauthorized breaking-change commits
@@ -44,9 +44,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
-      - uses: jdx/mise-action@v3
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - uses: actions/cache@v6
         with:
           path: |
             ~/go/pkg/mod
@@ -63,7 +63,7 @@ jobs:
     timeout-minutes: 35
     services:
       postgres:
-        image: postgres:17
+        image: postgres:19
         env:
           POSTGRES_DB: sharkfin_test
           POSTGRES_USER: sharkfin
@@ -76,9 +76,9 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v6
-      - uses: jdx/mise-action@v3
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - uses: actions/cache@v6
         with:
           path: |
             ~/go/pkg/mod
@@ -96,18 +96,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '22'
-      - uses: pnpm/action-setup@v4
+          node-version: '26'
+      - uses: pnpm/action-setup@v6
         with:
-          version: 9.15.9
+          version: 12.31.0
       - name: Get pnpm store directory
         id: pnpm-cache
         shell: bash
         run: echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
           key: ${{ runner.os }}-pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
@@ -122,7 +122,7 @@ jobs:
 
   web-e2e:
     name: web-e2e (${{ matrix.name }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 70
     strategy:
       fail-fast: false
@@ -138,20 +138,20 @@ jobs:
             name: webkit-2
             shard: --shard=2/2
     steps:
-      - uses: actions/checkout@v6
-      - uses: jdx/mise-action@v3
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - uses: actions/setup-node@v7
         with:
-          node-version: '22'
-      - uses: pnpm/action-setup@v4
+          node-version: '26'
+      - uses: pnpm/action-setup@v6
         with:
-          version: 9.15.9
+          version: 12.31.0
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @workfort/sharkfin-client build
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ matrix.project }}-ubuntu-24.04-${{ hashFiles('pnpm-lock.yaml') }}
+          key: playwright-${{ matrix.project }}-ubuntu-26.04-${{ hashFiles('pnpm-lock.yaml') }}
       # Usually under a minute; a slow package mirror once made it take 50.
       - run: pnpm --dir web exec playwright install --with-deps ${{ matrix.project }}
         timeout-minutes: 15
@@ -160,7 +160,7 @@ jobs:
       - run: pnpm --filter @workfort/sharkfin-ui test:e2e --project=${{ matrix.project }} ${{ matrix.shard }}
         timeout-minutes: 50
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: web-e2e-results-${{ matrix.name }}
           path: web/test-results/
@@ -170,9 +170,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v6
-      - uses: jdx/mise-action@v3
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - uses: actions/cache@v6
         with:
           path: |
             ~/go/pkg/mod
@@ -191,7 +191,7 @@ jobs:
         shard: [1, 2, 3]
     services:
       postgres:
-        image: postgres:17
+        image: postgres:19
         env:
           POSTGRES_DB: sharkfin_test
           POSTGRES_USER: sharkfin
@@ -204,9 +204,9 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v6
-      - uses: jdx/mise-action@v3
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - uses: actions/cache@v6
         with:
           path: |
             ~/go/pkg/mod

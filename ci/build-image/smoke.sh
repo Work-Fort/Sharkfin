@@ -13,7 +13,7 @@ step() { printf '\n=== %s (%ss)\n' "$*" "$SECONDS"; }
 [[ "$(id -u)" != 0 ]] || { echo "the image must not run as root" >&2; exit 1; }
 
 step "tools and caches without the image's ENV"
-for name in MISE_DATA_DIR MISE_TRUSTED_CONFIG_PATHS MISE_YES GOMODCACHE npm_config_store_dir PLAYWRIGHT_BROWSERS_PATH; do
+for name in MISE_DATA_DIR MISE_TRUSTED_CONFIG_PATHS MISE_YES GOMODCACHE pnpm_config_store_dir PLAYWRIGHT_BROWSERS_PATH; do
   [[ -z "${!name+set}" ]] || { echo "$name is set; run this with env -i, see above" >&2; exit 1; }
 done
 expect() { [[ "$2" == "$3" ]] || { echo "$1 is '$2', not '$3'" >&2; exit 1; }; }
@@ -36,7 +36,7 @@ export SHARKFIN_DB
 trap 'sharkfin-build-pg stop' EXIT
 version="$(psql "$SHARKFIN_DB" -Atc 'SHOW server_version')"
 echo "PostgreSQL $version"
-[[ "$version" == 17.* ]]
+[[ "$version" == 19.* ]]
 # In three parts like CI, because each go test run has a time limit of its own.
 for shard in 1 2 3; do
   step "e2e on PostgreSQL, part $shard of 3"

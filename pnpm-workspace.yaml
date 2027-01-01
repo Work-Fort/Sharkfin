@@ -1,3 +1,15 @@
 packages:
   - 'client/ts'
   - 'web'
+
+peerDependencyRules:
+  allowedVersions:
+    '@voidable/a2ui@0.83.0>@voidable/ui': '0.82.1'
+
+# pnpm refuses versions published less than a day ago. Our own contract package is used on the day of its release.
+minimumReleaseAgeExclude:
+  - '@workfort/proto'
+
+# esbuild's install script only checks the binary that its optional dependency already provides.
+allowBuilds:
+  esbuild: false
