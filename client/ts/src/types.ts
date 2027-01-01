@@ -1620,6 +1620,11 @@ export interface LiveDesignSession {
   previewRef?: string;
   /** Last still picture of an ended "web_preview" or "cad_live". */
   endedSnapshotAttachmentId?: string;
+  /**
+   * Whether the caller may write to the channel of a live design. Only getLiveDesign sets it, and only when it is true;
+   * elsewhere its absence says nothing.
+   */
+  canWrite?: boolean;
 }
 
 /** Payload of `live_design.changed`: a session started, has a new revision or ended. */

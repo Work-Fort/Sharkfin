@@ -52,6 +52,10 @@ describe("live designs", () => {
     expect(await client.getLiveDesign("ld_1")).toEqual(session);
     expect(asked()).toEqual({ url: `${base}/ld_1`, method: "GET", body: undefined });
 
+    const writable = { ...wire, can_write: true };
+    expect(toWireJson(LiveDesignSessionSchema, fromWireJson(LiveDesignSessionSchema, writable))).toEqual(writable);
+    expect(await answering(writable).client.getLiveDesign("ld_1")).toEqual({ ...session, canWrite: true });
+
     await client.publishLiveDesign("ld_1", { revision: 4, attachmentId: "att_3" });
     expect(asked()).toEqual({ url: `${base}/ld_1`, method: "PATCH", body: { revision: 4, attachment_id: "att_3" } });
     fromWireJson(PublishLiveDesignRevisionRequestSchema, asked().body);

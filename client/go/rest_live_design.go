@@ -50,6 +50,9 @@ type LiveDesign struct {
 	AttachmentID              string `json:"attachment_id,omitempty"`
 	PreviewRef                string `json:"preview_ref,omitempty"`
 	EndedSnapshotAttachmentID string `json:"ended_snapshot_attachment_id,omitempty"`
+	// CanWrite says whether the caller may write to the channel of a live design.
+	// Only GetLiveDesign sets it; elsewhere false says nothing.
+	CanWrite bool `json:"can_write,omitempty"`
 }
 
 // LiveDesignError says that a viewer's client can't show a revision. The text
@@ -59,6 +62,35 @@ type LiveDesignError struct {
 	Revision  int64  `json:"revision,string"`
 	Code      string `json:"code"`
 	Message   string `json:"message"`
+}
+
+// Outcomes of CheckLiveDesignOwnerSession. Treat any other one, and an error, like
+// LiveDesignOwnerIndeterminate.
+const (
+	// LiveDesignOwnerLive: the design is live and its owner may read its channel.
+	LiveDesignOwnerLive = "live"
+	// LiveDesignOwnerInactive: certainly not. Only this lets a service end what
+	// depends on the design.
+	LiveDesignOwnerInactive = "inactive"
+	// LiveDesignOwnerIndeterminate: it can't be told now. Grant and end nothing.
+	LiveDesignOwnerIndeterminate = "indeterminate"
+)
+
+// LiveDesignOwnerCheck names the live design to check, never its owner.
+type LiveDesignOwnerCheck struct {
+	SessionID string `json:"session_id"`
+	// ChannelID is the UUID of its channel.
+	ChannelID string `json:"channel_id"`
+	// PreviewRef must be the design's current one, unless it is empty.
+	PreviewRef string `json:"preview_ref,omitempty"`
+}
+
+// LiveDesignOwnerSession is the answer. Status and SessionID are set only when
+// Outcome is LiveDesignOwnerLive.
+type LiveDesignOwnerSession struct {
+	Outcome   string `json:"outcome"`
+	Status    string `json:"status,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
 }
 
 // StartLiveDesign says what to show, and where.
@@ -162,4 +194,15 @@ func (c *RESTClient) ReportLiveDesignError(ctx context.Context, id string, revis
 	body := map[string]string{"revision": strconv.FormatInt(revision, 10), "code": code, "message": message}
 	_, err := c.transport.do(ctx, http.MethodPost, liveDesignsPath+"/"+url.PathEscape(id)+"/errors", body, &out)
 	return out.Recorded, err
+}
+
+// CheckLiveDesignOwnerSession asks whether a live design still stands: it is live
+// and its owner may still read its channel. Only for services with the capability
+// sharkfin:live_designs:check_access.
+func (c *RESTClient) CheckLiveDesignOwnerSession(ctx context.Context, check LiveDesignOwnerCheck) (*LiveDesignOwnerSession, error) {
+	var out LiveDesignOwnerSession
+	if _, err := c.transport.do(ctx, http.MethodPost, liveDesignsPath+"/owner-check", check, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }

@@ -119,6 +119,31 @@ func (p *Policy) TeamRefs() []string {
 	return slices.Compact(out)
 }
 
+// ReadGroups returns the sorted, distinct groups that let their members read
+// some channel.
+func (p *Policy) ReadGroups() []string {
+	if p == nil {
+		return nil
+	}
+	lists := [][]string{p.PublicAlways.list("read")}
+	for _, r := range p.Channels {
+		lists = append(lists, r.Read)
+	}
+	if p.PublicChannels != nil {
+		lists = append(lists, p.PublicChannels.Read)
+	} else {
+		lists = append(lists, defaultPublicChannelGroups)
+	}
+	var out []string
+	for _, entry := range slices.Concat(lists...) {
+		if group, ok := strings.CutPrefix(entry, "group:"); ok {
+			out = append(out, group)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // HandleRule controls who may claim exclusive role handles (for example
 // @sharkfin) whose slug matches the Handle glob. Claim entries are principals
 // as elsewhere ("*", "group:<name>", "team:<slug>", subject, or username); username entries

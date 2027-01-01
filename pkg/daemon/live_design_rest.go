@@ -85,8 +85,16 @@ func (h *RESTHandler) handleGetLiveDesign(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	d, _, err := h.liveDesigns().get(who, r.PathValue("id"))
-	writeLiveDesign(w, http.StatusOK, "get live design", d, err)
+	l := h.liveDesigns()
+	d, ch, err := l.get(who, r.PathValue("id"))
+	if err != nil {
+		writeLiveDesignError(w, "get live design", err)
+		return
+	}
+	// Only this answer has can_write: every other one may reach someone else.
+	out := protoLiveDesign(d)
+	out.CanWrite = l.canWrite(who, d, ch)
+	writeProto(w, http.StatusOK, out)
 }
 
 // --- PATCH /api/v1/live-designs/{id} ---

@@ -73,3 +73,52 @@ func TestRESTClientLiveDesigns(t *testing.T) {
 		t.Errorf("error event = %+v, err = %v", failed, err)
 	}
 }
+
+func TestRESTClientLiveDesignCanWrite(t *testing.T) {
+	for body, want := range map[string]bool{`{"id":"ld_1","can_write":true}`: true, `{"id":"ld_1"}`: false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) }))
+		d, err := NewRESTClient(srv.URL).GetLiveDesign(context.Background(), "ld_1")
+		srv.Close()
+		if err != nil || d.CanWrite != want {
+			t.Errorf("%s: design = %+v, err = %v", body, d, err)
+		}
+	}
+}
+
+func TestRESTClientCheckLiveDesignOwnerSession(t *testing.T) {
+	var asked, answer string
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		asked = r.Method + " " + r.URL.RequestURI() + " " + string(body)
+		w.WriteHeader(status)
+		_, _ = io.WriteString(w, answer)
+	}))
+	defer srv.Close()
+	c := NewRESTClient(srv.URL, WithAPIKey("tok"))
+
+	answer = `{"outcome":"live","status":"live","session_id":"ld_1"}`
+	got, err := c.CheckLiveDesignOwnerSession(context.Background(), LiveDesignOwnerCheck{SessionID: "ld_1", ChannelID: "u", PreviewRef: "pvw_1"})
+	if err != nil || *got != (LiveDesignOwnerSession{Outcome: LiveDesignOwnerLive, Status: "live", SessionID: "ld_1"}) {
+		t.Errorf("got %+v, err = %v", got, err)
+	}
+	if want := `POST /api/v1/live-designs/owner-check {"session_id":"ld_1","channel_id":"u","preview_ref":"pvw_1"}`; asked != want {
+		t.Errorf("asked %q, want %q", asked, want)
+	}
+
+	for _, outcome := range []string{LiveDesignOwnerInactive, LiveDesignOwnerIndeterminate} {
+		answer = `{"outcome":"` + outcome + `"}`
+		got, err = c.CheckLiveDesignOwnerSession(context.Background(), LiveDesignOwnerCheck{SessionID: "ld_1", ChannelID: "u"})
+		if err != nil || *got != (LiveDesignOwnerSession{Outcome: outcome}) {
+			t.Errorf("got %+v, err = %v", got, err)
+		}
+	}
+	if want := `POST /api/v1/live-designs/owner-check {"session_id":"ld_1","channel_id":"u"}`; asked != want {
+		t.Errorf("asked %q, want %q", asked, want)
+	}
+
+	status, answer = http.StatusForbidden, "permission denied"
+	if got, err = c.CheckLiveDesignOwnerSession(context.Background(), LiveDesignOwnerCheck{SessionID: "ld_1", ChannelID: "u"}); err == nil {
+		t.Errorf("a refusal gave %+v", got)
+	}
+}

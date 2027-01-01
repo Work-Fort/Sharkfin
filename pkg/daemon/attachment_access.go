@@ -204,7 +204,6 @@ func (h *RESTHandler) absentPerson(issuer, subject string) (*domain.Identity, er
 // have the "history" permission, whichever groups their token has.
 func (h *RESTHandler) absentPersonHasHistory(person auth.Identity, ident *domain.Identity, bootstrap bool) (bool, error) {
 	pol := h.policy.Current()
-	unified := h.policy.Unified()
 	if pol == nil || pol.DeniesAll() {
 		return false, nil // the caller had its grant from a policy
 	}
@@ -216,26 +215,29 @@ func (h *RESTHandler) absentPersonHasHistory(person auth.Identity, ident *domain
 		return false, nil
 	}
 	for _, role := range possibleRoles(pol, person, ident, bootstrap) {
-		if unified {
-			as := *ident
-			as.Role = role
-			if !pol.Holds(subjectOf(&as), policy.CapChannelRead, nil) {
-				return false, nil
-			}
-			continue
-		}
-		if role == domain.RoleSuperAdmin || (role == domain.RoleAdmin && !ident.External) {
-			continue // they have every permission
-		}
-		perms, err := h.store.GetRolePermissions(role)
-		if err != nil {
-			return false, fmt.Errorf("get role permissions: %w", err)
-		}
-		if !slices.Contains(effectivePermissions(perms, ident.External), "history") {
-			return false, nil
+		if ok, err := h.roleHasHistory(h.policy, ident, role); err != nil || !ok {
+			return false, err
 		}
 	}
 	return true, nil
+}
+
+// roleHasHistory reports whether ident would have the "history" permission with
+// this role under the policy of rel.
+func (h *RESTHandler) roleHasHistory(rel *policy.Reloader, ident *domain.Identity, role string) (bool, error) {
+	if rel.Unified() {
+		as := *ident
+		as.Role = role
+		return rel.Current().Holds(subjectOf(&as), policy.CapChannelRead, nil), nil
+	}
+	if role == domain.RoleSuperAdmin || (role == domain.RoleAdmin && !ident.External) {
+		return true, nil // they have every permission
+	}
+	perms, err := h.store.GetRolePermissions(role)
+	if err != nil {
+		return false, fmt.Errorf("get role permissions: %w", err)
+	}
+	return slices.Contains(effectivePermissions(perms, ident.External), "history"), nil
 }
 
 // possibleRoles returns every role that pol could give the person if they signed
