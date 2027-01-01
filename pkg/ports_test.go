@@ -68,6 +68,8 @@ var portRules = []portRule{
 		files: map[string][]string{"pkg/policy/proto.go": wire},
 	},
 	{pkg: "pkg/daemon", never: slices.Concat(infra, sqlDrivers, aws, identity)},
+	// Reads untrusted pages: it knows nothing of Sharkfin.
+	{pkg: "pkg/unfurl", never: []string{module + "/pkg/domain", module + "/pkg/daemon", module + "/pkg/infra"}},
 	// Embedded in other programs, whose flags and settings are their own.
 	{pkg: "pkg/embed", never: append([]string{module + "/pkg/config", module + "/cmd"}, cli...)},
 }
@@ -107,6 +109,7 @@ func TestPortGuardFindsViolations(t *testing.T) {
 		"pkg/policy/proto.go":    file(policyProto, structpb),
 		"pkg/daemon/a.go":        file(module+"/pkg/auth", module+"/pkg/media", module+"/pkg/policy", policyProto, "github.com/awslabs/other"),
 		"pkg/daemon/a_test.go":   file(module + "/pkg/infra/sqlite"),
+		"pkg/unfurl/a.go":        file("net/http", module+"/pkg/netguard"),
 		"pkg/embed/a.go":         file(module+"/pkg/daemon", module+"/pkg/infra"),
 		"pkg/infra/a.go":         file("modernc.org/sqlite"),
 		"pkg/config/a.go":        file("github.com/spf13/viper"),

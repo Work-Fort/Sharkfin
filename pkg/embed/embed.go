@@ -86,6 +86,12 @@ type Config struct {
 	WebhookTLS        *daemon.WebhookTLSConfig
 	// Media defaults to files in DataDir. Without a Store, it uses those too.
 	Media *daemon.MediaConfig
+	// DisableLinkPreviews keeps Sharkfin from reading the pages that messages link
+	// to. Otherwise it connects to any public address, on port 443.
+	DisableLinkPreviews bool
+	// LinkPreviewTransport replaces the one that only connects to public addresses.
+	// It is for tests: previews then go wherever it lets them.
+	LinkPreviewTransport http.RoundTripper
 	// Push wakes mobile devices; nil turns it off. With a RelayOrigin but no
 	// Relay, the relay is set up with this module's own sender key.
 	Push                      *daemon.PushConfig
@@ -315,6 +321,7 @@ func (cfg *Config) serverConfig(store domain.Store) (daemon.ServerConfig, error)
 		TrustedProxies:            cfg.TrustedProxies,
 		Hive:                      cfg.Hive,
 		Media:                     mediaCfg,
+		LinkPreviews:              cfg.linkPreviewConfig(),
 		WebhookTLS:                cfg.WebhookTLS,
 		FlowURL:                   cfg.FlowURL,
 		FlowWebhookSecret:         cfg.FlowWebhookSecret,
@@ -391,6 +398,14 @@ func (cfg *Config) mediaConfig() (*daemon.MediaConfig, error) {
 		out.PublicShareURL = strings.TrimRight(cfg.PublicURL, "/")
 	}
 	return &out, nil
+}
+
+// linkPreviewConfig returns nil when previews are off.
+func (cfg *Config) linkPreviewConfig() *daemon.LinkPreviewConfig {
+	if cfg.DisableLinkPreviews {
+		return nil
+	}
+	return &daemon.LinkPreviewConfig{Transport: cfg.LinkPreviewTransport, OwnURLs: []string{cfg.PublicURL}}
 }
 
 // pushConfig returns nil when push is off.

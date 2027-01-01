@@ -534,6 +534,46 @@ export interface Message {
   customEmojis?: CustomMediaRef[];
   /** Set when the message is a sticker; `body` is its name between colons. */
   sticker?: CustomMediaRef;
+  /**
+   * Cards of the links in `body`, in order. Empty or missing while `linkPreviewsPending`, for which a
+   * message.link_previews event follows, and after the author removed them.
+   */
+  linkPreviews?: LinkPreview[];
+  linkPreviewsPending?: boolean;
+  linkPreviewsRemoved?: boolean;
+}
+
+/**
+ * The card of one link in a message. The texts come from the linked page: show them as plain text, never as
+ * Markdown or HTML. Load `imageUrl` and `iconUrl` from there only, with the user's session.
+ */
+export interface LinkPreview {
+  url: string;
+  siteName?: string;
+  title: string;
+  description?: string;
+  /** #rrggbb. */
+  themeColor?: string;
+  cardType: "large" | "compact" | "text";
+  /** Absolute URL on the server. Missing without an image. */
+  imageUrl?: string;
+  /** Size in pixels of the image. */
+  imageWidth?: number;
+  imageHeight?: number;
+  imageAlt?: string;
+  /** Absolute URL on the server. Missing without an icon. */
+  iconUrl?: string;
+}
+
+/** Payload of a message.link_previews broadcast: replaces the previews of the message. */
+export interface MessageLinkPreviewsUpdated {
+  channel: string;
+  messageId: number;
+  /** Per-channel sequence number of the message. */
+  seq: number;
+  linkPreviews: LinkPreview[];
+  linkPreviewsPending: boolean;
+  linkPreviewsRemoved: boolean;
 }
 
 /** Payload of a message.new broadcast. */
@@ -566,6 +606,13 @@ export interface BroadcastMessage {
   customEmojis?: CustomMediaRef[];
   /** Set when the message is a sticker; `body` is its name between colons. */
   sticker?: CustomMediaRef;
+  /**
+   * Cards of the links in `body`, in order. Empty or missing while `linkPreviewsPending`, for which a
+   * message.link_previews event follows, and after the author removed them.
+   */
+  linkPreviews?: LinkPreview[];
+  linkPreviewsPending?: boolean;
+  linkPreviewsRemoved?: boolean;
 }
 
 /**

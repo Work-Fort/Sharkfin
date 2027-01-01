@@ -979,6 +979,7 @@ func (m *MediaService) sweep(ctx context.Context) {
 	m.sweepPending(ctx)
 	m.measureFiles(ctx)
 	m.retain(ctx)
+	m.pruneLinkPreviews(ctx)
 	m.collectUnused(ctx)
 	if err := m.store.ForgetPrunes(ctx, m.now().Add(-pruneKeptFor)); err != nil {
 		log.Warn("storage: forget prunes", "err", err)

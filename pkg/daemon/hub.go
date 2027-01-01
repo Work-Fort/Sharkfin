@@ -45,6 +45,11 @@ type Hub struct {
 
 	media *MediaService
 
+	previews *linkPreviewer // nil when they are off
+	// previewsMu keeps the events about previews in the order of the changes. Lock
+	// it before mu.
+	previewsMu sync.Mutex
+
 	metrics *Metrics
 	closed  atomic.Bool
 
@@ -446,11 +451,16 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 		MentionsExplicit: msg.MentionsExplicit,
 		Metadata:         msg.Metadata,
 	}
+	h.mu.RLock()
+	m, previews := h.media, h.previews
+	h.mu.RUnlock()
 	if len(msg.Attachments) > 0 {
-		h.mu.RLock()
-		m := h.media
-		h.mu.RUnlock()
 		d.Attachments = m.attachmentViews(context.Background(), msg.Attachments)
+	}
+	if previews != nil {
+		msg.LinkPreviews = previews.begin(msg)
+		d.LinkPreviews = protoLinkPreviews(m, msg.ID, msg.LinkPreviews)
+		d.LinkPreviewsPending, d.LinkPreviewsRemoved = msg.LinkPreviews.Pending, msg.LinkPreviews.Removed
 	}
 	// Phase 1: snapshot unique connected identities under lock (fast, no DB calls).
 	type target struct {
@@ -579,6 +589,9 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 		}
 	}
 	h.mu.RUnlock()
+	if previews != nil {
+		previews.start(msg.ID, msg.LinkPreviews)
+	}
 
 	if _, ok := domain.ParsePrompt(msg.Metadata); ok {
 		h.DecisionsChangedForCard(msg.ID, channelID, store)
