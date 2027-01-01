@@ -32,7 +32,7 @@ func newTestStore(t *testing.T) *Store {
 	t.Cleanup(func() {
 		// Clean up all tables in reverse dependency order for test isolation.
 		for _, tbl := range []string{
-			"policy_revisions", "push_registrations", "push_sender_key",
+			"policy_revisions", "push_registrations", "push_sender_key", "link_preview_cache",
 			"channel_provisionings", "attachments", "identity_webhooks",
 			"mention_group_members", "mention_groups",
 			"sessions",
@@ -59,7 +59,7 @@ func newTestStore(t *testing.T) *Store {
 
 	// Clean up before test too (in case previous test left data).
 	for _, tbl := range []string{
-		"policy_revisions", "push_registrations", "push_sender_key",
+		"policy_revisions", "push_registrations", "push_sender_key", "link_preview_cache",
 		"channel_provisionings", "attachments", "identity_webhooks",
 		"mention_group_members", "mention_groups",
 		"sessions",

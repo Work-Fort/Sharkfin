@@ -45,12 +45,12 @@ type liveDesignServer struct {
 	ch  *domain.Channel
 }
 
-func startLiveDesignServer(t *testing.T, dsn string) *liveDesignServer {
+func startLiveDesignServer(t *testing.T, dsn string, configure ...configureServer) *liveDesignServer {
 	s := &liveDesignServer{dsn: dsn, who: map[string]credential{}, ids: map[string]string{}}
-	s.twoIssuerServer = startTwoIssuerServer(t, dsn, liveDesignPolicy, withMedia, func(t *testing.T, store domain.Store, _ *pkgdaemon.ServerConfig) {
+	s.twoIssuerServer = startTwoIssuerServer(t, dsn, liveDesignPolicy, append([]configureServer{withMedia, func(t *testing.T, store domain.Store, _ *pkgdaemon.ServerConfig) {
 		_, err := store.UpsertIdentity("sub-owner", "owner", "", "user", "user") // the first one becomes admin
 		require.NoError(t, err)
-	})
+	}}, configure...)...)
 	for _, name := range []string{"ann", "bob", "eve", "max", "boss"} {
 		token := s.internal.sign(claimsOf("sub-"+name, name))
 		s.who[name] = s.as(token)

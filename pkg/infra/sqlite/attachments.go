@@ -238,6 +238,9 @@ func loadAttachments(q promptQuerier, messages []domain.Message) error {
 	if err := loadCustomContent(q, messages); err != nil {
 		return err
 	}
+	if err := loadLinkPreviews(q, messages); err != nil {
+		return err
+	}
 	return loadChecklistState(q, messages)
 }
 

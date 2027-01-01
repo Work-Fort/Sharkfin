@@ -63,6 +63,8 @@ import type {
   Message,
   MessageMetadata,
   BroadcastMessage,
+  LinkPreview,
+  MessageLinkPreviewsUpdated,
   PresenceUpdate,
   PresenceState,
   UnreadCount,
@@ -473,6 +475,16 @@ export class SharkfinClient extends Emitter {
           case "live_design.error":
             this.emit("live_design.error", toLiveDesignError(env.d));
             break;
+          case "message.link_previews": {
+            const update = toCamel<MessageLinkPreviewsUpdated>(env.d);
+            this.emit("message.link_previews", {
+              ...update,
+              linkPreviews: (update.linkPreviews ?? []).map((p) => this.toLinkPreview(p)),
+              linkPreviewsPending: update.linkPreviewsPending ?? false,
+              linkPreviewsRemoved: update.linkPreviewsRemoved ?? false,
+            } satisfies MessageLinkPreviewsUpdated);
+            break;
+          }
           case "card.updated":
             this.emit("card.updated", toCardUpdated(env.d));
             break;
@@ -612,6 +624,14 @@ export class SharkfinClient extends Emitter {
     if (m.sticker) m.sticker = this.toCustomRef(m.sticker);
   }
 
+  private toLinkPreview(raw: unknown): LinkPreview {
+    const p = toCamel<LinkPreview>(raw);
+    // These need the session, so they are on the server itself, not on mediaBaseUrl.
+    if (p.imageUrl) p.imageUrl = resolveUrl(this.baseUrl, p.imageUrl);
+    if (p.iconUrl) p.iconUrl = resolveUrl(this.baseUrl, p.iconUrl);
+    return p;
+  }
+
   private toReactionGroup(raw: unknown): ReactionGroup {
     const g = toCamel<ReactionGroup>(raw);
     if (g?.customEmoji) g.customEmoji = this.toCustomRef(g.customEmoji);
@@ -634,6 +654,7 @@ export class SharkfinClient extends Emitter {
       promptResponses?: PromptResponse[];
       checklistState?: ChecklistItemState[];
       reactions?: ReactionGroup[];
+      linkPreviews?: LinkPreview[];
     } & CustomContent,
   >(raw: unknown): T {
     const m = toCamel<T>(raw);
@@ -647,6 +668,9 @@ export class SharkfinClient extends Emitter {
     }
     if (m && Array.isArray(m.attachments)) {
       m.attachments = m.attachments.map((a) => this.toAttachment(a));
+    }
+    if (m && Array.isArray(m.linkPreviews)) {
+      m.linkPreviews = m.linkPreviews.map((p) => this.toLinkPreview(p));
     }
     if (m && "metadata" in m) {
       const metadata = parseMetadata(m.metadata);
@@ -696,6 +720,11 @@ export class SharkfinClient extends Emitter {
       throw new SharkfinError("the hold changed", 409, undefined, { code: conflict.code, hold: toHold(conflict.hold) });
     }
     throw new SharkfinError(text.trim() || `HTTP ${res.status}`, res.status);
+  }
+
+  /** Remove the link previews of your own message for good. Doing it again is not an error. */
+  async removeLinkPreviews(messageId: number): Promise<void> {
+    await this.http(`/api/v1/messages/${messageId}/link-previews`, { method: "DELETE" });
   }
 
   /** The open hold on the sender of a message (its `sender_metadata.hold_target`), or undefined. */

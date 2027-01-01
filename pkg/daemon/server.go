@@ -83,6 +83,9 @@ type ServerConfig struct {
 	// FlowWebhookSecret (whsec_...) enables the receiver of Flow's hold
 	// events; empty makes it answer 404.
 	FlowWebhookSecret string
+	// LinkPreviews enables previews of the links in messages, for which the server
+	// reads those pages; nil disables them.
+	LinkPreviews *LinkPreviewConfig
 	// Push enables waking mobile devices; nil disables it.
 	Push *PushConfig
 	// MetricsAddr enables a separate plain-HTTP listener serving only
@@ -324,6 +327,15 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		sharkfinMCP.SetMedia(mediaSvc)
 	}
 
+	if cfg.LinkPreviews != nil {
+		previews := newLinkPreviewer(ctx, cfg.Store, hub, mediaSvc, *cfg.LinkPreviews)
+		closers = append(closers, previews)
+		hub.setLinkPreviews(previews)
+	} else if err := settlePendingLinkPreviews(cfg.Store); err != nil {
+		cleanupOnErr()
+		return nil, err
+	}
+
 	closers = append(closers, newMessageIndexer(cfg.Store, messageIndexInterval))
 
 	rest := NewRESTHandler(cfg.Store, hub, cfg.Bus)
@@ -417,6 +429,8 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		mux.Handle("POST /api/v1/messages/{id}/reactions", mw(http.HandlerFunc(rest.handlePostReaction)))
 		mux.Handle("PUT /api/v1/messages/{id}/reactions/{emoji}", mw(http.HandlerFunc(rest.handleAddReaction)))
 		mux.Handle("DELETE /api/v1/messages/{id}/reactions/{emoji}", mw(http.HandlerFunc(rest.handleRemoveReaction)))
+		mux.Handle("DELETE /api/v1/messages/{id}/link-previews", mw(http.HandlerFunc(rest.handleRemoveLinkPreviews)))
+		mux.Handle("GET /api/v1/messages/{id}/link-previews/{index}/{asset}", mw(http.HandlerFunc(rest.handleGetLinkPreviewAsset)))
 		mux.Handle("GET /api/v1/me/wake-channels", mw(http.HandlerFunc(rest.handleListWakeChannels)))
 		mux.Handle("PUT /api/v1/me/wake-channels/{channel}", mw(http.HandlerFunc(rest.handleSetWakeChannel)))
 		mux.Handle("DELETE /api/v1/me/wake-channels/{channel}", mw(http.HandlerFunc(rest.handleRemoveWakeChannel)))

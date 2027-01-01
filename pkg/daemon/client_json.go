@@ -119,6 +119,8 @@ var alwaysSent = func() map[protoreflect.Name][]string {
 		"ListUnreadCountsResponse":            "counts",
 		"ListUnreadMessagesResponse":          "messages",
 		"ListUserPresenceResponse":            "users",
+		"LinkPreview":                         "url title card_type",
+		"MessageLinkPreviewsUpdated":          "channel message_id seq link_previews link_previews_pending link_previews_removed",
 		"MentionGroup":                        "id slug mode",
 		"MessageSeqMap":                       "cutoff_max_id channels",
 		"MessageStatsChannel":                 "uuid name count",

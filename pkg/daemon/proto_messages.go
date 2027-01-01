@@ -95,6 +95,10 @@ func newChannelMessage(ctx context.Context, media *MediaService, channel string,
 		CustomEmojiSpans: custom.spans,
 		CustomEmojis:     custom.emojis,
 		Sticker:          custom.sticker,
+
+		LinkPreviews:        protoLinkPreviews(media, m.ID, m.LinkPreviews),
+		LinkPreviewsPending: m.LinkPreviews.Pending,
+		LinkPreviewsRemoved: m.LinkPreviews.Removed,
 	}
 	if out.FromType == "" {
 		out.FromType = domain.IdentityTypeUser

@@ -681,6 +681,17 @@ What people set about themselves (`workfort/sharkfin/v1/profile_status.proto`). 
 - **Policy:** 300 seconds until an `admin` or `super_admin` changes it. While it is locked, its timeout applies to everyone, admins included, and changing your own is `403`.
 - Backups don't include any of this.
 
+## Link Previews
+
+A message with `https://` links shows a card for up to 3 of them, with the title, text, picture and icon of the page (`LinkPreview` in `workfort/sharkfin/v1/message_api.proto`). The server reads the page, so a viewer's browser never contacts the site.
+
+- **No preview:** write the link in angle brackets (`<https://example.com>`) or as code. Links to this server and signed storage links never get one.
+- **Later than the message:** a message whose links weren't read yet has `link_previews_pending`; the WebSocket event `message.link_previews` follows, to those who can read the message. A page is read again after 24 hours, or after 1 hour when it had no preview or failed.
+- **Removing them:** `DELETE /api/v1/messages/{id}/link-previews` (TypeScript client: `removeLinkPreviews`) answers `204`, also when it is repeated. Only the author can, and the previews don't come back.
+- **Pictures:** `GET /api/v1/messages/{id}/link-previews/{index}/image` and `.../icon` need read access to the message. They redirect to a direct link when the storage has those. SVG icons are stored as PNG; other SVG pictures are left out. Without attachment storage, cards have no pictures.
+- **What the server connects to:** public addresses on port 443 only, also after a redirect, and never through a proxy (`HTTPS_PROXY` is ignored). On a server without internet access, start it with `--link-previews=false`.
+- MCP tools don't return previews.
+
 ## Live Designs (`sharkfin live-design`)
 
 A live design is a file or a running preview that people in a channel see change while an agent or a person works on it (`workfort/sharkfin/v1/live_design.proto`). Starting one posts a message that announces it.
@@ -860,6 +871,7 @@ Sharkfin uses [XDG Base Directory](https://specifications.freedesktop.org/basedi
 | JWKS disk cache | `--jwks-cache-file` | `SHARKFIN_JWKS_CACHE_FILE` | `$XDG_STATE_HOME/sharkfin/oidc-cache.json` |
 | Session TTL | `--session-ttl` | `SHARKFIN_SESSION_TTL` | `720h` |
 | Policy HuJSON file | `--policy-file` | `SHARKFIN_POLICY_FILE` | — |
+| Previews of links in messages | `--link-previews` | `SHARKFIN_LINK_PREVIEWS` | `true` |
 | Refuse everyone without a policy | `--require-policy` | `SHARKFIN_REQUIRE_POLICY` | `false` |
 | Sign-in requests per minute and address (`0`: no limit) | `--auth-rate-limit` | `SHARKFIN_AUTH_RATE_LIMIT` | `120` |
 | Proxies trusted for `X-Forwarded-For` | `--trusted-proxies` | `SHARKFIN_TRUSTED_PROXIES` | — |
@@ -903,6 +915,7 @@ mux.Handle(mod.Prefix()+"/", http.StripPrefix(mod.Prefix(), mod.Handler()))
 - `MetricsHandler` has no access control.
 - `AuthRateLimit` 0 is the default limit here; use a negative number for no limit.
 - Push to mobile devices is off unless `Push` is set.
+- Link previews are on: the program then connects to public web servers. Set `DisableLinkPreviews` to turn them off.
 - Canceling `ctx` stops the background work, WebSockets and event streams. The handlers still answer until `Close`, which releases the database, so always call it.
 - Stop sending requests to the handlers before `Close`.
 
