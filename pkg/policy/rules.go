@@ -364,7 +364,7 @@ func (p *Policy) Holds(s Subject, capability string, ch *ChannelInfo) bool {
 	if p == nil || c == nil || (c.Internal && s.External) {
 		return false
 	}
-	if _, ok := p.holdsImplicitly(s.Person, c); ok {
+	if len(p.implicitSources(s.Person, c)) > 0 {
 		return true
 	}
 	return len(p.ruleSources(s, c, ch, ch == nil)) > 0
@@ -376,7 +376,7 @@ func (p *Policy) HoldsInTeam(s Subject, capability, teamID string) bool {
 	if p == nil || c == nil || (c.Internal && s.External) {
 		return false
 	}
-	if _, ok := p.holdsImplicitly(s.Person, c); ok {
+	if len(p.implicitSources(s.Person, c)) > 0 {
 		return true
 	}
 	return len(inTeam(p.ruleSources(s, c, nil, false), teamID)) > 0
@@ -408,16 +408,13 @@ func (p *Policy) Administers(s Subject) bool {
 	return p.Holds(s, CapPolicyDelegate, nil) || p.Holds(s, CapPolicyAdmin, nil)
 }
 
-// holdsImplicitly reports whether an administrative group gives the capability,
-// and which.
-func (p *Policy) holdsImplicitly(who Person, c *Capability) (group string, ok bool) {
-	switch {
-	case c.ExplicitOnly:
-		return "", false
-	case p.IsSuperAdmin(who):
-		return domain.RoleSuperAdmin, true
+// implicitSources returns what makes the subject an administrator when that
+// alone gives the capability.
+func (p *Policy) implicitSources(who Person, c *Capability) []GrantSource {
+	if c.ExplicitOnly {
+		return nil
 	}
-	return domain.RoleAdmin, !c.SuperAdminOnly() && p.HoldsEverything(who)
+	return p.adminSources(who, c.SuperAdminOnly())
 }
 
 // RolePermissions are the database permissions of one role, and who holds a
@@ -495,7 +492,7 @@ func (p *Policy) GrantedChannels(s Subject, capability string) []string {
 	if p == nil || c == nil {
 		return nil
 	}
-	if _, ok := p.holdsImplicitly(s.Person, c); ok {
+	if len(p.implicitSources(s.Person, c)) > 0 {
 		return nil
 	}
 	var out []string

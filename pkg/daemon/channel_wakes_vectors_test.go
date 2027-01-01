@@ -321,15 +321,15 @@ func (e *cwEnv) apply(change json.RawMessage) {
 	}
 	if !e.state.Policy.Active {
 		e.rel.SetPolicy(nil, nil)
-		e.rel.SetUnified(false)
 		return
 	}
+	// The operators of the vectors may be unable to read a channel, which no admin
+	// is. So they get manage_roles from a database role, while the policy's rules
+	// aren't active: these groups choose between the roles agent and user.
+	require.NoError(e.t, e.store.GrantPermission(domain.RoleAgent, "manage_roles"))
+	others := slices.DeleteFunc(slices.Clone(everyone), func(id string) bool { return slices.Contains(operators, id) })
 	raw, err := json.Marshal(map[string]any{
-		// Operators make policy changes but aren't admins, who read every channel.
-		"sharkfin": []map[string]any{
-			{"id": "everyone", "principals": []string{"*"}, "capabilities": []string{"sharkfin:channel:read"}},
-			{"id": "operators", "principals": subs(operators), "capabilities": []string{policy.CapPolicyDelegate}},
-		},
+		"groups":          map[string]any{"agent-operations": subs(operators), "human": subs(others)},
 		"public_channels": map[string]any{"read": subs(everyone)},
 		"directory":       map[string]any{"read": []string{"sub-nobody"}},
 		"channels":        rules,
@@ -339,7 +339,6 @@ func (e *cwEnv) apply(change json.RawMessage) {
 	pol, err := policy.Parse(raw)
 	require.NoError(t, err)
 	e.rel.SetPolicy(pol, raw)
-	e.rel.SetUnified(true)
 }
 
 func (e *cwEnv) call(caller, method, target, body string) *httptest.ResponseRecorder {

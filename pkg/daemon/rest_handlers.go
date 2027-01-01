@@ -1479,7 +1479,12 @@ func (h *RESTHandler) handleAdminSetUserType(w http.ResponseWriter, r *http.Requ
 		http.Error(w, "user not found", http.StatusNotFound)
 		return
 	}
-	if status, err := validateTargetIdentityMutation(h.store, h.bootstrap, h.policy, actor.Role, target); err != nil {
+	role, err := h.actorRole(actor)
+	if err != nil {
+		http.Error(w, "check permission failed", http.StatusInternalServerError)
+		return
+	}
+	if status, err := validateTargetIdentityMutation(h.store, h.bootstrap, h.policy, role, target); err != nil {
 		http.Error(w, err.Error(), status)
 		return
 	}
@@ -1520,7 +1525,12 @@ func (h *RESTHandler) handleAdminRevokeUserSessions(w http.ResponseWriter, r *ht
 		http.Error(w, "user not found", http.StatusNotFound)
 		return
 	}
-	if status, err := validateTargetIdentityMutation(h.store, h.bootstrap, h.policy, actor.Role, target); err != nil {
+	role, err := h.actorRole(actor)
+	if err != nil {
+		http.Error(w, "check permission failed", http.StatusInternalServerError)
+		return
+	}
+	if status, err := validateTargetIdentityMutation(h.store, h.bootstrap, h.policy, role, target); err != nil {
 		http.Error(w, err.Error(), status)
 		return
 	}
@@ -1574,7 +1584,12 @@ func (h *RESTHandler) handleAdminSetIdentityDeactivated(w http.ResponseWriter, r
 		http.Error(w, "user not found", http.StatusNotFound)
 		return
 	}
-	if status, err := validateIdentityDeactivation(h.store, h.bootstrap, h.policy, actor.Role, target, deactivate); err != nil {
+	role, err := h.actorRole(actor)
+	if err != nil {
+		http.Error(w, "check permission failed", http.StatusInternalServerError)
+		return
+	}
+	if status, err := validateIdentityDeactivation(h.store, h.bootstrap, h.policy, role, target, deactivate); err != nil {
 		http.Error(w, err.Error(), status)
 		return
 	}

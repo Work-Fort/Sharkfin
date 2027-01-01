@@ -142,13 +142,43 @@ func (a authorizer) has(username, permission string, ch *policy.ChannelInfo) (bo
 			if err != nil {
 				return false, fmt.Errorf("get identity: %w", err)
 			}
-			if c.ExplicitOnly {
+			switch {
+			case c.ExplicitOnly:
 				return false, nil
+			case ident.Role == domain.RoleSuperAdmin:
+				return true, nil
+			case c.SuperAdminOnly():
+				return false, nil
+			case isStoredAdmin(ident):
+				return true, nil
 			}
-			return ident.Role == domain.RoleSuperAdmin || (!c.SuperAdminOnly() && isStoredAdmin(ident)), nil
+			return a.managesRoles(username)
 		}
 	}
-	return a.store.HasPermission(username, permission)
+	ok, err := a.store.HasPermission(username, permission)
+	if err != nil || ok || permission == permManageRoles {
+		return ok, err
+	}
+	return a.managesRoles(username)
+}
+
+// permManageRoles is the database permission for policy:delegate.
+const permManageRoles = "manage_roles"
+
+// managesRoles reports whether the database role of username has manage_roles,
+// which makes it as good as admin: it has every permission that an admin has,
+// also those no role names. Accounts of additional OIDC issuers have only what
+// their role names.
+func (a authorizer) managesRoles(username string) (bool, error) {
+	ok, err := a.store.HasPermission(username, permManageRoles)
+	if err != nil || !ok {
+		return false, err
+	}
+	ident, err := a.store.GetIdentityByUsername(username)
+	if err != nil {
+		return false, fmt.Errorf("get identity: %w", err)
+	}
+	return !ident.External, nil
 }
 
 // requireOn returns a 403 unless username holds the permission on ch.
@@ -198,7 +228,7 @@ func (a authorizer) Permissions(username string) ([]string, error) {
 // rolePermissions lists what the database role gives username.
 func rolePermissions(store domain.Store, username string) ([]string, error) {
 	perms, err := store.GetUserPermissions(username)
-	if err != nil || !slices.ContainsFunc(perms, isInternalPermission) {
+	if err != nil || !slices.ContainsFunc(perms, func(p string) bool { return p == permManageRoles || isInternalPermission(p) }) {
 		return perms, err
 	}
 	ident, err := store.GetIdentityByUsername(username)
@@ -210,11 +240,21 @@ func rolePermissions(store domain.Store, username string) ([]string, error) {
 
 // effectivePermissions turns the stored permissions of a role into what an
 // identity with it may do. The database has no emoji:upload: whoever may use
-// custom emojis has it. External accounts have no internal permission.
+// custom emojis has it. Whoever has manage_roles has all that an admin has.
+// External accounts have no internal permission, and only what is stored.
 func effectivePermissions(stored []string, external bool) []string {
 	perms := slices.Clone(stored)
 	if external {
 		return slices.DeleteFunc(perms, isInternalPermission)
+	}
+	if slices.Contains(perms, permManageRoles) {
+		for _, c := range policy.Capabilities {
+			if !c.ExplicitOnly && !c.SuperAdminOnly() {
+				perms = append(perms, c.Aliases...)
+			}
+		}
+		slices.Sort(perms)
+		return slices.Compact(perms)
 	}
 	if upload := policy.FindCapability(policy.CapEmojiUpload).Aliases[0]; !slices.Contains(perms, upload) &&
 		slices.Contains(perms, policy.LegacyPermission(policy.CapEmojiUpload)) {

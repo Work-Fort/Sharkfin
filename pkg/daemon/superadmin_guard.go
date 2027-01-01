@@ -94,6 +94,16 @@ func ensureSuperAdminGroups(caller auth.Identity) auth.Identity {
 	return caller
 }
 
+// actorRole is the role that the checks below go by: super_admin for whoever may
+// grant and revoke those rights, also by a rule, and otherwise the stored one.
+func (h *RESTHandler) actorRole(actor *domain.Identity) (string, error) {
+	super, err := h.isPolicyAdmin(actor)
+	if err != nil || super {
+		return domain.RoleSuperAdmin, err
+	}
+	return actor.Role, nil
+}
+
 func validateRoleAssignment(store domain.Store, boot *auth.BootstrapSuperAdmins, polRel *policy.Reloader, actorRole, targetUsername, newRole string) (int, error) {
 	if targetUsername == "" || strings.TrimSpace(newRole) == "" {
 		return http.StatusBadRequest, errors.New("username and role are required")
@@ -190,11 +200,17 @@ func broadcastRoleCapabilities(store domain.Store, hub *Hub, role string) {
 	if store == nil || hub == nil {
 		return
 	}
-	perms, err := store.GetRolePermissions(role)
-	if err != nil {
-		return
+	for _, client := range hub.clientsWithRole(role, store) {
+		// Each of them, because an external admin has less than others.
+		perms, err := store.GetUserPermissions(client.username)
+		if slices.Contains(perms, permManageRoles) {
+			perms, err = rolePermissions(store, client.username)
+		}
+		if err != nil {
+			continue
+		}
+		hub.sendTo(client, marshalEvent("capabilities", capabilitiesChanged(perms)))
 	}
-	hub.BroadcastToRole(role, marshalEvent("capabilities", capabilitiesChanged(perms)), store)
 	hub.DecisionsChangedForAll()
 }
 

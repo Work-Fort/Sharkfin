@@ -99,8 +99,8 @@ func (p *Policy) Decide(s Subject, c *Capability, resource map[string]string, an
 		d.DeniedReason = deniedNotMember
 		return d
 	}
-	if group, ok := p.holdsImplicitly(s.Person, c); ok {
-		return allow([]GrantSource{groupSource(group)}, "")
+	if sources := p.implicitSources(s.Person, c); len(sources) > 0 {
+		return allow(sources, "")
 	}
 
 	switch c.section {
@@ -148,8 +148,11 @@ func (p *Policy) audienceSources(s Subject, c *Capability, ch ChannelInfo, res R
 	if ch.Audience != domain.AudienceTeam && ch.Audience != domain.AudienceMembers {
 		return nil, "", false
 	}
-	if group, ok := p.holdsImplicitly(s.Person, c); ok && c.Name == CapChannelRead {
-		return source(groupPrefix + group), "", true
+	if admin := p.implicitSources(s.Person, c); len(admin) > 0 && c.Name == CapChannelRead {
+		if admin[0].Kind == "rule" {
+			return admin, "", true
+		}
+		return source(admin[0].MatchedPrincipal), "", true
 	}
 	if ch.Audience == domain.AudienceTeam {
 		if inTeamID(p.teams, ch.AudienceTeamID, s.Person) {
@@ -339,11 +342,25 @@ func (p *Policy) namedList(capability string) (id string, entries []string) {
 // teamGrants reports whether any rule gives the capability to a team.
 func (p *Policy) teamGrants(c *Capability) bool { return len(p.TeamsGranted(c)) > 0 }
 
-// TeamsGranted returns the "team:<slug>" principals of rules that give c.
+// givesCapability reports whether a grant gives c: by itself, or by making an
+// administrator.
+func (p *Policy) givesCapability(g Grant, c *Capability) bool {
+	if grantMatches(g.Permission, c) {
+		return true
+	}
+	if c.ExplicitOnly || p.rulesPending {
+		return false
+	}
+	return grantMatches(g.Permission, FindCapability(CapPolicyAdmin)) ||
+		(!c.SuperAdminOnly() && grantMatches(g.Permission, FindCapability(CapPolicyDelegate)))
+}
+
+// TeamsGranted returns the "team:<slug>" principals of rules that give c, also
+// by making the team administrators.
 func (p *Policy) TeamsGranted(c *Capability) []string {
 	var out []string
 	for _, r := range p.sharedRules() {
-		if !slices.ContainsFunc(r.Capabilities, func(g Grant) bool { return grantMatches(g.Permission, c) }) {
+		if !slices.ContainsFunc(r.Capabilities, func(g Grant) bool { return p.givesCapability(g, c) }) {
 			continue
 		}
 		for _, who := range r.Principals {

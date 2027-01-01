@@ -188,8 +188,8 @@ func (p *Policy) agentDMSources(s Subject, to string, anywhere bool, res Resolve
 		return out
 	}
 	person := Subject{Person: target.absent(), Kind: target.Kind}
-	if group, ok := p.holdsImplicitly(person.Person, c); ok {
-		return append(out, groupSource(group))
+	if admin := p.implicitSources(person.Person, c); len(admin) > 0 {
+		return append(out, admin...)
 	}
 	if theirs := p.dmRuleSources(person, s, false); len(theirs) > 0 {
 		return append(out, theirs...)

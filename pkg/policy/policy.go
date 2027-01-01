@@ -46,6 +46,8 @@ type Policy struct {
 
 	teams   TeamMatcher
 	denyAll bool
+	// rulesPending: nobody activated Rules yet, so they make no administrators.
+	rulesPending bool
 }
 
 // TeamMatcher resolves "team:<slug>" principals against Hive teams.
@@ -708,7 +710,8 @@ func (p *Policy) matchesPrincipal(principals []string, who Person, groupSet map[
 }
 
 // IsSuperAdmin reports whether the caller holds the super_admin group through
-// the policy or a grant of Sharkfin's own, never through a login token.
+// the policy or a grant of Sharkfin's own, never through a login token. A rule
+// that gives sharkfin:policy:admin doesn't count here: see ManagesSuperAdmins.
 func (p *Policy) IsSuperAdmin(caller Person) bool {
 	if p == nil {
 		return false
@@ -717,20 +720,57 @@ func (p *Policy) IsSuperAdmin(caller Person) bool {
 	return ok
 }
 
-// HoldsEverything reports whether the caller is a super admin, or in the admin
-// group: they have every capability that needn't be granted by name. The only
-// difference between the two is that an admin can't make or unmake super admins
-// (see Holds). It is false for accounts of additional OIDC issuers, which can't
-// be super admins either and have only what the rules give them.
+// HoldsEverything reports whether the caller is an administrator: in the
+// super_admin or admin group, or given sharkfin:policy:admin or
+// sharkfin:policy:delegate by a rule. They have every capability that needn't be
+// granted by name, also ones that a later version adds. The only difference
+// between the two tiers is that an admin can't make or unmake super admins (see
+// Holds). It is false for accounts of additional OIDC issuers, which can't be
+// super admins either and have only what the rules give them.
 func (p *Policy) HoldsEverything(caller Person) bool {
+	return len(p.adminSources(caller, false)) > 0
+}
+
+// adminSources returns what makes the caller an administrator, or with super a
+// super admin: an administrative group, or else the rules that give
+// sharkfin:policy:admin or sharkfin:policy:delegate. It must not use Holds, which
+// asks it.
+func (p *Policy) adminSources(caller Person, super bool) []GrantSource {
 	if p == nil {
-		return false
+		return nil
 	}
 	if p.IsSuperAdmin(caller) {
-		return true
+		return []GrantSource{groupSource(domain.RoleSuperAdmin)}
 	}
-	_, admin := p.protectedGroups(caller)[domain.RoleAdmin]
-	return admin && !caller.External
+	if caller.External {
+		return nil
+	}
+	if _, ok := p.protectedGroups(caller)[domain.RoleAdmin]; ok && !super {
+		return []GrantSource{groupSource(domain.RoleAdmin)}
+	}
+	if p.rulesPending {
+		return nil
+	}
+	s := Subject{Person: caller}
+	sources := p.ruleSources(s, FindCapability(CapPolicyAdmin), nil, false)
+	if !super {
+		sources = append(sources, p.ruleSources(s, FindCapability(CapPolicyDelegate), nil, false)...)
+	}
+	return sources
+}
+
+// WithPendingRules returns p as it is while the database roles still decide.
+// Its rules then make no administrators, which would open every channel to them
+// before the activation.
+func (p *Policy) WithPendingRules() *Policy { return p.withPending(true) }
+
+func (p *Policy) withPending(pending bool) *Policy {
+	if p == nil || p.rulesPending == pending {
+		return p
+	}
+	cp := *p
+	cp.rulesPending = pending
+	return &cp
 }
 
 // ManagesSuperAdmins reports whether the caller may make and unmake super
@@ -742,6 +782,11 @@ func (p *Policy) ManagesSuperAdmins(caller Person) bool {
 // ResolvedRole maps effective groups (or fallback identityType) to Sharkfin's
 // built-in RBAC role name ("super_admin", "admin", "agent", "bot", or "user").
 // Login-token groups and the identityType choose between the last three only.
+//
+// Whom a rule makes an administrator is "admin", since the stored role decides
+// which channels queries look in. It is never "super_admin", which would stay
+// when the rules are deactivated; the rule itself gives the rest. Neither
+// counts through a team, because nothing updates the role when somebody leaves.
 func (p *Policy) ResolvedRole(caller Person, identityType string) string {
 	protected := p.protectedGroups(caller)
 	if _, ok := protected["super_admin"]; ok {
@@ -749,6 +794,9 @@ func (p *Policy) ResolvedRole(caller Person, identityType string) string {
 	}
 	if _, ok := protected["admin"]; ok {
 		return "admin"
+	}
+	if p != nil && p.WithTeams(nil).HoldsEverything(caller) {
+		return domain.RoleAdmin
 	}
 	groupSet := p.ordinaryGroups(caller)
 	if _, ok := groupSet["agent-operations"]; ok {
@@ -764,14 +812,14 @@ func (p *Policy) ResolvedRole(caller Person, identityType string) string {
 	return domain.RoleForIdentityType(identityType)
 }
 
-// HasAnyAccess reports whether the caller has at least one group membership or
-// is directly named (or wildcarded, or named through a team) in any channel
+// HasAnyAccess reports whether the caller is an administrator, has at least one
+// group membership or is directly named (or wildcarded, or named through a team) in any channel
 // rule or public_channels_always, or belongs to a team listed in public_channels.
 func (p *Policy) HasAnyAccess(caller Person) bool {
 	if p == nil || p.denyAll {
 		return false
 	}
-	if len(p.ordinaryGroups(caller)) > 0 {
+	if len(p.ordinaryGroups(caller)) > 0 || p.HoldsEverything(caller) {
 		return true
 	}
 	emptyGroups := map[string]struct{}{}
