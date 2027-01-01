@@ -5,6 +5,7 @@ import { defineConfig, devices } from '@playwright/test';
 const webkitIgnore = [
   '**/a11y-contrast.spec.ts',
   '**/bot-messages.spec.ts',
+  '**/camera.spec.ts',
   '**/card-shots.spec.ts',
   '**/chat.spec.ts',
   '**/deeplink.spec.ts',
