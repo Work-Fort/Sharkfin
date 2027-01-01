@@ -364,3 +364,168 @@ func TestStorageCleanupCard(t *testing.T) {
 	require.Contains(t, rec.Body.String(), "ATTACHMENT_REMOVAL_REASON_RETENTION")
 	require.NotContains(t, rec.Body.String(), "/media/")
 }
+
+func (s *cleanupServer) list(user, query string, want int) *sharkfinv1.ListAttachmentStorageResponse {
+	s.t.Helper()
+	rec := s.call(s.rest.handleListAttachmentStorage, user, http.MethodGet, "/"+query, "", "")
+	require.Equal(s.t, want, rec.Code, rec.Body)
+	out := &sharkfinv1.ListAttachmentStorageResponse{}
+	if want == http.StatusOK {
+		require.NoError(s.t, wire.Unmarshal(rec.Body.Bytes(), out))
+	}
+	return out
+}
+
+// The totals are of everything the caller can read, each file once, whatever the
+// page and the filter. They never tell of a channel or DM that is hidden.
+func TestListAttachmentStorageTotalsDedupAndHiddenChannelIsolation(t *testing.T) {
+	storageBackends(t, func(t *testing.T, f *storageFixture) {
+		s := cleanupFixture(t, f)
+		require.NoError(t, s.store.SetUserRole("alice", domain.RoleUser)) // the first one becomes an admin
+		// One file in two channels that alice and bob read, and in their DM.
+		f.file("open", "media/shared", 100, false)
+		f.file("secret", "media/shared", 100, false)
+		f.file("secret", "", 20, false)
+		f.file("dm-alice-bob", "media/shared", 100, false)
+		f.file("dm-alice-bob", "", 3000, false)
+		f.file("open", "", 50_000, true) // not sent yet
+		open, secret, dm := s.uuid(f, "open"), s.uuid(f, "secret"), s.uuid(f, "dm-alice-bob")
+
+		const video, image = sharkfinv1.AttachmentMediaKind_ATTACHMENT_MEDIA_KIND_VIDEO, "media_kinds=ATTACHMENT_MEDIA_KIND_IMAGE"
+		check := func(got *sharkfinv1.ListAttachmentStorageResponse, count, bytes int64) {
+			t.Helper()
+			require.Equal(t, count, got.TotalAttachmentCount)
+			require.NotNil(t, got.TotalLiveBytes)
+			require.Equal(t, bytes, got.GetTotalLiveBytes())
+			require.Len(t, got.TotalMediaKinds, 1)
+			require.Equal(t, video, got.TotalMediaKinds[0].MediaKind)
+			require.Equal(t, count, got.TotalMediaKinds[0].AttachmentCount)
+			require.Equal(t, bytes, got.TotalMediaKinds[0].GetLiveBytes())
+		}
+
+		// eve reads only the public channel, root every channel but not the DM of others.
+		check(s.list("eve", "", http.StatusOK), 1, 100)
+		got := s.list("root", "", http.StatusOK)
+		require.Len(t, got.Channels, 2)
+		check(got, 3, 120)
+		check(s.list("alice", "", http.StatusOK), 5, 3120)
+		two := s.list("root", "", http.StatusOK)
+		require.Equal(t, int64(220), two.Channels[0].GetLiveBytes()+two.Channels[1].GetLiveBytes(), "the channels share a file")
+
+		// Neither the filter nor the page changes them.
+		got = s.list("alice", "?"+image, http.StatusOK)
+		require.Empty(t, got.Channels)
+		check(got, 5, 3120)
+		check(s.list("alice", "?media_kinds=ATTACHMENT_MEDIA_KIND_VIDEO", http.StatusOK), 5, 3120)
+		first := s.list("alice", "?page_size=1", http.StatusOK)
+		check(first, 5, 3120)
+		second := s.list("alice", "?page_size=1&page_token="+first.NextPageToken, http.StatusOK)
+		require.Len(t, second.Channels, 1)
+		require.NotEqual(t, first.Channels[0].ChannelUuid, second.Channels[0].ChannelUuid)
+		check(second, 5, 3120)
+
+		// One channel.
+		check(s.list("alice", "?channel_uuid="+secret, http.StatusOK), 2, 120)
+		check(s.list("alice", "?channel_uuid="+secret+"&"+image, http.StatusOK), 2, 120)
+		s.list("eve", "?channel_uuid="+secret, http.StatusNotFound)
+		s.list("root", "?channel_uuid="+dm, http.StatusNotFound)
+
+		// A grant for one channel isn't one for the Fort.
+		s.usePolicy(`{
+			"groups": {"super_admin": ["root"]},
+			"channels": [{"channel": "*", "read": ["alice", "bob", "eve", "root"]}],
+			"sharkfin": [
+				{"id": "one", "principals": ["alice"], "capabilities": [{"permission": "sharkfin:storage:prune", "scope": {"channel": "open"}}]},
+				{"id": "all", "principals": ["bob"], "capabilities": ["sharkfin:storage:prune"]}
+			]
+		}`)
+		got = s.list("alice", "", http.StatusOK)
+		require.False(t, got.CanPruneFort)
+		for _, ch := range got.Channels {
+			require.Equal(t, ch.ChannelUuid == open, ch.CanPrune, ch.Channel)
+		}
+		require.True(t, s.list("bob", "", http.StatusOK).CanPruneFort)
+		require.True(t, s.list("root", "", http.StatusOK).CanPruneFort)
+		require.False(t, s.list("eve", "", http.StatusOK).CanPruneFort)
+	})
+}
+
+// Everybody sees how long the files of their channels are kept. Only an
+// administrator reads and writes the policies.
+func TestListAttachmentStorageEffectiveRetentionVisibilityAndWriteGate(t *testing.T) {
+	storageBackends(t, func(t *testing.T, f *storageFixture) {
+		s := cleanupFixture(t, f)
+		require.NoError(t, s.store.SetUserRole("alice", domain.RoleUser)) // the first one becomes an admin
+		f.file("open", "", 100, false)
+		f.file("secret", "", 200, false)
+		open, secret := s.uuid(f, "open"), s.uuid(f, "secret")
+
+		const (
+			off         = sharkfinv1.AttachmentRetentionMode_ATTACHMENT_RETENTION_MODE_DISABLED
+			ttl         = sharkfinv1.AttachmentRetentionMode_ATTACHMENT_RETENTION_MODE_TTL
+			fromFort    = sharkfinv1.AttachmentStorageScopeKind_ATTACHMENT_STORAGE_SCOPE_KIND_FORT
+			fromChannel = sharkfinv1.AttachmentStorageScopeKind_ATTACHMENT_STORAGE_SCOPE_KIND_CHANNEL
+		)
+		check := func(got *sharkfinv1.EffectiveAttachmentRetention, mode sharkfinv1.AttachmentRetentionMode, seconds int64, source sharkfinv1.AttachmentStorageScopeKind) {
+			t.Helper()
+			require.NotNil(t, got)
+			require.Equal(t, mode, got.Mode)
+			require.Equal(t, seconds, got.TtlSeconds)
+			require.Equal(t, source, got.Source)
+		}
+		put := func(user, scope, mode string, want int) {
+			t.Helper()
+			rec := s.call(s.rest.handlePutAttachmentRetention, user, http.MethodPut, "/",
+				`{"scope":`+scope+`,"mode":"ATTACHMENT_RETENTION_MODE_`+mode+`,"expected_revision":"0"}`, "")
+			require.Equal(t, want, rec.Code, rec.Body)
+		}
+		get := func(user, query string, want int) {
+			t.Helper()
+			rec := s.call(s.rest.handleGetAttachmentRetention, user, http.MethodGet, "/?scope_kind=ATTACHMENT_STORAGE_SCOPE_KIND_"+query, "", "")
+			require.Equal(t, want, rec.Code, rec.Body)
+		}
+
+		got := s.list("eve", "", http.StatusOK)
+		check(got.FortEffectiveRetention, off, 0, fromFort)
+		require.Len(t, got.Channels, 1)
+		check(got.Channels[0].EffectiveRetention, off, 0, fromFort)
+
+		put("root", fortScope, `TTL","ttl_seconds":"86400"`, http.StatusOK)
+		put("root", channelScope(secret), `DISABLED"`, http.StatusOK)
+
+		got = s.list("alice", "", http.StatusOK)
+		check(got.FortEffectiveRetention, ttl, 86400, fromFort)
+		require.Len(t, got.Channels, 2)
+		for _, ch := range got.Channels {
+			if ch.ChannelUuid == secret {
+				check(ch.EffectiveRetention, off, 0, fromChannel)
+			} else {
+				check(ch.EffectiveRetention, ttl, 86400, fromFort)
+			}
+		}
+		// The Fort's stays the Fort's when asked for one channel, and with no rows.
+		got = s.list("alice", "?channel_uuid="+secret+"&media_kinds=ATTACHMENT_MEDIA_KIND_IMAGE", http.StatusOK)
+		require.Empty(t, got.Channels)
+		check(got.FortEffectiveRetention, ttl, 86400, fromFort)
+
+		got = s.list("eve", "", http.StatusOK)
+		require.Len(t, got.Channels, 1)
+		require.Equal(t, open, got.Channels[0].ChannelUuid)
+		s.list("eve", "?channel_uuid="+secret, http.StatusNotFound)
+
+		for _, user := range []string{"alice", "eve"} {
+			get(user, "FORT", http.StatusForbidden)
+			get(user, "CHANNEL&channel_uuid="+open, http.StatusForbidden)
+			put(user, fortScope, `DISABLED"`, http.StatusForbidden)
+			put(user, channelScope(open), `DISABLED"`, http.StatusForbidden)
+		}
+		require.NoError(t, s.store.SetUserRole("eve", domain.RoleAdmin))
+		get("eve", "FORT", http.StatusOK)
+		put("eve", channelScope(open), `TTL","ttl_seconds":"60"`, http.StatusOK)
+		for _, ch := range s.list("alice", "", http.StatusOK).Channels {
+			if ch.ChannelUuid == open {
+				check(ch.EffectiveRetention, ttl, 60, fromChannel)
+			}
+		}
+	})
+}

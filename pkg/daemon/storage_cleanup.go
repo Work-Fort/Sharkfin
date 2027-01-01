@@ -416,6 +416,40 @@ func (u *storageSum) add(s *storageSnapshot, a *domain.StoredAttachment) {
 	}
 }
 
+// storageUsage adds up some attachments, together and by kind. A file that is there
+// as two kinds counts once in all, so the kinds can add up to more.
+type storageUsage struct {
+	all   storageSum
+	kinds map[sharkfinv1.AttachmentMediaKind]*storageSum
+}
+
+func newStorageUsage() *storageUsage {
+	return &storageUsage{kinds: map[sharkfinv1.AttachmentMediaKind]*storageSum{}}
+}
+
+func (u *storageUsage) add(s *storageSnapshot, a *domain.StoredAttachment, kind sharkfinv1.AttachmentMediaKind) {
+	if u.kinds[kind] == nil {
+		u.kinds[kind] = &storageSum{}
+	}
+	u.all.add(s, a)
+	u.kinds[kind].add(s, a)
+}
+
+// byKind returns the kinds, largest first.
+func (u *storageUsage) byKind() []*sharkfinv1.AttachmentKindStorage {
+	var out []*sharkfinv1.AttachmentKindStorage
+	for kind, k := range u.kinds {
+		out = append(out, &sharkfinv1.AttachmentKindStorage{
+			MediaKind: kind, AttachmentCount: k.count, LiveBytes: proto.Int64(k.bytes),
+			OldestAttachedAt: timestamppb.New(k.oldest), NewestAttachedAt: timestamppb.New(k.newest),
+		})
+	}
+	slices.SortFunc(out, func(a, b *sharkfinv1.AttachmentKindStorage) int {
+		return cmp.Or(cmp.Compare(b.GetLiveBytes(), a.GetLiveBytes()), cmp.Compare(a.MediaKind, b.MediaKind))
+	})
+	return out
+}
+
 func (c *storageCall) snapshot() (*storageSnapshot, error) {
 	rows, err := c.h.store.AttachmentStorage(c.ctx, c.now)
 	if err != nil {
@@ -512,6 +546,10 @@ func (c *storageCall) list(q *sharkfinv1.ListAttachmentStorageRequest) (proto.Me
 			return nil, err
 		}
 	}
+	policies, err := c.h.store.ListRetentionPolicies(c.ctx)
+	if err != nil {
+		return nil, err
+	}
 	s, err := c.snapshot()
 	if err != nil {
 		return nil, err
@@ -521,27 +559,22 @@ func (c *storageCall) list(q *sharkfinv1.ListAttachmentStorageRequest) (proto.Me
 		return nil, err
 	}
 
-	type usage struct {
-		all   storageSum
-		kinds map[sharkfinv1.AttachmentMediaKind]*storageSum
-	}
-	used := map[int64]*usage{}
+	// total is for every page and kind, but only what the caller can read.
+	total, used := newStorageUsage(), map[int64]*storageUsage{}
 	for i := range s.rows {
 		a := &s.rows[i]
 		b, kind := readable[a.ChannelID], kindOf(a)
-		if b == nil || a.Pending || (q.ChannelUuid != "" && b.id != q.ChannelUuid) || (len(kinds) > 0 && !slices.Contains(kinds, kind)) {
+		if b == nil || a.Pending || (q.ChannelUuid != "" && b.id != q.ChannelUuid) {
 			continue
 		}
-		u := used[a.ChannelID]
-		if u == nil {
-			u = &usage{kinds: map[sharkfinv1.AttachmentMediaKind]*storageSum{}}
-			used[a.ChannelID] = u
+		total.add(s, a, kind)
+		if len(kinds) > 0 && !slices.Contains(kinds, kind) {
+			continue
 		}
-		if u.kinds[kind] == nil {
-			u.kinds[kind] = &storageSum{}
+		if used[a.ChannelID] == nil {
+			used[a.ChannelID] = newStorageUsage()
 		}
-		u.all.add(s, a)
-		u.kinds[kind].add(s, a)
+		used[a.ChannelID].add(s, a, kind)
 	}
 	var ids []int64
 	for id, u := range used {
@@ -553,7 +586,14 @@ func (c *storageCall) list(q *sharkfinv1.ListAttachmentStorageRequest) (proto.Me
 		return compareUsage(used[a].all.bytes, readable[a].id, used[b].all.bytes, readable[b].id)
 	})
 	size := min(cmp.Or(int(q.PageSize), defaultStoragePageSize), maxStoragePageSize)
-	out := &sharkfinv1.ListAttachmentStorageResponse{}
+	canPruneFort, err := c.access.CleansFort()
+	if err != nil {
+		return nil, fmt.Errorf("check permission: %w", err)
+	}
+	out := &sharkfinv1.ListAttachmentStorageResponse{
+		TotalAttachmentCount: total.all.count, TotalLiveBytes: proto.Int64(total.all.bytes), TotalMediaKinds: total.byKind(),
+		CanPruneFort: canPruneFort, FortEffectiveRetention: effectiveRetention(policies, ""),
+	}
 	if len(ids) > size {
 		ids = ids[:size]
 		last := ids[size-1]
@@ -567,22 +607,12 @@ func (c *storageCall) list(q *sharkfinv1.ListAttachmentStorageRequest) (proto.Me
 		if err != nil {
 			return nil, fmt.Errorf("check permission: %w", err)
 		}
-		row := &sharkfinv1.ChannelAttachmentStorage{
+		out.Channels = append(out.Channels, &sharkfinv1.ChannelAttachmentStorage{
 			ChannelUuid: b.id, Channel: b.name, ChannelType: b.kind,
 			AttachmentCount: u.all.count, LiveBytes: proto.Int64(u.all.bytes),
 			OldestAttachedAt: timestamppb.New(u.all.oldest), NewestAttachedAt: timestamppb.New(u.all.newest),
-			CanPrune: canPrune,
-		}
-		for kind, k := range u.kinds {
-			row.MediaKinds = append(row.MediaKinds, &sharkfinv1.AttachmentKindStorage{
-				MediaKind: kind, AttachmentCount: k.count, LiveBytes: proto.Int64(k.bytes),
-				OldestAttachedAt: timestamppb.New(k.oldest), NewestAttachedAt: timestamppb.New(k.newest),
-			})
-		}
-		slices.SortFunc(row.MediaKinds, func(a, b *sharkfinv1.AttachmentKindStorage) int {
-			return cmp.Or(cmp.Compare(b.GetLiveBytes(), a.GetLiveBytes()), cmp.Compare(a.MediaKind, b.MediaKind))
+			MediaKinds: u.byKind(), CanPrune: canPrune, EffectiveRetention: effectiveRetention(policies, b.id),
 		})
-		out.Channels = append(out.Channels, row)
 	}
 	return out, nil
 }
@@ -850,12 +880,17 @@ func protoRetentionPolicy(p domain.RetentionPolicy) *sharkfinv1.AttachmentRetent
 	return out
 }
 
-func retentionView(policies domain.RetentionPolicies, channelUUID string) *sharkfinv1.GetAttachmentRetentionPolicyResponse {
+// effectiveRetention returns what applies to a channel, or to the Fort for "".
+func effectiveRetention(policies domain.RetentionPolicies, channelUUID string) *sharkfinv1.EffectiveAttachmentRetention {
 	e := policies.Effective(channelUUID)
+	return &sharkfinv1.EffectiveAttachmentRetention{
+		Mode: retentionModes[e.Mode], TtlSeconds: e.TTLSeconds, Source: scopeOf(e.ChannelUUID).Kind}
+}
+
+func retentionView(policies domain.RetentionPolicies, channelUUID string) *sharkfinv1.GetAttachmentRetentionPolicyResponse {
 	out := &sharkfinv1.GetAttachmentRetentionPolicyResponse{
-		Policy: protoRetentionPolicy(policies.Of(channelUUID)),
-		Effective: &sharkfinv1.EffectiveAttachmentRetention{
-			Mode: retentionModes[e.Mode], TtlSeconds: e.TTLSeconds, Source: scopeOf(e.ChannelUUID).Kind},
+		Policy:    protoRetentionPolicy(policies.Of(channelUUID)),
+		Effective: effectiveRetention(policies, channelUUID),
 	}
 	if channelUUID != "" {
 		out.FortPolicy = protoRetentionPolicy(policies.Of(""))

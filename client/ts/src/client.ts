@@ -84,6 +84,7 @@ import type {
   AttachmentRemoval,
   AttachmentRemovalReason,
   AttachmentMediaKind,
+  AttachmentKindStorage,
   ChannelAttachmentStorage,
   ListAttachmentStorageOptions,
   AttachmentStoragePage,
@@ -95,6 +96,7 @@ import type {
   AttachmentRetentionMode,
   AttachmentRetentionPolicy,
   AttachmentRetention,
+  EffectiveAttachmentRetention,
   AttachmentRetentionChange,
   AttachmentShare,
   AttachmentShareLink,
@@ -1396,6 +1398,11 @@ export class SharkfinClient extends Emitter {
     return {
       channels: (data.channels ?? []).map(toChannelStorage),
       ...(data.next_page_token ? { nextPageToken: data.next_page_token } : {}),
+      totalAttachmentCount: Number(data.total_attachment_count ?? 0),
+      ...bytes("totalLiveBytes", data.total_live_bytes),
+      totalMediaKinds: (data.total_media_kinds ?? []).map(toKindStorage),
+      canPruneFort: data.can_prune_fort === true,
+      ...(data.fort_effective_retention ? { fortEffectiveRetention: toEffectiveRetention(data.fort_effective_retention) } : {}),
     };
   }
 
@@ -2212,34 +2219,41 @@ function toStorageCount(raw: any) {
   };
 }
 
+const toKindStorage = (raw: any): AttachmentKindStorage => ({ mediaKind: fromWireMediaKind(raw.media_kind), ...toStorageCount(raw) });
+
 function toChannelStorage(raw: any): ChannelAttachmentStorage {
   return {
     channelUuid: raw.channel_uuid ?? "",
     channel: raw.channel ?? "",
     channelType: raw.channel_type === "dm" ? "dm" : "channel",
     ...toStorageCount(raw),
-    mediaKinds: (raw.media_kinds ?? []).map((k: any) => ({ mediaKind: fromWireMediaKind(k.media_kind), ...toStorageCount(k) })),
+    mediaKinds: (raw.media_kinds ?? []).map(toKindStorage),
     canPrune: raw.can_prune === true,
+    ...(raw.effective_retention ? { effectiveRetention: toEffectiveRetention(raw.effective_retention) } : {}),
   };
 }
 
+/** The mode of a policy, and its time when it has one. */
+const toRetentionRule = (raw: any) => ({
+  mode: fromWireEnum(RETENTION_MODE, raw?.mode, RETENTION_MODES, "unspecified"),
+  ...(raw?.ttl_seconds ? { ttlSeconds: Number(raw.ttl_seconds) } : {}),
+});
+
+const toEffectiveRetention = (raw: any): EffectiveAttachmentRetention => ({
+  ...toRetentionRule(raw),
+  source: raw?.source === `${SCOPE_KIND}CHANNEL` ? "channel" : "fort",
+});
+
 function toRetention(raw: any, scope: AttachmentStorageScope): AttachmentRetention {
-  const mode = (m: unknown) => fromWireEnum(RETENTION_MODE, m, RETENTION_MODES, "unspecified");
-  const ttl = (r: any) => (r?.ttl_seconds ? { ttlSeconds: Number(r.ttl_seconds) } : {});
   const policy = (p: any): AttachmentRetentionPolicy => ({
-    mode: mode(p?.mode),
-    ...ttl(p),
+    ...toRetentionRule(p),
     revision: Number(p?.revision ?? 0),
     ...(p?.updated_at ? { updatedAt: p.updated_at } : {}),
   });
-  const { effective, fort_policy } = raw;
+  const { fort_policy } = raw;
   return {
     policy: policy(raw.policy),
-    effective: {
-      mode: mode(effective?.mode),
-      ...ttl(effective),
-      source: effective?.source === `${SCOPE_KIND}CHANNEL` ? "channel" : "fort",
-    },
+    effective: toEffectiveRetention(raw.effective),
     ...(scope.kind === "channel" && fort_policy ? { fortPolicy: policy(fort_policy) } : {}),
   };
 }

@@ -620,15 +620,21 @@ export interface AttachmentStorageCount {
   newestAttachedAt?: string;
 }
 
+export interface AttachmentKindStorage extends AttachmentStorageCount {
+  mediaKind: AttachmentMediaKind;
+}
+
 /** What the attachments of a channel or DM use. Never add channels up: they can share files. */
 export interface ChannelAttachmentStorage extends AttachmentStorageCount {
   channelUuid: string;
   channel: string;
   channelType: "channel" | "dm";
   /** Largest first. */
-  mediaKinds: (AttachmentStorageCount & { mediaKind: AttachmentMediaKind })[];
+  mediaKinds: AttachmentKindStorage[];
   /** You may preview and run a cleanup of this channel. */
   canPrune: boolean;
+  /** How long files are kept here; source "fort" when the channel has no policy of its own. Absent from older servers. */
+  effectiveRetention?: EffectiveAttachmentRetention;
 }
 
 export interface ListAttachmentStorageOptions {
@@ -643,6 +649,16 @@ export interface AttachmentStoragePage {
   channels: ChannelAttachmentStorage[];
   /** Absent on the last page. */
   nextPageToken?: string;
+  /** All you can read in the channel asked for, or everywhere: the same on every page and with any `mediaKinds`. */
+  totalAttachmentCount: number;
+  /** Each stored file once, so it can be less than the channels or kinds added up. Absent from older servers. */
+  totalLiveBytes?: number;
+  /** Largest first. */
+  totalMediaKinds: AttachmentKindStorage[];
+  /** You may clean up all channels that you can read at once. */
+  canPruneFort: boolean;
+  /** How long files are kept where no channel says otherwise. Absent from older servers. */
+  fortEffectiveRetention?: EffectiveAttachmentRetention;
 }
 
 /** What the whole server stores. A number that is absent is unknown, not zero. */
@@ -717,10 +733,19 @@ export interface AttachmentRetentionPolicy {
   updatedAt?: string;
 }
 
+/** What applies to a channel or the server once "inherit" is resolved. */
+export interface EffectiveAttachmentRetention {
+  mode: AttachmentRetentionMode;
+  /** Only with mode "ttl". */
+  ttlSeconds?: number;
+  /** Whose policy it is. */
+  source: "fort" | "channel";
+}
+
 /** A scope's policy, and what applies there once "inherit" is resolved. */
 export interface AttachmentRetention {
   policy: AttachmentRetentionPolicy;
-  effective: { mode: AttachmentRetentionMode; ttlSeconds?: number; source: "fort" | "channel" };
+  effective: EffectiveAttachmentRetention;
   /** The server's policy; absent when `policy` is that. */
   fortPolicy?: AttachmentRetentionPolicy;
 }

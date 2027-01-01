@@ -11,8 +11,8 @@ importers:
   client/ts:
     dependencies:
       '@workfort/proto':
-        specifier: 0.183.0
-        version: 0.183.0
+        specifier: 0.194.0
+        version: 0.194.0
     devDependencies:
       tsup:
         specifier: ^8.0.0
@@ -1361,8 +1361,8 @@ packages:
       vue:
         optional: true
 
-  '@workfort/proto@0.183.0':
-    resolution: {integrity: sha512-+PpqmA8wu0lLPa6+91EWU7P5fPhhyQc4hPKSmlgJo9qMcKBaH7yYsN98u46P9GoB9gh+hBZ315uTedPLY/n7Lg==}
+  '@workfort/proto@0.194.0':
+    resolution: {integrity: sha512-W9b6u6RpTLsZJQmEtTVO1xcu+X1Pl11dCE1DMbcrfS4Q5/Us4gdZV/UAMsDCCO5fvR6SBfa5KACtQxTInqXdhw==}
 
   '@xmldom/xmldom@0.8.15':
     resolution: {integrity: sha512-/5NV/vDALVFDXgLmfsy9TRCBlKwO2LNBFzpzvb9iIj+jR+eSc6DLYYvVOdivT/jm7MtU6TebYuRmzEOI7w40UA==}
@@ -3536,7 +3536,7 @@ snapshots:
       '@solidjs/web': 2.0.5(solid-js@2.0.5)
       solid-js: 2.0.5
 
-  '@workfort/proto@0.183.0':
+  '@workfort/proto@0.194.0':
     dependencies:
       '@bufbuild/protobuf': 2.17.0
 
