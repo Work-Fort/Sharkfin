@@ -674,7 +674,7 @@ export function CommandCard(props: CommandCardProps) {
             {(r) => (
               <void-button variant="outline" class="sf-command-card__open sf-armory__store">
                 <a href={r()} onClick={navigateClick(r())}>
-                  Open full Armory
+                  Open Apps
                 </a>
               </void-button>
             )}

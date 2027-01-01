@@ -233,6 +233,7 @@ describe('holding', () => {
     let answer!: (h: Hold | undefined) => void;
     client.agentHold.mockReturnValue(new Promise((r) => (answer = r)));
     await click(card, 'Interrupt & hold');
+    expect(dialog(el).textContent).toContain('Asking Workflows…');
     expect(dialog(el).textContent).not.toContain(TARGET);
     expect(button(dialog(el), 'Interrupt & hold')?.hasAttribute('disabled')).toBe(true);
     answer(undefined);
@@ -249,6 +250,7 @@ describe('holding', () => {
     expect(card.textContent).not.toContain(TARGET);
     await click(card, 'Interrupt & hold');
     await flushPromises();
+    expect(dialog(el).textContent).toContain('Nothing can be held until Workflows answers.');
     expect(dialog(el).textContent).toContain('Flow could not be reached');
     expect(dialog(el).textContent).not.toContain(TARGET);
     expect(button(dialog(el), 'Interrupt & hold')?.hasAttribute('disabled')).toBe(true);

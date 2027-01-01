@@ -581,13 +581,13 @@ export function ChannelSidebar(props: SidebarProps) {
   );
 
   return (
-    <nav ref={(el) => (navEl = el)} class="sf-sidebar" aria-label="Sharkfin channels and direct messages">
+    <nav ref={(el) => (navEl = el)} class="sf-sidebar" aria-label="Chat channels and direct messages">
       <void-stack gap="tight">
         <div class="sf-sidebar__top">
           <Show when={!props.hideTitle || props.onMarkAllRead || props.onToggleSound || props.onOpenSettings}>
             <div class="sf-sidebar__head">
               <Show when={!props.hideTitle}>
-                <span class="sf-sidebar__title">Sharkfin</span>
+                <span class="sf-sidebar__title">Chat</span>
               </Show>
               {renderActionButtons()}
             </div>

@@ -197,10 +197,10 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
       const activeDm = dmList.find((d) => d.channel === active);
       const prefix = totalMentions > 0 ? `(@${totalMentions}) ` : totalUnread > 0 ? `(${totalUnread}) ` : '';
       const baseTitle = !active
-        ? 'Sharkfin'
+        ? 'Chat'
         : activeDm
-          ? `@${dmPeerName(activeDm, me)} — Sharkfin`
-          : `#${channelLabelOf(chList, active)} — Sharkfin`;
+          ? `@${dmPeerName(activeDm, me)} - Chat`
+          : `#${channelLabelOf(chList, active)} - Chat`;
       if (typeof document !== 'undefined') {
         document.title = `${prefix}${baseTitle}`;
       }
@@ -244,7 +244,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           })}
         />
         <void-brand>
-          <a href="/">Sharkfin</a>
+          <a href="/">Chat</a>
         </void-brand>
         <void-spacer />
         <Show when={!isAndroidShell()}>
@@ -299,7 +299,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
       <Show when={updateAvailable()}>
         <void-banner color="info">
           <void-banner-description>
-            A new version of Sharkfin is ready — refreshing automatically once idle.
+            A new version of Chat is ready. Refreshing automatically once idle.
           </void-banner-description>
           <void-banner-actions>
             <void-button
@@ -509,7 +509,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
         />
 
         <main class="sf-standalone__main">
-          <h1 class="sf-visually-hidden">Sharkfin</h1>
+          <h1 class="sf-visually-hidden">Chat</h1>
           <SharkfinChat
             connected={connectionState() === 'connected'}
             route={standaloneRoute()}
@@ -572,7 +572,7 @@ function StandaloneApp() {
       }
       setPhase({
         state: 'error',
-        message: err instanceof Error ? err.message : 'Unable to connect to Sharkfin.',
+        message: err instanceof Error ? err.message : 'Unable to connect to Chat.',
       });
     }
   }
@@ -587,7 +587,7 @@ function StandaloneApp() {
         <div class="sf-standalone__center">
           <void-stack gap="inside" class="sf-standalone__center-stack">
             <void-spinner size="lg" />
-            <span class="sf-muted">Connecting to Sharkfin...</span>
+            <span class="sf-muted">Connecting to Chat...</span>
           </void-stack>
         </div>
       </Match>
@@ -600,7 +600,7 @@ function StandaloneApp() {
         <div class="sf-standalone__center">
           <void-card variant="bordered" class="sf-standalone__auth-card">
             <void-card-header>
-              <void-card-title>Sharkfin</void-card-title>
+              <void-card-title>Chat</void-card-title>
               <void-card-description>
                 Sign in to access channels and direct messages.
               </void-card-description>

@@ -79,7 +79,7 @@ export function unmount(el: HTMLElement) {
 
 export const manifest = {
   name: 'sharkfin',
-  label: 'Sharkfin',
+  label: 'Chat',
   route: '/chat',
   display: 'nav' as const,
 };

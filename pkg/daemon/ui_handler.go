@@ -60,7 +60,7 @@ func uiHealthManifest(version, uiHash string) *commonv1.ServiceManifest {
 	m := &commonv1.ServiceManifest{
 		Status:           proto.String("ok"),
 		Name:             "sharkfin",
-		Label:            "Sharkfin",
+		Label:            "Chat",
 		Route:            "/chat",
 		Icon:             "message-circle",
 		WsPaths:          []string{"/ws", "/presence"},

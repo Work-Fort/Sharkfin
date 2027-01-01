@@ -437,7 +437,7 @@ describe('CommandCard /armory', () => {
     expect(names(el)).toHaveLength(4);
   });
 
-  it('has Open full Armory, Refresh with the current search, Close, and never Share', () => {
+  it('has Open Apps, Refresh with the current search, Close, and never Share', () => {
     const navigate = withBridge();
     const onRefresh = vi.fn();
     const onShare = vi.fn();
@@ -446,7 +446,7 @@ describe('CommandCard /armory', () => {
     ));
     expect(el.querySelector('.sf-command-card__note')?.textContent?.trim()).toBe('Only you can see this');
     expect([...el.querySelectorAll('.sf-command-card__foot > void-button')].map((b) => b.textContent?.trim())).toEqual([
-      'Open full Armory', 'Refresh', 'Close',
+      'Open Apps', 'Refresh', 'Close',
     ]);
     expect(el.querySelector('.sf-command-card__share')).toBeNull();
     expect(el.querySelector('a.sf-command-card__route')).toBeNull();

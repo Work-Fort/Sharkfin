@@ -117,7 +117,7 @@ for (const [name, viewport, theme] of [
     await expect(card.locator('.sf-command-card__note svg')).toBeVisible();
     await expect(card.locator('.sf-command-card__head void-button')).toHaveCount(0);
     const buttons = card.locator('.sf-command-card__foot void-button:visible');
-    await expect(buttons).toHaveText(phone ? ['Open full Armory', '', 'Close'] : ['Open full Armory', 'Refresh', 'Close']);
+    await expect(buttons).toHaveText(phone ? ['Open Apps', '', 'Close'] : ['Open Apps', 'Refresh', 'Close']);
     const boxes = await Promise.all((await buttons.all()).map(rect));
     expect(boxes[0].left).toBeCloseTo((await rect(card.locator('.sf-command-card__body'))).left, 0);
     for (const [i, b] of boxes.entries()) {
