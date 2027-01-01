@@ -413,8 +413,8 @@ func (l liveDesigns) end(who liveDesignCaller, id string, req *sharkfinv1.EndLiv
 		return nil, liveDesignFailure(domain.ErrLiveDesignEnded)
 	}
 	if req.EndedSnapshotAttachmentId != nil {
-		if d.Kind != domain.LiveDesignWebPreview {
-			return nil, refuseLiveDesign(http.StatusBadRequest, "only a web_preview takes ended_snapshot_attachment_id")
+		if d.Kind != domain.LiveDesignWebPreview && d.Kind != domain.LiveDesignCAD {
+			return nil, refuseLiveDesign(http.StatusBadRequest, "only a web_preview or cad_live takes ended_snapshot_attachment_id")
 		}
 		// It adds a picture to the channel, so it needs what a post needs.
 		if err := l.require(who, "send_message"); err != nil {

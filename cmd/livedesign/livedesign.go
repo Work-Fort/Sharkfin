@@ -147,7 +147,7 @@ func newEndCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "end <id>",
 		Short: "End a live design for good",
-		Long:  "Ends a live design for good. --file or --attachment leaves a last still picture of a web_preview.",
+		Long:  "Ends a live design for good. --file or --attachment leaves a last still picture of a web_preview or cad_live.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			o.rest.Resolve(cmd)

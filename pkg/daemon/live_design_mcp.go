@@ -41,7 +41,7 @@ func newLiveDesignEndTool() mcp.Tool {
 	return mcp.NewTool("live_design_end",
 		mcp.WithDescription("End a live design for good. For its owner, and for admins."),
 		mcp.WithString("id", mcp.Required(), mcp.Description("The session ID (ld_...)")),
-		mcp.WithString("ended_snapshot_attachment_id", mcp.Description("For web_preview: a last still picture (PNG, JPEG, WebP or GIF) to show once the preview is gone")),
+		mcp.WithString("ended_snapshot_attachment_id", mcp.Description("For web_preview and cad_live: a last still picture (PNG, JPEG, WebP or GIF) to show once the preview is gone")),
 	)
 }
 

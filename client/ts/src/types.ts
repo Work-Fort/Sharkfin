@@ -1618,7 +1618,7 @@ export interface LiveDesignSession {
   attachmentId?: string;
   /** Opaque reference of the preview of a "web_preview" or "cad_live"; never an address. */
   previewRef?: string;
-  /** Last still picture of an ended "web_preview". */
+  /** Last still picture of an ended "web_preview" or "cad_live". */
   endedSnapshotAttachmentId?: string;
 }
 

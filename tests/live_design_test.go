@@ -95,10 +95,15 @@ func (s *liveDesignServer) upload(who, channel string) string {
 	s.t.Helper()
 	var pic bytes.Buffer
 	require.NoError(s.t, png.Encode(&pic, image.NewRGBA(image.Rect(0, 0, 4, 4))))
-	req, err := http.NewRequest("POST", "http://"+s.addr+"/api/v1/channels/"+channel+"/attachments?filename=a.png", &pic)
+	return s.uploadFile(who, channel, "a.png", "image/png", &pic)
+}
+
+func (s *liveDesignServer) uploadFile(who, channel, name, contentType string, file io.Reader) string {
+	s.t.Helper()
+	req, err := http.NewRequest("POST", "http://"+s.addr+"/api/v1/channels/"+channel+"/attachments?filename="+name, file)
 	require.NoError(s.t, err)
 	req.Header.Set("Authorization", "Bearer "+s.who[who].token)
-	req.Header.Set("Content-Type", "image/png")
+	req.Header.Set("Content-Type", contentType)
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(s.t, err)
 	defer resp.Body.Close()
@@ -472,6 +477,20 @@ func TestLiveDesignSources(t *testing.T) {
 		}
 		s.call("cad-dev", "POST", path+"/end", fmt.Sprintf(`{"ended_snapshot_attachment_id":%q}`, mine), 400)
 
+		// Both kinds of preview can leave a last picture: the ender's own, of this channel.
+		text := s.uploadFile("cad-dev", "studio", "a.txt", "text/plain", strings.NewReader("not a picture"))
+		for _, kind := range []string{"web_preview", "cad_live"} {
+			p := s.design("cad-dev", "POST", "/api/v1/live-designs", fmt.Sprintf(`{"channel":"studio","title":"T","kind":%q,"preview_ref":%q}`, kind, "pvw_end_"+kind), 201)
+			path := "/api/v1/live-designs/" + p.Id
+			for _, id := range []string{text, theirs, other} {
+				s.call("cad-dev", "POST", path+"/end", fmt.Sprintf(`{"ended_snapshot_attachment_id":%q}`, id), 400)
+			}
+			require.Equal(t, "live", s.design("cad-dev", "GET", path, "", 200).Status, "a refused end changes nothing")
+			ended := s.design("cad-dev", "POST", path+"/end", fmt.Sprintf(`{"ended_snapshot_attachment_id":%q}`, mine), 200)
+			require.Equal(t, mine, ended.EndedSnapshotAttachmentId, kind)
+			requireSameDesign(t, ended, s.design("cad-dev", "GET", path, "", 200))
+		}
+
 		// A preview belongs to one design, also after its end.
 		p := s.startPreview("cad-dev", "pvw_1")
 		start(`{"kind":"cad_live","preview_ref":"pvw_1"}`, 409)
@@ -479,7 +498,7 @@ func TestLiveDesignSources(t *testing.T) {
 		start(`{"kind":"cad_live","preview_ref":"pvw_1"}`, 409)
 		msgs, err := s.store.GetMessages(s.ch.ID, nil, nil, 50, nil)
 		require.NoError(t, err)
-		require.Len(t, msgs, 2, "a refused start posts nothing")
+		require.Len(t, msgs, 4, "a refused start posts nothing")
 
 		// A restore into this server starts by deleting everything.
 		require.NoError(t, s.store.(domain.BackupStore).WipeAll())
