@@ -19,14 +19,17 @@ import (
 )
 
 // ownerPolicy lets bob only read studio. Only a login token, a key or a team
-// gives access to claims, scoped and crew.
+// gives access to claims, scoped and crew, and lets anybody write to notes and
+// crewnotes.
 const ownerPolicy = `{
 	"groups": {"super_admin": ["boss"], "human": ["ann", "bob", "eve", "max"], "agent-build": ["cad-dev", "other-dev"], "services": ["pylon", "nosy", "modeler"]},
 	"channels": [
 		{"channel": "studi[o]", "read": ["*"], "write": ["ann", "max", "eve", "cad-dev", "worker-1", "modeler", "sub-ephemeral"]},
 		{"channel": "claim[s]", "read": ["group:designers"], "write": ["group:designers"]},
 		{"channel": "scope[d]", "read": ["group:designers"], "write": ["group:designers"]},
-		{"channel": "cre[w]", "read": ["team:crew"], "write": ["team:crew"]}
+		{"channel": "cre[w]", "read": ["team:crew"], "write": ["team:crew"]},
+		{"channel": "note[s]", "read": ["*"], "write": ["group:designers"]},
+		{"channel": "crewnote[s]", "read": ["*"], "write": ["team:crew"]}
 	],
 	"sharkfin": [
 		{"id": "chat", "principals": ["*"], "capabilities": ["sharkfin:channel:read", "sharkfin:message:send"]},
@@ -108,15 +111,27 @@ func (s *liveDesignServer) ownerCheck(who, body string) (int, string) {
 	return resp.StatusCode, string(raw)
 }
 
+// writable is the outcome "live" with can_write. "live" alone is without it.
+const writable = "live, can_write"
+
 func (s *liveDesignServer) requireOwner(outcome, id, channelID, ref, what string) {
 	s.t.Helper()
-	body, err := json.Marshal(map[string]string{"session_id": id, "channel_id": channelID, "preview_ref": ref})
+	s.requireExpectedOwner(outcome, id, channelID, ref, "", what)
+}
+
+// requireExpectedOwner also says which auth ID the owner should have.
+func (s *liveDesignServer) requireExpectedOwner(outcome, id, channelID, ref, authID, what string) {
+	s.t.Helper()
+	body, err := json.Marshal(map[string]string{"session_id": id, "channel_id": channelID, "preview_ref": ref, "expected_owner_auth_id": authID})
 	require.NoError(s.t, err)
 	code, out := s.ownerCheck("pylon", string(body))
 	require.Equal(s.t, 200, code, "%s: %s", what, out)
 	want := fmt.Sprintf(`{"outcome":%q}`, outcome)
-	if outcome == "live" {
+	switch outcome {
+	case "live":
 		want = fmt.Sprintf(`{"outcome":"live","status":"live","session_id":%q}`, id)
+	case writable:
+		want = fmt.Sprintf(`{"outcome":"live","status":"live","session_id":%q,"can_write":true}`, id)
 	}
 	require.JSONEq(s.t, want, out, what)
 }
@@ -215,8 +230,23 @@ func TestLiveDesignOwnerSessionCheck(t *testing.T) {
 			d := s.startPreview(who, "pvw_"+who)
 			require.Equal(t, kind, d.OwnerType)
 			owned[who] = d
-			s.requireOwner("live", d.Id, s.ch.UUID, "pvw_"+who, who)
-			s.requireOwner("live", d.Id, s.ch.UUID, "", who+" without a preview")
+			s.requireOwner(writable, d.Id, s.ch.UUID, "pvw_"+who, who)
+			s.requireOwner(writable, d.Id, s.ch.UUID, "", who+" without a preview")
+		}
+
+		// The expected owner has to be exactly the one that is stored.
+		authIDs := map[string]string{"cad-dev": "key:cad-dev", "ephemeral": "sub-ephemeral", "worker-1": "mtls:worker-1", "modeler": "key:modeler", "ann": "sub-ann"}
+		for who, d := range owned {
+			for other, authID := range authIDs {
+				want := "inactive"
+				if who == other {
+					want = writable
+				}
+				s.requireExpectedOwner(want, d.Id, s.ch.UUID, "pvw_"+who, authID, who+" expected to be "+authID)
+			}
+			for _, authID := range []string{who, s.ids[who], authIDs[who] + " ", strings.ToUpper(authIDs[who])} {
+				s.requireExpectedOwner("inactive", d.Id, s.ch.UUID, "", authID, who+" expected to be "+authID)
+			}
 		}
 
 		// Only a service with the grant may ask. The others get the same answer to anything.
@@ -231,6 +261,7 @@ func TestLiveDesignOwnerSessionCheck(t *testing.T) {
 		for _, body := range []string{
 			`{`, `{}`, fmt.Sprintf(`{"session_id":%q}`, d.Id), fmt.Sprintf(`{"channel_id":%q}`, s.ch.UUID),
 			strings.Replace(valid, d.Id, `ld_\u0000`, 1), strings.Replace(valid, "{", `{"preview_ref":"a\nb",`, 1), strings.Replace(valid, "{", `{"owner":"x",`, 1),
+			strings.Replace(valid, "{", `{"expected_owner_auth_id":"mtls:a\nb",`, 1),
 		} {
 			code, out := s.ownerCheck("pylon", body)
 			require.Equal(t, 400, code, "%s: %s", body, out)
@@ -243,7 +274,7 @@ func TestLiveDesignOwnerSessionCheck(t *testing.T) {
 		s.requireOwner("inactive", d.Id, s.ch.UUID, "pvw_ann", "another preview")
 		s.call("cad-dev", "PATCH", "/api/v1/live-designs/"+d.Id, `{"preview_ref":"pvw_next"}`, 200)
 		s.requireOwner("inactive", d.Id, s.ch.UUID, "pvw_cad-dev", "a replaced preview")
-		s.requireOwner("live", d.Id, s.ch.UUID, "pvw_next", "the new preview")
+		s.requireOwner(writable, d.Id, s.ch.UUID, "pvw_next", "the new preview")
 
 		// The check for viewers is still about people only.
 		viewer := func(subject string) string {
@@ -259,6 +290,21 @@ func TestLiveDesignOwnerSessionCheck(t *testing.T) {
 		s.call("boss", "POST", "/api/v1/channels/studio/archive", "", 200)
 		s.requireOwner("live", d.Id, s.ch.UUID, "", "archived, but still readable")
 		s.call("boss", "POST", "/api/v1/channels/studio/unarchive", "", 200)
+		s.requireOwner(writable, d.Id, s.ch.UUID, "", "no longer archived")
+		s.requireOwner("live", s.stored("bob", s.ch, "bob").ID, s.ch.UUID, "", "bob may only read")
+
+		if unified == "false" {
+			// A token could make ephemeral a user, but not an agent with a key.
+			ed, cd := owned["ephemeral"].Id, d.Id
+			s.requireOwner(writable, ed, s.ch.UUID, "", "every role may send")
+			require.NoError(t, s.store.RevokePermission("user", "send_message"))
+			s.requireOwner("live", ed, s.ch.UUID, "", "one possible role may not send")
+			s.requireOwner(writable, cd, s.ch.UUID, "", "the only role may send")
+			require.NoError(t, s.store.GrantPermission("user", "send_message"))
+			require.NoError(t, s.store.RevokePermission("agent", "send_message"))
+			s.requireOwner("live", cd, s.ch.UUID, "", "without send_message")
+			require.NoError(t, s.store.GrantPermission("agent", "send_message"))
+		}
 
 		// Owners out of the channel, deactivated, or whose design ended.
 		for _, who := range []string{"ephemeral", "worker-1", "ann"} {
@@ -270,13 +316,13 @@ func TestLiveDesignOwnerSessionCheck(t *testing.T) {
 		s.requireOwner("inactive", owned["modeler"].Id, s.ch.UUID, "", "deactivated")
 		_, err = s.store.SetIdentityDeactivated("modeler", false)
 		require.NoError(t, err)
-		s.requireOwner("live", owned["modeler"].Id, s.ch.UUID, "", "active again")
+		s.requireOwner(writable, owned["modeler"].Id, s.ch.UUID, "", "active again")
 		if unified == "false" {
 			require.NoError(t, s.store.RevokePermission("agent", "history"))
 			s.requireOwner("inactive", d.Id, s.ch.UUID, "", "without history")
 			require.NoError(t, s.store.GrantPermission("agent", "history"))
 		}
-		s.requireOwner("live", d.Id, s.ch.UUID, "", "still")
+		s.requireOwner(writable, d.Id, s.ch.UUID, "", "still")
 		s.call("cad-dev", "POST", "/api/v1/live-designs/"+d.Id+"/end", "", 200)
 		s.requireOwner("inactive", d.Id, s.ch.UUID, "pvw_next", "ended")
 
@@ -288,6 +334,11 @@ func TestLiveDesignOwnerSessionCheck(t *testing.T) {
 		}))
 		claimed := s.design("ephemeral", "POST", "/api/v1/live-designs", `{"channel":"claims","title":"T","kind":"cad_live","preview_ref":"pvw_claims"}`, 201)
 		s.requireOwner("indeterminate", claimed.Id, claims.UUID, "pvw_claims", "token groups")
+		s.requireExpectedOwner("indeterminate", claimed.Id, claims.UUID, "", "sub-ephemeral", "token groups of the expected owner")
+		s.requireExpectedOwner("inactive", claimed.Id, claims.UUID, "", "mtls:ephemeral", "token groups of another owner")
+		notes := s.channel("notes", "ephemeral")
+		noted := s.design("ephemeral", "POST", "/api/v1/live-designs", `{"channel":"notes","title":"T","kind":"cad_live","preview_ref":"pvw_notes"}`, 201)
+		s.requireOwner("live", noted.Id, notes.UUID, "pvw_notes", "only token groups may write")
 		for _, who := range []string{"cad-dev", "worker-1"} {
 			s.requireOwner("inactive", s.stored(who, claims, "claims_"+who).ID, claims.UUID, "", who+" isn't allowed by the policy")
 		}
@@ -305,7 +356,7 @@ func TestLiveDesignOwnerSessionCheck(t *testing.T) {
 		_, key, err = auth.NewAPIKey(s.ids["cad-dev"], "new", []string{"designers"}, time.Now().Add(time.Hour))
 		require.NoError(t, err)
 		require.NoError(t, s.store.CreateAPIKey(key))
-		s.requireOwner("live", sd.ID, scoped.UUID, "", "a scope")
+		s.requireOwner(writable, sd.ID, scoped.UUID, "", "a scope")
 	})
 }
 
@@ -323,10 +374,13 @@ func TestLiveDesignOwnerSessionCheckTeams(t *testing.T) {
 			team domain.Team
 			age  time.Duration
 			want string
+			// notes is for a channel that everybody may read and only the team may write to.
+			notes string
 		}{
-			"member":      {crew("cad-dev"), time.Minute, "live"},
-			"left":        {crew("other-dev"), time.Minute, "inactive"},
-			"out of date": {crew("other-dev"), 25 * time.Hour, "indeterminate"},
+			"member":              {crew("cad-dev"), time.Minute, writable, writable},
+			"left":                {crew("other-dev"), time.Minute, "inactive", "live"},
+			"out of date":         {crew("other-dev"), 25 * time.Hour, "indeterminate", "live"},
+			"member, out of date": {crew("cad-dev"), 25 * time.Hour, "indeterminate", "live"},
 		} {
 			t.Run(name, func(t *testing.T) {
 				s := startLiveDesignServer(t, ownStore(t, dsn), withOwnerPolicy("true"), func(t *testing.T, store domain.Store, cfg *pkgdaemon.ServerConfig) {
@@ -334,6 +388,8 @@ func TestLiveDesignOwnerSessionCheckTeams(t *testing.T) {
 				})
 				ch := s.channel("crew", "cad-dev")
 				s.requireOwner(tc.want, s.stored("cad-dev", ch, "crew").ID, ch.UUID, "", "a rule for the team")
+				notes := s.channel("crewnotes", "cad-dev")
+				s.requireOwner(tc.notes, s.stored("cad-dev", notes, "notes").ID, notes.UUID, "", "a rule that lets the team write")
 
 				// A channel of the team itself has no members of its own.
 				own := s.channel("workshop")

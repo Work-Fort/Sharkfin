@@ -225,10 +225,15 @@ func (h *RESTHandler) absentPersonHasHistory(person auth.Identity, ident *domain
 // roleHasHistory reports whether ident would have the "history" permission with
 // this role under the policy of rel.
 func (h *RESTHandler) roleHasHistory(rel *policy.Reloader, ident *domain.Identity, role string) (bool, error) {
+	return h.roleHolds(rel, ident, role, policy.CapChannelRead)
+}
+
+// roleHolds is roleHasHistory for any capability that has a role permission.
+func (h *RESTHandler) roleHolds(rel *policy.Reloader, ident *domain.Identity, role, capability string) (bool, error) {
 	if rel.Unified() {
 		as := *ident
 		as.Role = role
-		return rel.Current().Holds(subjectOf(&as), policy.CapChannelRead, nil), nil
+		return rel.Current().Holds(subjectOf(&as), capability, nil), nil
 	}
 	if role == domain.RoleSuperAdmin || (role == domain.RoleAdmin && !ident.External) {
 		return true, nil // they have every permission
@@ -237,7 +242,7 @@ func (h *RESTHandler) roleHasHistory(rel *policy.Reloader, ident *domain.Identit
 	if err != nil {
 		return false, fmt.Errorf("get role permissions: %w", err)
 	}
-	return slices.Contains(effectivePermissions(perms, ident.External), "history"), nil
+	return slices.Contains(effectivePermissions(perms, ident.External), policy.LegacyPermission(capability)), nil
 }
 
 // possibleRoles returns every role that pol could give the person if they signed
