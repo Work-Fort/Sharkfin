@@ -221,6 +221,8 @@ describe('the reaction picker', () => {
       el,
     );
     flush();
+    el.querySelector('.sf-msg-drawer__more')!.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    flush();
     const picker = el.querySelector('void-emoji-picker') as HTMLElement & { custom?: unknown[] };
     const pick = (value: string) => picker.dispatchEvent(new CustomEvent('void-select', { detail: { value } }));
     return { el, picker, pick, onToggleReaction };

@@ -155,7 +155,6 @@ test.describe('on a phone', () => {
     await longPress(message(page, 'We ship the new sidebar').locator('.sf-msg__text'));
     const drawer = page.locator('void-drawer.sf-msg-drawer');
     await expect(drawer).toHaveAttribute('open', '');
-    await drawer.getByRole('tab', { name: 'Actions' }).click();
     await expect(drawer.getByRole('button', { name: 'References' })).toBeVisible();
     await shoot(page, 'phone-drawer');
     await drawer.getByRole('button', { name: 'References' }).click();
