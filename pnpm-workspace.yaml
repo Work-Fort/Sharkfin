@@ -6,9 +6,10 @@ peerDependencyRules:
   allowedVersions:
     '@voidable/a2ui@0.83.0>@voidable/ui': '0.82.1'
 
-# pnpm refuses versions published less than a day ago. Our own contract package is used on the day of its release.
+# pnpm refuses versions published less than a day ago. Our own packages are used on the day of their release.
 minimumReleaseAgeExclude:
-  - '@workfort/proto'
+  - '@workfort/*'
+  - '@voidable/*'
 
 # esbuild's install script only checks the binary that its optional dependency already provides.
 allowBuilds:

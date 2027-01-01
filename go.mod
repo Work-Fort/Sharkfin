@@ -2,9 +2,6 @@ module github.com/Work-Fort/sharkfin
 
 go 1.27.0
 
-// modernc.org/sqlite needs exactly the libc version from its own go.mod (v1.80.1 for v1.64.0), but goose asks for v1.80.2.
-exclude modernc.org/libc v1.80.2
-
 require (
 	filippo.io/age v1.4.0
 	github.com/HugoSmits86/nativewebp v1.3.0
@@ -25,7 +22,7 @@ require (
 	github.com/johannesboyne/gofakes3 v1.4.0
 	github.com/lestrrat-go/jwx/v2 v2.1.7
 	github.com/mark3labs/mcp-go v1.10.0
-	github.com/pressly/goose/v3 v3.30.2
+	github.com/pressly/goose/v3 v3.29.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/spf13/cobra v1.10.2
@@ -85,7 +82,7 @@ require (
 	github.com/lucasb-eyer/go-colorful v1.5.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/mattn/go-runewidth v0.0.34 // indirect
-	github.com/mfridman/interpolate v0.2.0 // indirect
+	github.com/mfridman/interpolate v0.0.2 // indirect
 	github.com/muesli/termenv v0.16.0 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/ncruces/go-strftime v1.3.0 // indirect
@@ -99,6 +96,7 @@ require (
 	github.com/ryszard/goskiplist v0.0.0-20150312221310-2dfbae5fcf46 // indirect
 	github.com/sagikazarmark/locafero v0.12.0 // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
+	github.com/sethvargo/go-retry v0.5.0 // indirect
 	github.com/spf13/afero v1.16.1 // indirect
 	github.com/spf13/cast v1.11.0 // indirect
 	github.com/subosito/gotenv v1.6.0 // indirect
