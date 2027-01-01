@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { crc32, deflateSync } from 'zlib';
 import WebSocket from 'ws';
+import { hideCameras } from './no-cameras';
 import { routeUntilClosed } from './route';
 import { BFF, WEB_ROOT, getConfig, openScopeHost } from './scope-host';
 import { checkSidebarHoverStable, unstarChannel } from './sidebar-metrics';
@@ -14,6 +15,9 @@ import { installScopeSounds, scopeSounds } from './scope-sounds';
 import { checkSwitcherKeepsSelectionInView, seedManyChannels } from './switcher-scroll';
 import { modelStl } from './model-files';
 import { archiveChannel, channelWith, drawnPng, expectViewerSaves, expireFirstDownloadLinks, postFiles } from './image-viewer';
+
+// These tests pick files with the paperclip; camera.spec.ts has its menu.
+test.beforeEach(({ page }) => hideCameras(page));
 
 async function postAsAdmin(channel: string, body: string) {
   const { daemonAddr, adminToken } = getConfig();

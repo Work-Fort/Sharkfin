@@ -2,9 +2,13 @@
 // in, standalone and in the Scope module-federation mount.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
+import { hideCameras } from './no-cameras';
 import { channelWith, archiveChannel, postFiles, request, type ViewerFile } from './image-viewer';
 import { modelObj, modelStep, modelStepConstruction, modelStepIncomplete, modelStl, model3mf } from './model-files';
 import { BFF, getConfig, openScopeHost } from './scope-host';
+
+// These tests pick files with the paperclip; camera.spec.ts has its menu.
+test.beforeEach(({ page }) => hideCameras(page));
 
 const STL: ViewerFile = { name: 'bracket.stl', mimeType: '', buffer: modelStl() };
 const OBJ: ViewerFile = { name: 'wedge.obj', mimeType: '', buffer: modelObj() };

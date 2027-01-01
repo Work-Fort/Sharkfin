@@ -2,7 +2,11 @@
 // page and mounted in Scope.
 import { test, expect, type Page } from '@playwright/test';
 import WebSocket from 'ws';
+import { hideCameras } from './no-cameras';
 import { getConfig, openScopeHost } from './scope-host';
+
+// These tests pick files with the paperclip; camera.spec.ts has its menu.
+test.beforeEach(({ page }) => hideCameras(page));
 
 /** The user these tests run as. */
 const userToken = () => getConfig().typistTokens[test.info().project.name]!;

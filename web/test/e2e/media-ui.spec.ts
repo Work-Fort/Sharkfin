@@ -1,11 +1,15 @@
 // Attaching files in the composer and showing them in messages, against a real daemon.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'fs';
+import { hideCameras } from './no-cameras';
 import { routeUntilClosed } from './route';
 import { getConfig } from './scope-host';
 import { fixture, imageLoaded, png, post as postAs, request as requestAs, type TestFile } from './files';
 import { drawnPng, expectViewerSaves, expireFirstDownloadLinks } from './image-viewer';
 import { LONG_AUDIO, LONG_VIDEO, STEP, duration, expectPaused, focusedIn, loaded, pauseAt, position, pressPlay } from './seek-keys';
+
+// These tests pick files with the paperclip; camera.spec.ts has its menu.
+test.beforeEach(({ page }) => hideCameras(page));
 
 const CLIP: TestFile = { name: 'clip.webm', mimeType: 'video/webm', buffer: fixture('clip.webm') };
 const PORTRAIT: TestFile = { name: 'phone.webm', mimeType: 'video/webm', buffer: fixture('portrait.webm'), size: [1080, 1920] };
