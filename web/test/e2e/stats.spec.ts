@@ -104,9 +104,12 @@ test('fits a narrow screen', async ({ page }) => {
 
 test('StatsPageUsesFullAvailableWidth', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
-  for (const path of ['/stats', '/chat/storage']) {
+  for (const [path, selector] of [
+    ['/stats', '.sf-stats__content'],
+    ['/chat/storage', '.sf-storage__content'],
+  ] as const) {
     await openStandalone(page, path);
-    const content = page.locator('.sf-stats__content');
+    const content = page.locator(selector);
     await expect(content).toBeVisible();
     const { width, available } = await content.evaluate((el) => {
       const parent = getComputedStyle(el.parentElement!);
