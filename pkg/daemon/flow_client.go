@@ -83,13 +83,13 @@ func (f *flowClient) call(ctx context.Context, method string, u *url.URL, in pro
 	resp, err := f.hc.client().Do(req)
 	if err != nil {
 		log.Warn("flow: request failed", "method", method, "path", u.Path, "err", err)
-		return 0, nil, &flowError{http.StatusBadGateway, "Flow could not be reached or did not answer."}
+		return 0, nil, &flowError{http.StatusBadGateway, "Workflows could not be reached or did not answer."}
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxFlowResponse))
 	if err != nil {
 		log.Warn("flow: read response failed", "method", method, "path", u.Path, "err", err)
-		return 0, nil, &flowError{http.StatusBadGateway, "Flow could not be reached or did not answer."}
+		return 0, nil, &flowError{http.StatusBadGateway, "Workflows could not be reached or did not answer."}
 	}
 	if resp.StatusCode/100 == 2 || resp.StatusCode == http.StatusConflict {
 		return resp.StatusCode, raw, nil
@@ -167,14 +167,14 @@ func refusedByFlow(status int, body []byte) *flowError {
 	d := strings.TrimSpace(problem.Detail)
 	// An older Flow doesn't have the route. There is no other one to fall back to.
 	if status == http.StatusMethodNotAllowed || (status == http.StatusNotFound && d == "") {
-		return &flowError{http.StatusBadGateway, "Flow does not support this request; it may need an update."}
+		return &flowError{http.StatusBadGateway, "Workflows does not support this request; it may need an update."}
 	}
-	message := "Flow refused the request."
+	message := "Workflows refused the request."
 	if d != "" {
 		if r := []rune(d); len(r) > maxFlowDetailChars {
 			d = string(r[:maxFlowDetailChars]) + "…"
 		}
-		message = "Flow refused the request: " + d
+		message = "Workflows refused the request: " + d
 	}
 	// Flow's 401 is about Sharkfin's certificate, not about the person's sign-in.
 	if status < 400 || status >= 500 || status == http.StatusUnauthorized {

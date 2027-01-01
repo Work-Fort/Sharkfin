@@ -81,7 +81,7 @@ type flowError struct {
 
 func (e *flowError) Error() string { return e.message }
 
-var errUnexpectedFlowAnswer = &flowError{http.StatusBadGateway, "Flow sent an answer Sharkfin does not understand."}
+var errUnexpectedFlowAnswer = &flowError{http.StatusBadGateway, "Workflows sent an answer Chat does not understand."}
 
 func (h *RESTHandler) agentHoldCaller(w http.ResponseWriter, r *http.Request, permissions ...string) (auth.Identity, *domain.Identity) {
 	if h.flow == nil {

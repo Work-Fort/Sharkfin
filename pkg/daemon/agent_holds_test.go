@@ -439,14 +439,15 @@ func TestAgentHoldErrorsAreShownNotRetried(t *testing.T) {
 		want         int
 		wantContains string
 	}{
-		{"connection dropped", 0, "", http.StatusBadGateway, "Flow"},
+		{"connection dropped", 0, "", http.StatusBadGateway, "Workflows could not be reached or did not answer."},
 		{"server error", 500, `{"detail":"hold request failed"}`, http.StatusBadGateway, "hold request failed"},
 		{"cannot check yet", 503, `{"detail":"try again"}`, http.StatusBadGateway, "try again"},
-		{"Sharkfin not trusted", 401, `{}`, http.StatusBadGateway, "Flow"},
-		{"person refused", 403, `{"detail":"forbidden"}`, http.StatusForbidden, "Flow"},
+		{"Sharkfin not trusted", 401, `{}`, http.StatusBadGateway, "Workflows refused the request."},
+		{"person refused", 403, `{"detail":"forbidden"}`, http.StatusForbidden, "Workflows refused the request: forbidden"},
 		{"unknown target", 404, `{"detail":"no such target"}`, http.StatusNotFound, "no such target"},
-		{"not a hold", 201, `<html>`, http.StatusBadGateway, "Flow"},
-		{"empty hold", 201, `{}`, http.StatusBadGateway, "Flow"},
+		{"older service", 405, "", http.StatusBadGateway, "Workflows does not support this request; it may need an update."},
+		{"not a hold", 201, `<html>`, http.StatusBadGateway, "Workflows sent an answer Chat does not understand."},
+		{"empty hold", 201, `{}`, http.StatusBadGateway, "Workflows sent an answer Chat does not understand."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, call := range []struct{ path, body string }{

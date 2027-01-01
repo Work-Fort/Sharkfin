@@ -115,7 +115,7 @@ export function MarkMeAwayRow() {
     <void-row data-testid="mark-me-away">
       <void-row-text>
         <span>Mark me as away</span>
-        <span data-void-type="caption">Counts from the last time you used Sharkfin.</span>
+        <span data-void-type="caption">Counts from the last time you used Chat.</span>
         <Show when={mine.value()?.policy.locked}>
           <span data-void-type="caption">Set by your Fort's admin.</span>
         </Show>
@@ -161,7 +161,7 @@ export function AutoAwayPolicyRows() {
       <void-row>
         <void-row-text>
           <span>Mark people as away</span>
-          <span data-void-type="caption">Counts from the last time someone used Sharkfin.</span>
+          <span data-void-type="caption">Counts from the last time someone used Chat.</span>
           <Problem text={policy.error()} />
         </void-row-text>
         <Show when={policy.value()}>

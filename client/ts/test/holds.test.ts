@@ -70,10 +70,10 @@ describe("agent holds", () => {
   });
 
   it("reports an error once, with the server's own words", async () => {
-    const { client, fetch } = setup(502, "Flow could not be reached or did not answer.\n");
+    const { client, fetch } = setup(502, "Workflows could not be reached or did not answer.\n");
     const err = await client.holdAgent(42, "").catch((e) => e);
     expect(err.status).toBe(502);
-    expect(err.serverMessage).toBe("Flow could not be reached or did not answer.");
+    expect(err.serverMessage).toBe("Workflows could not be reached or did not answer.");
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 

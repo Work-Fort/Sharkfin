@@ -32,7 +32,7 @@ import (
 const (
 	handlesBotIdentityID  = domain.HandlesBotAuthID
 	handlesBotUsername    = domain.HandlesBotUsername
-	handlesBotDisplayName = "Sharkfin"
+	handlesBotDisplayName = "Chat"
 
 	// handleListenGrace is how long after its last watcher disconnected a
 	// holder still counts as listening (agents re-arm one-shot watches

@@ -25,7 +25,7 @@ export interface HoldRequest {
 }
 
 const failure = (err: unknown) =>
-  err instanceof SharkfinError ? err.serverMessage : 'Sharkfin could not be reached. Nothing was tried again.';
+  err instanceof SharkfinError ? err.serverMessage : 'Chat could not be reached. Nothing was tried again.';
 
 /**
  * Holds of the targets whose cards are open. Flow owns them: a card reads its hold when it opens, follows
