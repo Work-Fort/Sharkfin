@@ -153,7 +153,7 @@ const GB = 1e9;
 const KINDS = ['VIDEO', 'IMAGE', 'ARCHIVE', 'DOCUMENT', 'AUDIO', 'OTHER'];
 const FIRST: [name: string, files: number, days: number, ...gb: number[]][] = [
   ['workfort-design', 812, 0, 3.9, 2.1, 0.3, 0.1],
-  ['game-jam', 364, 30, 3.2, 1, 0.6, 0, 0.2],
+  ['bolt-bikes', 364, 30, 3.2, 1, 0.6, 0, 0.2],
   ['releases', 148, 365, 0.4, 0, 2.1, 0.1],
   ['voidable', 520, 0, 0.5, 1.2, 0, 0.1],
   ['@Sam Rivera', 97, 0, 0.6, 0.4, 0, 0, 0.2],
@@ -262,8 +262,14 @@ test('draws the approved page and dialogs for a thousand channels', async ({ pag
   await shots(page, '1-page');
 
   // The three dots, then both dialogs.
-  await page.getByRole('button', { name: 'Actions for #game-jam' }).click();
+  await page.getByRole('button', { name: 'Actions for #bolt-bikes' }).click();
   await expect(page.getByRole('menuitem')).toHaveText(['Clean up…', 'Keep files for…']);
+  const menuRow = async () => (await page.getByRole('menuitem', { name: 'Clean up…' }).boundingBox())!.height;
+  const openDots = page.getByRole('button', { name: 'Actions for #bolt-bikes' });
+  const fill = (dots: Locator) => dots.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await page.mouse.move(0, 0);
+  expect(await menuRow()).toBe(44);
+  await expect.poll(() => fill(openDots)).not.toBe(await fill(page.getByRole('button', { name: 'Actions for #releases' })));
   await shots(page, '1b-menu', { desktop: DESKTOP });
   await page.getByRole('menuitem', { name: 'Clean up…' }).click();
   const prune = dialog(page, 'Clean up files');
@@ -284,11 +290,19 @@ test('draws the approved page and dialogs for a thousand channels', async ({ pag
   await prune.getByRole('button', { name: 'Cancel' }).click();
   await expect(prune).toBeHidden();
 
-  await choose(page, 'game-jam', 'Keep files for…');
-  const keep = dialog(page, 'Keep files in #game-jam');
+  await choose(page, 'bolt-bikes', 'Keep files for…');
+  const keep = dialog(page, 'Keep files in #bolt-bikes');
   await expect(keep.getByRole('spinbutton')).toHaveValue('30');
-  await expectWidth(page, 'Keep files in #game-jam', 520);
+  await expectWidth(page, 'Keep files in #bolt-bikes', 520);
   await shots(page, '3-keep');
+  await keep.getByText('Forever', { exact: true }).last().click();
+  await expect(keep.getByRole('button', { name: 'Save' })).toBeEnabled();
+  await page.setViewportSize(PHONE);
+  for (const choice of await keep.locator('void-radio').all()) {
+    expect((await choice.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  await shots(page, '3b-keep-changed');
+  await page.setViewportSize(DESKTOP);
   await keep.getByRole('button', { name: 'Cancel' }).click();
   await expect(keep).toBeHidden();
 
@@ -311,9 +325,25 @@ test('draws the approved page and dialogs for a thousand channels', async ({ pag
 
 test('draws an empty page, and one without rights', async ({ page }) => {
   await page.setViewportSize(DESKTOP);
+  const headerHeights = async () => {
+    const heights: number[] = [];
+    for (const size of [PHONE, DESKTOP]) {
+      await page.setViewportSize(size);
+      heights.push((await page.locator('.sf-storage__header').boundingBox())!.height);
+    }
+    return heights;
+  };
+  await fake(page);
+  await openStandalone(page, '/chat/storage');
+  await expect(page.getByRole('button', { name: 'Clean up…' })).toBeVisible();
+  const withButton = await headerHeights();
+  await page.unrouteAll();
   await fake(page, { empty: true });
   await openStandalone(page, '/chat/storage');
   await expect(region(page)).toContainText('No stored files yet.');
+  await expect(page.getByRole('button', { name: 'Change…' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Clean up…' })).toHaveCount(0);
+  await expect(region(page).getByRole('searchbox')).toHaveCount(0);
   await shots(page, '5-empty');
 
   await page.unrouteAll();
@@ -321,5 +351,6 @@ test('draws an empty page, and one without rights', async ({ page }) => {
   await page.reload();
   await expect(rows(page).nth(1)).toContainText('30 days');
   await expect(page.getByRole('button', { name: /Clean up…|Change…|Actions for/ })).toHaveCount(0);
+  expect(await headerHeights()).toEqual(withButton);
   await shots(page, '6-no-rights');
 });

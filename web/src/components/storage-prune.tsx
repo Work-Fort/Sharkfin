@@ -170,6 +170,7 @@ export function StoragePrune(props: StoragePruneProps) {
             </void-field>
             <void-field label="File types">
               <void-multiselect
+                class="sf-storage__types"
                 placeholder="All types"
                 ref={[
                   (el: HTMLElement & { value: string[] }) => (types = el),

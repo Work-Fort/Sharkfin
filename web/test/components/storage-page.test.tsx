@@ -220,9 +220,13 @@ describe('StoragePage list', () => {
   });
 
   it('says when there is nothing, and when it failed', async () => {
-    api.attachmentStorage.mockResolvedValue(page([]));
+    api.attachmentStorage.mockResolvedValue(page([], { canPruneFort: true }));
+    api.attachmentRetention.mockResolvedValueOnce(FORT_OFF);
     await mount();
     expect(el.textContent).toContain('No stored files yet.');
+    expect(buttons(header())).toHaveLength(0);
+    expect(el.querySelector('void-input[aria-label="Search"]')).toBeNull();
+    expect(button('Change…', summary())).toBeTruthy();
     expect(el.textContent).not.toContain('No channels match this filter.');
     dispose!();
     api.attachmentStorage.mockRejectedValueOnce(new TypeError('network'));

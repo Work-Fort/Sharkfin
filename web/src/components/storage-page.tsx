@@ -114,7 +114,6 @@ function RowMenu(props: { name: string; onCleanUp?: () => void; onKeep?: () => v
         <Show when={open()}>
           <void-menu
             open
-            size="sm"
             class="sf-storage__menu"
             aria-label={`Actions for ${props.name}`}
             ref={[
@@ -254,13 +253,15 @@ export function StoragePage(props: StoragePageProps) {
 
   const cleanable = createMemo(() => all().filter((row) => row.canPrune).map((row) => ({ uuid: row.uuid, label: titleOf(row) })));
   const canPruneFort = () => summary()?.canPruneFort === true;
+  /** Without files there is nothing to clean up or find. */
+  const hasFiles = () => stored().length > 0;
   const hasMenus = () => mayKeep() || cleanable().length > 0;
 
   return (
     <>
       <div class="sf-main__header sf-storage__header">
         <span class="sf-main__channel-name">Storage</span>
-        <Show when={canPruneFort() || cleanable().length > 0}>
+        <Show when={hasFiles() && (canPruneFort() || cleanable().length > 0)}>
           <void-spacer />
           <void-button
             size="sm"
@@ -341,18 +342,20 @@ export function StoragePage(props: StoragePageProps) {
             <section class="sf-storage__channels" data-part="channels">
               <div class="sf-storage__find">
                 <h2 class="sf-storage__heading">Channels and DMs</h2>
-                <void-input
-                  type="search"
-                  aria-label="Search"
-                  placeholder="Search"
-                  value={query()}
-                  ref={voidEvents('void-input', {
-                    'void-input': (e) => {
-                      setQuery(e.detail.value);
-                      setShown(SHOWN);
-                    },
-                  })}
-                />
+                <Show when={hasFiles()}>
+                  <void-input
+                    type="search"
+                    aria-label="Search"
+                    placeholder="Search"
+                    value={query()}
+                    ref={voidEvents('void-input', {
+                      'void-input': (e) => {
+                        setQuery(e.detail.value);
+                        setShown(SHOWN);
+                      },
+                    })}
+                  />
+                </Show>
               </div>
               <Show
                 when={rows().length > 0}

@@ -161,7 +161,6 @@ export function StorageRetention(props: StorageRetentionProps) {
         </void-button>
         <void-button
           variant="filled"
-          color="success"
           disabled={busy() || !change() || undefined}
           ref={voidEvents('void-button', { 'void-click': () => void save() })}
         >
