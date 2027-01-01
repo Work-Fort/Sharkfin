@@ -143,7 +143,7 @@ func (c *RESTClient) PublishLiveDesign(ctx context.Context, id string, r LiveDes
 }
 
 // EndLiveDesign ends a live design for good. snapshotAttachmentID is a last still
-// picture of a web_preview, or "".
+// picture of a web_preview or cad_live, or "".
 func (c *RESTClient) EndLiveDesign(ctx context.Context, id, snapshotAttachmentID string) (*LiveDesign, error) {
 	body := map[string]string{}
 	if snapshotAttachmentID != "" {
