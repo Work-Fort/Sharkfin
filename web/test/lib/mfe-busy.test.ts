@@ -61,6 +61,25 @@ describe('syncMfeBusyAttribute', () => {
     stop();
   });
 
+  it('tracks a Live Design pane mounting and unmounting, without waiting for the fallback timer', async () => {
+    const stop = syncMfeBusyAttribute(root, { fallbackMs: 60_000 });
+    const view = document.createElement('div');
+    root.appendChild(view);
+    await settle();
+    expect(root.hasAttribute('data-wf-busy')).toBe(false);
+
+    const pane = document.createElement('section');
+    pane.className = 'sf-design-pane';
+    view.appendChild(pane);
+    await settle();
+    expect(root.getAttribute('data-wf-busy')).toBe('true');
+
+    pane.remove();
+    await settle();
+    expect(root.hasAttribute('data-wf-busy')).toBe(false);
+    stop();
+  });
+
   it('fallback timer catches programmatic composer clears', async () => {
     vi.useFakeTimers();
     const compose = document.createElement('void-compose-input') as HTMLElement & { value?: string };

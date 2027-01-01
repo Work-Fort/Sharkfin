@@ -45,6 +45,18 @@ describe('rollout monitor', () => {
     expect(isUnsafeToReload()).toBe(true);
   });
 
+  it('marks reload unsafe while a Live Design pane is open', () => {
+    expect(isUnsafeToReload()).toBe(false);
+
+    const pane = document.createElement('section');
+    pane.className = 'sf-design-pane';
+    document.body.appendChild(pane);
+    expect(isUnsafeToReload()).toBe(true);
+
+    pane.remove();
+    expect(isUnsafeToReload()).toBe(false);
+  });
+
   it('marks reload unsafe while a question card field holds unsent text, through open shadow roots', () => {
     const card = document.createElement('div');
     card.className = 'sf-question';

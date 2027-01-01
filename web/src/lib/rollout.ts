@@ -119,7 +119,7 @@ export function setQueuedFiles(count: number): void {
 
 /**
  * Returns true while reloading the page would disrupt the user (unsent text or files, an answer typed
- * into a question card, playing media, or open modal/drawer).
+ * into a question card, playing media, an open modal/drawer, or an open Live Design pane).
  */
 export function isUnsafeToReload(): boolean {
   if (queuedFiles > 0) return true;
@@ -129,6 +129,8 @@ export function isUnsafeToReload(): boolean {
     if (document.querySelector('void-dialog[open], void-drawer[open], dialog[open]')) {
       return true;
     }
+    // A Live Design loses its state (camera, inputs, scroll position) on reload.
+    if (document.querySelector('.sf-design-pane')) return true;
     const compose = document.querySelector('void-compose-input') as
       | (HTMLElement & { value?: string; shadowRoot?: ShadowRoot | null })
       | null;
@@ -248,7 +250,7 @@ const BUSY_FALLBACK_MS = 1_000;
 /**
  * Mirrors `isUnsafeToReload()` onto `el` as `data-wf-busy="true"` (removed when safe), so a
  * host shell such as Scope can defer auto-reload while the user has unsent text, an open
- * or an open dialog/drawer. Re-evaluates on input/focus/submit events, on dialog `open` and
+ * dialog/drawer or an open Live Design pane. Re-evaluates on input/focus/submit events, on dialog `open` and
  * DOM mutations anywhere in the document (sidebar dialogs included), and on a slow fallback
  * timer for state the events can't see (programmatic composer clears). Returns a cleanup function that
  * removes every listener/observer/timer and the attribute.
