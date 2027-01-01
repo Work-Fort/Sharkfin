@@ -2695,8 +2695,8 @@ void-player.sf-media--unsized > video {
   border-radius: var(--void-radius-md);
   font-size: var(--void-text-base);
 }
-.sf-attach-menu void-menu-item:focus {
-  background: var(--void-color-bg-hover);
+.sf-attach-menu void-menu-item:is(:hover, :focus) {
+  background: color-mix(in srgb, var(--void-color-text) 12%, transparent);
 }
 .sf-attach-menu void-menu-item-icon {
   width: 1.125rem;
