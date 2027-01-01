@@ -102,6 +102,7 @@ type Server struct {
 	mtlsTLSConfig  *tls.Config
 	policyReloader *policy.Reloader
 	closers        []interface{ Close() }
+	closeOnce      sync.Once
 	hub            *Hub
 	metrics        *Metrics
 	health         *healthChecker
@@ -774,13 +775,28 @@ func (s *Server) Start() error {
 	return <-errCh
 }
 
+// StopBackground ends the background work and the open WebSockets and event
+// streams, and waits for the work to finish. The handlers and the store stay
+// usable until Shutdown. It may be called again.
+func (s *Server) StopBackground() {
+	s.closeAll()
+	s.hub.live.cutAll("server shut down")
+}
+
+// closeAll runs the closers once. Other callers wait for that.
+func (s *Server) closeAll() {
+	s.closeOnce.Do(func() {
+		for _, c := range s.closers {
+			c.Close()
+		}
+	})
+}
+
 // Shutdown stops the server and closes its store. It works without Start and may
 // be called again.
 func (s *Server) Shutdown(ctx context.Context) error {
 	log.Info("shutting down sharkfind")
-	for _, c := range s.closers {
-		c.Close()
-	}
+	s.closeAll()
 	if s.mtlsServer != nil {
 		_ = s.mtlsServer.Shutdown(ctx)
 	}

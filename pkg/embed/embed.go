@@ -114,13 +114,21 @@ type Module struct {
 	cancel context.CancelFunc
 	log    *slog.Logger
 
+	// detach keeps the end of Start's ctx from stopping the background work. It
+	// returns false when that has begun; stopped is closed once it is done.
+	detach  func() bool
+	stopped chan struct{}
+
 	closeOnce sync.Once
 	closeErr  error
 }
 
 // Start opens the database, migrates it and starts Sharkfin without listening.
-// Canceling ctx stops a start in progress, but not a module that has started:
-// that takes Close.
+//
+// ctx owns the background work: when it ends, that work stops, and so do open
+// WebSockets and event streams. The handlers still answer, so that the program
+// can finish its requests, but policy files and sign-in keys are no longer
+// refreshed. Call Close soon after, as only Close releases the database.
 func Start(ctx context.Context, cfg Config) (_ *Module, err error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -141,12 +149,9 @@ func Start(ctx context.Context, cfg Config) (_ *Module, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("sharkfin: open database: %w", err)
 	}
-	// The background work lasts as long as the module, not as long as ctx.
-	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	detach := context.AfterFunc(ctx, cancel)
+	runCtx, cancel := context.WithCancel(ctx)
 	defer func() {
 		if err != nil {
-			detach()
 			cancel()
 			err = errors.Join(fmt.Errorf("sharkfin: %w", err), store.Close())
 		}
@@ -160,12 +165,18 @@ func Start(ctx context.Context, cfg Config) (_ *Module, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("create server: %w", err)
 	}
-	if !detach() { // ctx ended during the start, and runCtx with it
+	if ctx.Err() != nil { // during the start
 		_ = server.Shutdown(context.WithoutCancel(ctx))
 		return nil, context.Cause(ctx)
 	}
+	m := &Module{store: store, server: server, cancel: cancel, log: logger, stopped: make(chan struct{})}
+	m.detach = context.AfterFunc(ctx, func() {
+		defer close(m.stopped)
+		server.StopBackground()
+		logger.Info("sharkfin background work stopped", "cause", context.Cause(ctx))
+	})
 	logger.Info("sharkfin started", "version", cfg.Version)
-	return &Module{store: store, server: server, cancel: cancel, log: logger}, nil
+	return m, nil
 }
 
 // Name returns "sharkfin".
@@ -193,10 +204,13 @@ func (m *Module) Store() domain.Store { return m.store }
 func (m *Module) Server() *daemon.Server { return m.server }
 
 // Close ends open WebSockets and event streams, stops the background work and
-// closes the database. Stop sending requests to the handlers first. Later calls
+// closes the database, also after Start's ctx has ended. Stop sending requests to the handlers first. Later calls
 // return what the first one did.
 func (m *Module) Close(ctx context.Context) error {
 	m.closeOnce.Do(func() {
+		if !m.detach() {
+			<-m.stopped
+		}
 		// Shutdown leaves the store open when ctx ends first.
 		m.closeErr = errors.Join(m.server.Shutdown(ctx), m.store.Close())
 		m.cancel()

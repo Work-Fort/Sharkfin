@@ -156,11 +156,7 @@ func requireStatus(t *testing.T, want int, method, target, token, body string) s
 func TestEmbedStartServeAndClose(t *testing.T) {
 	t.Parallel()
 	iss := newIssuer(t, "sharkfin")
-	ctx, cancel := context.WithCancel(t.Context())
-	mod, err := embed.Start(ctx, config(t, iss, "alice"))
-	require.NoError(t, err)
-	cancel() // only ends a start in progress
-	t.Cleanup(func() { _ = mod.Close(context.Background()) })
+	mod := start(t, config(t, iss, "alice"))
 
 	require.Equal(t, "sharkfin", mod.Name())
 	require.Equal(t, "/sharkfin", mod.Prefix())
@@ -183,25 +179,86 @@ func TestEmbedStartServeAndClose(t *testing.T) {
 	require.Contains(t, metrics, `sharkfin_build_info{version="v0.0.0-alice"} 1`)
 	require.Contains(t, metrics, "sharkfin_database_up 1")
 
-	ws, res, err := websocket.DefaultDialer.DialContext(t.Context(), "ws"+strings.TrimPrefix(base, "http")+"/presence",
-		http.Header{"Authorization": {"Bearer " + alice}})
-	require.NoError(t, err)
-	defer ws.Close()
-	defer res.Body.Close()
+	ws := dialPresence(t, base, alice)
 
 	require.NoError(t, mod.Close(t.Context()))
 	require.NoError(t, mod.Close(t.Context()))
 	require.NoError(t, mod.Server().Shutdown(t.Context()))
 	require.Error(t, mod.Store().Ping(t.Context()), "the store is closed")
 
-	// The program goes on, so an open WebSocket must not. Well before the next
-	// ping, which would end it too, as the store is closed.
-	require.NoError(t, ws.SetReadDeadline(time.Now().Add(4*time.Second)))
+	requireEnded(t, ws) // the program goes on, so an open WebSocket must not
+}
+
+func dialPresence(t *testing.T, base, token string) *websocket.Conn {
+	t.Helper()
+	ws, res, err := websocket.DefaultDialer.DialContext(t.Context(), "ws"+strings.TrimPrefix(base, "http")+"/presence",
+		http.Header{"Authorization": {"Bearer " + token}})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = ws.Close(); _ = res.Body.Close() })
+	return ws
+}
+
+// requireEnded waits for the server to end ws, well before the next ping.
+func requireEnded(t *testing.T, ws *websocket.Conn) {
+	t.Helper()
+	err := ws.SetReadDeadline(time.Now().Add(4 * time.Second))
 	for err == nil {
 		_, _, err = ws.ReadMessage()
 	}
 	var timeout net.Error
 	require.False(t, errors.As(err, &timeout) && timeout.Timeout(), "the WebSocket is still open: %v", err)
+}
+
+// TestEmbedCancelAndRestart ends the parent context, closes the module and
+// starts it again on the same database, in the same process.
+func TestEmbedCancelAndRestart(t *testing.T) {
+	t.Parallel()
+	iss := newIssuer(t, "sharkfin")
+	cfg := config(t, iss, "alice")
+	alice := iss.token(t, "alice")
+	other := start(t, config(t, iss, "alice")) // has its own context
+	otherBase := serve(t, other.Handler())
+
+	for round := range 3 {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		mod, err := embed.Start(ctx, cfg)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = mod.Close(context.Background()) })
+		base := serve(t, mod.Handler())
+		name := fmt.Sprintf("round-%d", round)
+		requireStatus(t, 201, "POST", base+"/api/v1/channels", alice, `{"name":"`+name+`","public":true}`)
+		list := requireStatus(t, 200, "GET", base+"/api/v1/channels", alice, "")
+		for earlier := range round {
+			require.Contains(t, list, fmt.Sprintf(`"round-%d"`, earlier), "kept from before the restart")
+		}
+		ws := dialPresence(t, base, alice)
+
+		cancel()
+		if round < 2 {
+			// Without Close, the cancel alone stops the work and the streams.
+			requireEnded(t, ws)
+			require.Eventually(t, func() bool {
+				_, body := call(t, "GET", base+"/v1/health", "", "")
+				return strings.Contains(body, "the WebSocket hub is shut down")
+			}, 5*time.Second, 10*time.Millisecond)
+			// Requests can still finish: only Close releases the database.
+			requireStatus(t, 200, "GET", base+"/api/v1/channels", alice, "")
+			require.NoError(t, mod.Store().Ping(t.Context()))
+		} // else Close meets the cancel halfway
+
+		errs := make(chan error, 2)
+		for range 2 {
+			go func() { errs <- mod.Close(context.Background()) }()
+		}
+		require.NoError(t, <-errs)
+		require.NoError(t, <-errs)
+		require.Error(t, mod.Store().Ping(t.Context()), "the store is closed")
+		requireEnded(t, ws)
+	}
+
+	requireStatus(t, 200, "GET", otherBase+"/api/v1/channels", alice, "")
+	require.NotContains(t, requireStatus(t, 200, "GET", otherBase+"/v1/health", "", ""), "shut down")
 }
 
 func TestEmbedTwoFortsInProcessIsolationAndWrongFortDenial(t *testing.T) {

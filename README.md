@@ -903,6 +903,7 @@ mux.Handle(mod.Prefix()+"/", http.StripPrefix(mod.Prefix(), mod.Handler()))
 - `MetricsHandler` has no access control.
 - `AuthRateLimit` 0 is the default limit here; use a negative number for no limit.
 - Push to mobile devices is off unless `Push` is set.
+- Canceling `ctx` stops the background work, WebSockets and event streams. The handlers still answer until `Close`, which releases the database, so always call it.
 - Stop sending requests to the handlers before `Close`.
 
 ## Logs, Health & Metrics
