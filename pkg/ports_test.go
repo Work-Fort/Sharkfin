@@ -31,6 +31,8 @@ var (
 		"github.com/coreos/go-oidc", "github.com/go-jose", "github.com/lestrrat-go/jwx",
 		"golang.org/x/oauth2", "github.com/Work-Fort/Passport",
 	}
+	// cli holds the libraries with process-wide flags and settings.
+	cli = []string{"github.com/spf13"}
 	// wire holds the generated API types and their runtime.
 	wire = []string{"github.com/Work-Fort/Proto", "google.golang.org/protobuf"}
 )
@@ -66,6 +68,8 @@ var portRules = []portRule{
 		files: map[string][]string{"pkg/policy/proto.go": wire},
 	},
 	{pkg: "pkg/daemon", never: slices.Concat(infra, sqlDrivers, aws, identity)},
+	// Embedded in other programs, whose flags and settings are their own.
+	{pkg: "pkg/embed", never: append([]string{module + "/pkg/config", module + "/cmd"}, cli...)},
 }
 
 // TestNothingGoesAroundThePorts keeps the core on its side of the ports.
@@ -103,6 +107,9 @@ func TestPortGuardFindsViolations(t *testing.T) {
 		"pkg/policy/proto.go":    file(policyProto, structpb),
 		"pkg/daemon/a.go":        file(module+"/pkg/auth", module+"/pkg/media", module+"/pkg/policy", policyProto, "github.com/awslabs/other"),
 		"pkg/daemon/a_test.go":   file(module + "/pkg/infra/sqlite"),
+		"pkg/embed/a.go":         file(module+"/pkg/daemon", module+"/pkg/infra"),
+		"pkg/infra/a.go":         file("modernc.org/sqlite"),
+		"pkg/config/a.go":        file("github.com/spf13/viper"),
 		"pkg/auth/a.go":          file("github.com/coreos/go-oidc/v3/oidc"),
 		"pkg/wirehelper/a.go":    file(policyProto),
 		"pkg/helper/a.go":        file(module + "/pkg/infra/s3media"),
@@ -128,6 +135,8 @@ func TestPortGuardFindsViolations(t *testing.T) {
 		"daemon OIDC library": {"pkg/daemon/b.go", "golang.org/x/oauth2", "pkg/daemon/b.go imports golang.org/x/oauth2"},
 		"other platform":      {"pkg/daemon/b_windows.go", "modernc.org/sqlite", "pkg/daemon/b_windows.go imports modernc.org/sqlite"},
 		"through a helper":    {"pkg/daemon/b.go", module + "/pkg/helper", "pkg/daemon -> pkg/helper/a.go imports " + module + "/pkg/infra/s3media"},
+		"embed config":        {"pkg/embed/b.go", module + "/pkg/config", "pkg/embed/b.go imports " + module + "/pkg/config"},
+		"embed via infra":     {"pkg/infra/b.go", "github.com/spf13/viper", "pkg/embed -> pkg/infra/b.go imports github.com/spf13/viper"},
 		"adapter goes beyond": {"pkg/auth/b.go", "modernc.org/sqlite", "pkg/daemon -> pkg/auth/b.go imports modernc.org/sqlite"},
 	} {
 		t.Run(name, func(t *testing.T) {

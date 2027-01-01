@@ -379,6 +379,21 @@ func (l *liveConns) close() {
 	}
 }
 
+// cutAll ends every open connection.
+func (l *liveConns) cutAll(reason string) {
+	l.mu.Lock()
+	conns := make([]*liveConn, 0, len(l.conns))
+	for c := range l.conns {
+		conns = append(conns, c)
+	}
+	l.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, c := range conns {
+		wg.Go(func() { c.cut(reason) })
+	}
+	wg.Wait()
+}
+
 // credentialChecker looks up credentials. Checks that arrive while a query runs
 // share the next one, so a broadcast to many connections takes a few queries
 // rather than one each. A check never uses a query that began before it.

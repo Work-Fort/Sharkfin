@@ -881,6 +881,30 @@ Sharkfin uses [XDG Base Directory](https://specifications.freedesktop.org/basedi
 
 Config file: `$XDG_CONFIG_HOME/sharkfin/config.yaml`
 
+## Embedding in a Go program (`pkg/embed`)
+
+`embed.Start` runs Sharkfin inside another program, without a port, flags or environment variables:
+
+```go
+mod, err := embed.Start(ctx, embed.Config{
+	DatabaseDSN: "postgres://sharkfin@db/sharkfin",
+	DataDir:     "/var/lib/fort/sharkfin",
+	OIDC:        &auth.OIDCConfig{Issuer: "https://id.example.com", Audiences: []string{"sharkfin"}},
+})
+if err != nil {
+	return err
+}
+defer mod.Close(context.Background())
+mux.Handle(mod.Prefix()+"/", http.StripPrefix(mod.Prefix(), mod.Handler()))
+```
+
+- Each module needs its own database or schema. Its Postgres role needs no rights beyond owning that.
+- `MTLSHandler` trusts the client certificates that the program's TLS listener verified, so that listener must only accept this Fort's CA.
+- `MetricsHandler` has no access control.
+- `AuthRateLimit` 0 is the default limit here; use a negative number for no limit.
+- Push to mobile devices is off unless `Push` is set.
+- Stop sending requests to the handlers before `Close`.
+
 ## Logs, Health & Metrics
 
 - **Logs**: `sharkfin daemon` writes JSON log lines to stderr (so `docker logs` and journald show them) and to `$XDG_STATE_HOME/sharkfin/debug.log`. `--log-output stderr` turns the file off and `--log-output file` keeps the log out of stderr. `--log-level` applies to both. The file is not rotated. Other commands ignore `--log-output` and log only to the file, so their output stays clean.
