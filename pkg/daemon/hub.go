@@ -768,23 +768,21 @@ func channelAliasList(store domain.Store, channelID int64) []string {
 	return ch.Aliases
 }
 
-// BroadcastToRole sends a pre-encoded event to all connected clients whose identity has the given role.
-func (h *Hub) BroadcastToRole(role string, data []byte, store domain.Store) {
+// clientsWithRole returns the connected clients whose identity has the given role.
+func (h *Hub) clientsWithRole(role string, store domain.Store) []*WSClient {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
+	var out []*WSClient
 	for username, conns := range h.clients {
 		identity, err := store.GetIdentityByUsername(username)
 		if err != nil || identity.Role != role {
 			continue
 		}
 		for client := range conns {
-			select {
-			case client.send <- data:
-			default:
-				h.metrics.RecordWSDrop()
-			}
+			out = append(out, client)
 		}
 	}
+	return out
 }
 
 // BroadcastPresence sends a presence event to all connected clients. An

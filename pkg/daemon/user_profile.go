@@ -513,9 +513,11 @@ func (h *RESTHandler) handleSetAutoAwayPolicy(w http.ResponseWriter, r *http.Req
 	if identity == nil {
 		return
 	}
-	// Unlike other settings, this one is for admins too. The stored role follows
-	// the policy's groups: see subjectOf.
-	if identity.Role != domain.RoleAdmin && (identity.Role != domain.RoleSuperAdmin || identity.External) {
+	if ok, err := (authorizer{h.store, h.policy}).Administers(identity.Username); err != nil {
+		log.Error("rest: check permission", "err", err)
+		http.Error(w, "check permission failed", http.StatusInternalServerError)
+		return
+	} else if !ok {
 		http.Error(w, "forbidden: only admin and super_admin can change the auto-away policy", http.StatusForbidden)
 		return
 	}

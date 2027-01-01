@@ -101,12 +101,14 @@ func (s *Store) GetRolePermissions(role string) ([]string, error) {
 }
 
 // GetUserPermissions returns all permissions for an identity based on their role.
+// A super_admin has every one there is, and so has an admin unless it is an
+// external account, also those that no role_permissions row gives the role.
 func (s *Store) GetUserPermissions(username string) ([]string, error) {
-	var role string
-	if err := s.db.QueryRow("SELECT role FROM identities WHERE username = $1", username).Scan(&role); err == nil && role == domain.RoleSuperAdmin {
+	var all bool
+	if err := s.db.QueryRow("SELECT role = 'super_admin' OR (role = 'admin' AND NOT external) FROM identities WHERE username = $1", username).Scan(&all); err == nil && all {
 		rows, err := s.db.Query("SELECT name FROM permissions ORDER BY name")
 		if err != nil {
-			return nil, fmt.Errorf("get super_admin permissions: %w", err)
+			return nil, fmt.Errorf("get all permissions: %w", err)
 		}
 		defer rows.Close()
 		var perms []string
@@ -143,14 +145,15 @@ func (s *Store) GetUserPermissions(username string) ([]string, error) {
 	return perms, rows.Err()
 }
 
-// HasPermission reports whether an identity has the given permission via their role.
+// HasPermission reports whether an identity has the given permission via their
+// role. For who has every permission see GetUserPermissions.
 func (s *Store) HasPermission(username, permission string) (bool, error) {
 	var count int
 	err := s.db.QueryRow(`
 		SELECT COUNT(*)
 		FROM identities i
 		LEFT JOIN role_permissions rp ON i.role = rp.role AND rp.permission = $1
-		WHERE i.username = $2 AND (i.role = 'super_admin' OR rp.permission IS NOT NULL)
+		WHERE i.username = $2 AND (i.role = 'super_admin' OR (i.role = 'admin' AND NOT i.external) OR rp.permission IS NOT NULL)
 	`, permission, username).Scan(&count)
 	if err != nil {
 		return false, fmt.Errorf("has permission: %w", err)

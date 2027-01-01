@@ -160,7 +160,7 @@ func (h *RESTHandler) compareRights(plan *activationPlan) error {
 				return fmt.Errorf("get permissions of %s: %w", ident.Role, err)
 			}
 		}
-		c := rightsComparison{h: h, old: plan.base.pol, new: plan.pol, role: ident.Role, perms: effectivePermissions(perms[ident.Role], ident.External), was: people.subject(ident), is: after.subject(ident)}
+		c := rightsComparison{h: h, old: plan.base.pol.WithPendingRules(), new: plan.pol, role: ident.Role, perms: effectivePermissions(perms[ident.Role], ident.External), was: people.subject(ident), is: after.subject(ident)}
 		if err := c.compare(ident, channels); err != nil {
 			return err
 		}
@@ -185,11 +185,14 @@ func (h *RESTHandler) compareRights(plan *activationPlan) error {
 }
 
 type rightsComparison struct {
-	h                          *RESTHandler
-	old, new                   *policy.Policy
-	role                       string
-	perms                      []string // of the database role
-	was, is                    policy.Subject
+	h        *RESTHandler
+	old, new *policy.Policy
+	role     string
+	perms    []string // of the database role
+	was, is  policy.Subject
+	// implied: the database role gives every permission, as admin and any other
+	// with manage_roles do, whether it names them or not.
+	implied                    bool
 	gained, lost, databaseOnly []string
 }
 
@@ -204,10 +207,11 @@ func (c *rightsComparison) add(right string, before, after bool) {
 
 func (c *rightsComparison) compare(ident *domain.Identity, channels []domain.Channel) error {
 	super := c.role == domain.RoleSuperAdmin
+	c.implied = isStoredAdmin(ident) || (!ident.External && slices.Contains(c.perms, permManageRoles))
 	wasSuper := super || c.old.IsSuperAdmin(c.was.Person)
 	c.add("sign in", super || c.old.HasAnyAccess(c.was.Person) || c.h.bootstrap.MatchesStored(ident),
 		c.new.HasAnyAccess(c.is.Person) || c.h.bootstrap.MatchesStored(ident))
-	if super && !c.new.IsSuperAdmin(c.is.Person) {
+	if super && !c.new.ManagesSuperAdmins(c.is.Person) {
 		c.databaseOnly = append(c.databaseOnly, domain.RoleSuperAdmin)
 	}
 	if c.role == domain.RoleAdmin && !c.new.IsAdmin(c.is.Person) {
@@ -230,7 +234,7 @@ func (c *rightsComparison) compare(ident *domain.Identity, channels []domain.Cha
 			names = []string{legacy}
 		}
 		// The database roles give an admin what a super admin has, except policy:admin.
-		inherent := super || (isStoredAdmin(ident) && !what.SuperAdminOnly())
+		inherent := super || (c.implied && !what.SuperAdminOnly())
 		held := inherent && len(names) == 0
 		one := func(label string, before bool) {
 			held = held || before
@@ -247,7 +251,7 @@ func (c *rightsComparison) compare(ident *domain.Identity, channels []domain.Cha
 			if name != label {
 				label += " (" + name + ")"
 			}
-			one(label, slices.Contains(c.perms, name))
+			one(label, c.implied || slices.Contains(c.perms, name))
 		}
 		if what.Sensitive && held && !after {
 			c.databaseOnly = append(c.databaseOnly, what.Name)
@@ -301,7 +305,7 @@ func (c *rightsComparison) compareChannels(ident *domain.Identity, channels []do
 		info := &policy.ChannelInfo{UUID: ch.UUID, Name: ch.Name}
 		for i := range policy.Capabilities {
 			what := &policy.Capabilities[i]
-			if policy.ProtectedOnPrivateChannels(what.Name) && slices.Contains(c.perms, policy.LegacyPermission(what.Name)) && c.new.Holds(c.is, what.Name, info) {
+			if policy.ProtectedOnPrivateChannels(what.Name) && (c.implied || slices.Contains(c.perms, policy.LegacyPermission(what.Name))) && c.new.Holds(c.is, what.Name, info) {
 				c.lost = append(c.lost, what.Name+" on the private channel "+ch.Name)
 			}
 		}

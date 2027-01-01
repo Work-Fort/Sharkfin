@@ -68,7 +68,8 @@ func TestRESTChannelMessageRBAC(t *testing.T) {
 			for _, p := range all {
 				// rename_channel alone also allows GET /channels/{channel}; see
 				// TestRESTGetChannelRenamePermission.
-				if p != tc.perm && (tc.name != "get channel" || p != "rename_channel") {
+				// manage_roles includes every other permission.
+				if p != tc.perm && p != "manage_roles" && (tc.name != "get channel" || p != "rename_channel") {
 					require.NoError(t, store.GrantPermission("limited", p))
 				}
 			}
@@ -181,7 +182,7 @@ func TestRESTAttachmentReadRBAC(t *testing.T) {
 	all, err := f.store.GetRolePermissions("admin")
 	require.NoError(t, err)
 	for _, p := range all {
-		if p != "history" {
+		if p != "history" && p != "manage_roles" {
 			require.NoError(t, f.store.GrantPermission("limited", p))
 		}
 	}

@@ -49,7 +49,10 @@ var ErrNoRules = errors.New("the policy's rules are active, so it needs a \"shar
 // SetUnified switches between the database roles (off) and the policy's rules
 // (on) as what decides about role permissions.
 func (r *Reloader) SetUnified(on bool) {
+	r.mu.Lock()
 	r.unified.Store(on)
+	r.storeLocked(r.current.Load())
+	r.mu.Unlock()
 	r.changed()
 }
 
@@ -234,7 +237,8 @@ func (r *Reloader) RunTests(pol *Policy, testData []byte) ([]TestResult, error) 
 
 // storeLocked publishes pol bound to the configured team matcher. Entries that
 // may no longer be saved (see CheckOutsiders) don't stop an older policy from
-// loading, but grant nothing.
+// loading, but grant nothing. Its rules make administrators only once they are
+// active.
 func (r *Reloader) storeLocked(pol *Policy) {
 	pol, ignored := pol.withoutOutsiders(r.outside)
 	for _, entry := range ignored {
@@ -243,7 +247,7 @@ func (r *Reloader) storeLocked(pol *Policy) {
 	if r.teams != nil {
 		pol = pol.WithTeams(r.teams)
 	}
-	r.current.Store(pol)
+	r.current.Store(pol.withPending(!r.Unified()))
 }
 
 // Path returns the watched file path for file-backed reloaders, or "" in DB mode.

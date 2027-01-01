@@ -224,14 +224,14 @@ func (h *RESTHandler) absentPersonHasHistory(person auth.Identity, ident *domain
 			}
 			continue
 		}
-		if role == domain.RoleSuperAdmin {
-			continue
+		if role == domain.RoleSuperAdmin || (role == domain.RoleAdmin && !ident.External) {
+			continue // they have every permission
 		}
 		perms, err := h.store.GetRolePermissions(role)
 		if err != nil {
 			return false, fmt.Errorf("get role permissions: %w", err)
 		}
-		if !slices.Contains(perms, "history") {
+		if !slices.Contains(effectivePermissions(perms, ident.External), "history") {
 			return false, nil
 		}
 	}
