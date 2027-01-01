@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/netip"
@@ -36,12 +37,18 @@ type ServerConfig struct {
 	Version     string
 	PassportURL string
 	UIDir       string
-	OIDC        *auth.OIDCConfig
+	// EmbeddedUI is the built web UI, below "dist/"; nil uses web.Dist. UIDir
+	// wins over it.
+	EmbeddedUI fs.FS
+	OIDC       *auth.OIDCConfig
 	// ExtraOIDC are further issuers, kept in their own namespaces.
 	ExtraOIDC  []auth.OIDCConfig
 	SessionTTL time.Duration
 	PolicyFile string
 	MTLS       *auth.MTLSConfig
+	// MTLSHandlerOnly makes MTLSHandler available while MTLS.Addr is empty, for
+	// a caller that terminates mTLS on its own listener. Start then binds none.
+	MTLSHandlerOnly bool
 	// MTLSListener is a plain TCP listener that, when set, serves mTLS instead
 	// of binding MTLS.Addr. It has no effect while mTLS is off.
 	MTLSListener              net.Listener
@@ -95,6 +102,7 @@ type Server struct {
 	mtlsTLSConfig  *tls.Config
 	policyReloader *policy.Reloader
 	closers        []interface{ Close() }
+	closeOnce      sync.Once
 	hub            *Hub
 	metrics        *Metrics
 	health         *healthChecker
@@ -172,7 +180,7 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		if c != nil {
 			closers = append(closers, c)
 		}
-	} else if cfg.MTLS == nil || cfg.MTLS.Addr == "" {
+	} else if cfg.MTLS == nil || (cfg.MTLS.Addr == "" && !cfg.MTLSHandlerOnly) {
 		cleanupOnErr()
 		return nil, errors.New("at least one authentication provider (OIDC, Passport, or mTLS) must be configured")
 	}
@@ -561,7 +569,11 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 
 	authLimit := newRateLimiter(cfg.AuthRateLimit, cfg.TrustedProxies)
 	primaryMux := http.NewServeMux()
-	registerUIRoutes(primaryMux, cfg.UIDir, web.Dist, cfg.Version)
+	var embeddedUI fs.FS = web.Dist
+	if cfg.EmbeddedUI != nil {
+		embeddedUI = cfg.EmbeddedUI
+	}
+	registerUIRoutes(primaryMux, cfg.UIDir, embeddedUI, cfg.Version)
 	primaryMux.Handle("GET /v1/health", health)
 	if oidcProvider != nil {
 		primaryMux.Handle("GET /auth/login", authLimit.wrap(http.HandlerFunc(oidcProvider.HandleLogin)))
@@ -610,11 +622,14 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 		},
 	}
 
-	if cfg.MTLS != nil && cfg.MTLS.Addr != "" {
-		mtlsRel, err := auth.NewMTLSReloader(*cfg.MTLS)
-		if err != nil {
-			cleanupOnErr()
-			return nil, fmt.Errorf("init mTLS listener: %w", err)
+	if cfg.MTLS != nil && (cfg.MTLS.Addr != "" || cfg.MTLSHandlerOnly) {
+		if cfg.MTLS.Addr != "" {
+			mtlsRel, err := auth.NewMTLSReloader(*cfg.MTLS)
+			if err != nil {
+				cleanupOnErr()
+				return nil, fmt.Errorf("init mTLS listener: %w", err)
+			}
+			srv.mtlsTLSConfig = mtlsRel.TLSConfig()
 		}
 		mtlsMW := auth.NewMiddleware(auth.MiddlewareOptions{
 			MTLSOnly:      true,
@@ -628,7 +643,6 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 
 		srv.mtlsAddr = cfg.MTLS.Addr
 		srv.mtlsListener = cfg.MTLSListener
-		srv.mtlsTLSConfig = mtlsRel.TLSConfig()
 		srv.mtlsServer = &http.Server{
 			Addr:              cfg.MTLS.Addr,
 			Handler:           versionHeaderMiddleware(cfg.Version, mtlsMux),
@@ -673,6 +687,23 @@ func NewServerWithConfig(ctx context.Context, cfg ServerConfig) (*Server, error)
 func (s *Server) Store() domain.Store              { return s.store }
 func (s *Server) PolicyReloader() *policy.Reloader { return s.policyReloader }
 
+// Handler returns the main API and UI, for serving without Start.
+func (s *Server) Handler() http.Handler { return s.httpServer.Handler }
+
+// MTLSHandler returns the API for agents that sign in with a client
+// certificate, or nil when mTLS is off. It trusts every certificate chain that
+// the TLS listener in front of it verified.
+func (s *Server) MTLSHandler() http.Handler {
+	if s.mtlsServer == nil {
+		return nil
+	}
+	return s.mtlsServer.Handler
+}
+
+// MetricsHandler returns this server's Prometheus metrics, also while
+// MetricsAddr is empty. It has no access control of its own.
+func (s *Server) MetricsHandler() http.Handler { return s.metrics.handler() }
+
 // MTLSAddr returns the bound mTLS listener address once Start has bound it.
 func (s *Server) MTLSAddr() string {
 	s.boundMu.Lock()
@@ -704,7 +735,7 @@ func (s *Server) Start() error {
 	fmt.Fprintf(os.Stderr, "sharkfind listening on %s\n", ln.Addr())
 
 	var mtlsLn, metricsLn net.Listener
-	if s.mtlsServer != nil {
+	if s.mtlsTLSConfig != nil { // nil as well when there is only a handler
 		mtlsRawLn, err := listenOr(s.mtlsListener, s.mtlsAddr)
 		if err != nil {
 			ln.Close()
@@ -744,18 +775,39 @@ func (s *Server) Start() error {
 	return <-errCh
 }
 
+// StopBackground ends the background work and the open WebSockets and event
+// streams, and waits for the work to finish. The handlers and the store stay
+// usable until Shutdown. It may be called again.
+func (s *Server) StopBackground() {
+	s.closeAll()
+	s.hub.live.cutAll("server shut down")
+}
+
+// closeAll runs the closers once. Other callers wait for that.
+func (s *Server) closeAll() {
+	s.closeOnce.Do(func() {
+		for _, c := range s.closers {
+			c.Close()
+		}
+	})
+}
+
+// Shutdown stops the server and closes its store. It works without Start and may
+// be called again.
 func (s *Server) Shutdown(ctx context.Context) error {
 	log.Info("shutting down sharkfind")
-	for _, c := range s.closers {
-		c.Close()
-	}
+	s.closeAll()
 	if s.mtlsServer != nil {
 		_ = s.mtlsServer.Shutdown(ctx)
 	}
 	if s.metricsServer != nil {
 		_ = s.metricsServer.Shutdown(ctx)
 	}
-	if err := s.httpServer.Shutdown(ctx); err != nil {
+	err := s.httpServer.Shutdown(ctx)
+	// The HTTP servers don't end WebSockets. In a process that goes on, they
+	// would stay open until their next ping.
+	s.hub.live.cutAll("server shut down")
+	if err != nil {
 		return err
 	}
 	return s.store.Close()
