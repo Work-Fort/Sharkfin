@@ -103,14 +103,15 @@ test('pick one: one click answers, a double click sends once, stays locked after
   await sendNow(page);
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   expect(sent).toHaveLength(1);
-  await expect(card(page).getByRole('status')).toContainText(`Answered by @${user('answerer')}`);
-  await expect(card(page).getByRole('status')).toContainText('B: Bundle with 0.23');
-  await expect(card(page).getByRole('button')).toHaveCount(0);
+  await expect(card(page).getByRole('status')).toHaveText('You answered B: Bundle with 0.23');
+  await expect(card(page).getByRole('button')).toHaveCount(1);
+  await expect(card(page).getByRole('button', { name: 'Details' })).toHaveAttribute('aria-expanded', 'false');
   await shot(page, 'answered');
 
   await expect(card(other)).toHaveAttribute('data-question-state', 'answered');
   await page.reload();
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  await card(page).getByRole('button', { name: 'Details' }).click();
   await expect(card(page)).toContainText('B: Bundle with 0.23 (chosen)');
   await other.close();
 });
@@ -142,7 +143,9 @@ test('withdrawn: open cards lock live with who and why, also after a reload; ans
     await expect(card(page)).toHaveAttribute('data-question-state', 'withdrawn');
     await expect(card(page).getByRole('status')).toContainText(`Withdrawn by @${user('asker')}`);
     await expect(card(page).getByRole('status')).toContainText('The downtime is cancelled');
-    await expect(card(page).getByRole('button')).toHaveCount(0);
+    await card(page).getByRole('button', { name: 'Details' }).click();
+    await expect(card(page)).toContainText('A: Start now');
+    await expect(card(page).getByRole('button')).toHaveCount(1);
     await expect(card(page)).not.toContainText('(chosen)');
   }
   await expect(page.locator('.sf-question').first()).toHaveAttribute('data-question-state', 'answered');
@@ -191,7 +194,7 @@ test('several: checkboxes and Submit; other: its own send button', async ({ page
 
   await ask(channel, { question: 'Anything else?', options: [{ label: 'No' }, { label: 'Maybe' }], other: true, for: [user('answerer')] });
   await expect(card(page)).toHaveAttribute('data-question-state', 'open');
-  await card(page).getByRole('textbox', { name: 'Other' }).fill('Next week');
+  await card(page).getByRole('textbox', { name: 'Or write your own answer' }).fill('Next week');
   await card(page).getByRole('button', { name: 'Send' }).click();
   await expect(card(page).getByRole('status')).toContainText('Other: Next week');
 });
@@ -203,7 +206,7 @@ test('other: Enter in the field sends it; blank Enter asks for an answer; Shift+
   await ask(channel, { question: 'Anything else?', options: [{ label: 'No' }, { label: 'Maybe' }], other: true, for: [user('answerer')] });
   await open(page, channel, tokens().answerer);
   await expect(card(page)).toHaveAttribute('data-question-state', 'open');
-  const field = card(page).getByRole('textbox', { name: 'Other' });
+  const field = card(page).getByRole('textbox', { name: 'Or write your own answer' });
 
   // Blank: the card asks for an answer and stays open.
   await field.fill('   ');
@@ -226,7 +229,7 @@ test('other: Enter in the field sends it; blank Enter asks for an answer; Shift+
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   expect(sent).toHaveLength(1);
   await expect(card(page).getByRole('status')).toContainText('Other: Next week');
-  await expect(card(page).getByRole('textbox', { name: 'Other' })).toHaveCount(0);
+  await expect(card(page).getByRole('textbox', { name: 'Or write your own answer' })).toHaveCount(0);
   // The reply is posted to the channel.
   await expect(page.locator('.sf-msg').filter({ hasNotText: 'Anything else?' }).last()).toContainText('Next week');
   await shot(page, 'other-entered');
@@ -440,7 +443,7 @@ test('pictures: an open viewer does not flash on live updates, nor when the ques
   await expect(viewer).toBeHidden();
   await expect(card(page)).toContainText('B: Blue (chosen)');
   await expect(option(page, 'A: Red')).toHaveCount(0);
-  await expect(card(page).getByRole('status')).toContainText(`Answered by @${user('answerer')}`);
+  await expect(card(page).getByRole('status')).toContainText('You answered B: Blue');
 });
 
 // Voidable 0.36.1: moving an open overlay in the DOM must not replay its fade-in (#voidable#546).
@@ -516,7 +519,7 @@ const LONG =
 /** Every button and checkbox in the card's surface stays inside the card's box. */
 async function staysInside(page: Page, what: string): Promise<void> {
   const surface = card(page).locator('void-a2ui-surface');
-  const box = await surface.locator('void-card').first().boundingBox();
+  const box = await card(page).boundingBox();
   expect(box, `${what}: card`).not.toBeNull();
   const controls = surface.locator('void-button, void-checkbox');
   expect(await controls.count(), `${what}: controls`).toBeGreaterThan(0);
@@ -654,7 +657,7 @@ async function optionCells(page: Page): Promise<Array<{ cell: Box; picture: Box 
 /** Two aligned columns (wide) or one (narrow); pictures fill their column; nothing runs past the card. */
 async function alignedGrid(page: Page, what: string, columns: 1 | 2): Promise<void> {
   const cells = await optionCells(page);
-  const box = (await card(page).locator('void-a2ui-surface void-card').first().boundingBox())!;
+  const box = (await card(page).boundingBox())!;
   const near = (a: number, b: number) => Math.abs(a - b) <= 1;
   for (const [i, { cell, picture }] of cells.entries()) {
     const id = String.fromCharCode(65 + i);
@@ -704,15 +707,17 @@ test('pictures: options line up in shared columns, open, several and answered', 
   await expect(option(page, 'A: Red')).toBeVisible();
   await bothWidths(page, 'open');
   await shot(page, 'grid-open');
-  // The Other row is no grid: Send sits right under its field, ending where the field does.
-  const [field, send] = [await card(page).getByRole('textbox', { name: 'Other' }).boundingBox(), await card(page).getByRole('button', { name: 'Send' }).boundingBox()];
-  expect(send!.y - (field!.y + field!.height), 'Send under Other').toBeGreaterThan(0);
-  expect(send!.y - (field!.y + field!.height), 'Send close under Other').toBeLessThan(24);
-  expect(Math.abs(send!.x + send!.width - (field!.x + field!.width)), 'right edges line up').toBeLessThan(4);
+  // The send arrow sits inside the field, at its end.
+  const [field, send] = [await card(page).getByRole('textbox', { name: 'Or write your own answer' }).boundingBox(), await card(page).getByRole('button', { name: 'Send' }).boundingBox()];
+  expect(send!.y, 'the arrow inside the field').toBeGreaterThan(field!.y);
+  expect(send!.y + send!.height).toBeLessThan(field!.y + field!.height);
+  expect(field!.x + field!.width - (send!.x + send!.width), 'at its end').toBeGreaterThan(0);
+  expect(field!.x + field!.width - (send!.x + send!.width)).toBeLessThan(12);
 
   await option(page, 'C: Green with the logo moved to the corner').click();
   await sendNow(page);
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
+  await card(page).getByRole('button', { name: 'Details' }).click();
   await expect(card(page)).toContainText('C: Green with the logo moved to the corner (chosen)');
   await bothWidths(page, 'answered');
   await shot(page, 'grid-answered');
@@ -808,6 +813,7 @@ test('markdown: the question and options are formatted; links work; a formatted 
   await expect(status).toContainText(optA);
   await expect(status.locator('code')).toHaveText('@workfort/proto');
   await expect(card(page).locator('.sf-question__surface code').first()).toBeVisible();
+  await card(page).getByRole('button', { name: 'Details' }).click();
   await expect(card(page)).toContainText('(chosen)');
   await noRawMarkdown(page);
   await shot(page, 'markdown-answered', page.locator('.sf-messages-wrap'));
@@ -935,13 +941,13 @@ for (const width of [1280, 375]) {
     await settled(page);
     sameWidth(await optionBoxes(page), 'mixed');
     await staysInside(page, 'mixed');
-    // Send keeps its own width under the Other field.
-    const send = card(page).locator('void-button').filter({ hasText: /^\s*Send\s*$/ });
+    // Send keeps its own width inside the Other field.
+    const send = card(page).getByRole('button', { name: 'Send', exact: true });
     const [sendBox, otherBox] = await send.evaluate((el) => {
-      const row = el.closest('.void-a2ui-row')!;
-      return [el.getBoundingClientRect().width, row.getBoundingClientRect().width];
+      const field = el.closest('.sf-question__own')!;
+      return [el.getBoundingClientRect().width, field.getBoundingClientRect().width];
     });
-    expect(sendBox, 'Send narrower than the Other row').toBeLessThan(otherBox / 2);
+    expect(sendBox, 'Send narrower than the Other field').toBeLessThan(otherBox / 2);
     const optionWidth = (await optionBoxes(page))[0]!.width;
     expect(sendBox, 'Send not stretched like an option').toBeLessThan(optionWidth / 2);
     await shot(page, `uniform-mixed-${width}`);
@@ -951,7 +957,7 @@ for (const width of [1280, 375]) {
     await settled(page);
     const short = await optionBoxes(page);
     sameWidth(short, 'short');
-    const cardBox = (await card(page).locator('void-a2ui-surface void-card').first().boundingBox())!;
+    const cardBox = (await card(page).boundingBox())!;
     expect(short[0]!.width, 'short options fill the card, not their text').toBeGreaterThan(cardBox.width / 2);
     await shot(page, `uniform-short-${width}`);
 
@@ -1011,7 +1017,7 @@ for (const view of ['channel', 'decisions'] as const) {
       await expect(page.locator('.sf-decisions')).toBeVisible();
     }
 
-    const notes = page.locator('.sf-question', { hasText: question }).getByRole('textbox', { name: 'Other' });
+    const notes = page.locator('.sf-question', { hasText: question }).getByRole('textbox', { name: 'Or write your own answer' });
     await notes.click();
     await expect(notes).toBeFocused();
     build = 'build-2';

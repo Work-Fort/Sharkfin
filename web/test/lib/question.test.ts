@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
+import type { Prompt } from '@workfort/sharkfin-client';
 import { describe, expect, it, vi } from 'vitest';
 import {
   answerFromAction,
   buildQuestionSurface,
+  optionLayout,
+  splitOptionLabel,
   checkedItems,
   checklistItemId,
   checklistProgress,
@@ -195,13 +198,13 @@ describe('questions with videos', () => {
     expect([...questionMediaIds(null, files)]).toEqual([]);
   });
 
-  it('prompt-level video between the question and the options, strict Video props only', () => {
+  it('prompt-level video above the question, then the free text field and the button, strict Video props only', () => {
     const c = comps(buildQuestionSurface(review, { interactive: true, chosen: new Set() }, kinds));
     const video = c.find((x) => x.id === 'prompt-media')!;
     expect(video.component).toBe('Video');
     expect(video.url).toBe('sharkfin-attachment:att_cut');
     expect(Object.keys(video).sort()).toEqual(['accessibility', 'component', 'id', 'url']);
-    expect(c.find((x) => x.id === 'body')!.children!.slice(0, 3)).toEqual(['question', 'prompt-media', QUESTION_OPTIONS_ID]);
+    expect(c.find((x) => x.id === 'body')!.children).toEqual(['prompt-media', 'question', 'other', QUESTION_OPTIONS_ID]);
     expect(c.find((x) => x.id === 'other')!.label).toBe('Notes');
     // Without pictures or videos on options the options stay a column.
     expect(c.find((x) => x.id === QUESTION_OPTIONS_ID)!.component).toBe('Column');
@@ -316,13 +319,54 @@ describe('buildQuestionSurface: Insert timestamp', () => {
   })!;
   const ids = (m: unknown[]) =>
     ((m[1] as { updateComponents: { components: { id: string; children?: string[] }[] } }).updateComponents.components);
-  it('puts a multi-line field across the card, its buttons in a row under it, with the button only when asked', () => {
+  it('puts a multi-line field across the card, with a row for its button only when asked', () => {
     const on = ids(buildQuestionSurface(q, { interactive: true, chosen: new Set(), timestamp: true }));
-    expect(on.find((c) => c.id === 'other-row')!.children).toEqual(['other-timestamp', 'other-send']);
+    expect(on.find((c) => c.id === 'other-row')!.children).toEqual(['other-timestamp']);
     expect(on.find((c) => c.id === 'body')!.children!.slice(-2)).toEqual(['other', 'other-row']);
     expect(on.find((c) => c.id === 'other')).toMatchObject({ component: 'TextField', variant: 'longText' });
     const off = ids(buildQuestionSurface(q, { interactive: true, chosen: new Set() }));
     expect(off.find((c) => c.id === 'other-timestamp')).toBeUndefined();
-    expect(off.find((c) => c.id === 'other-row')!.children).toEqual(['other-send']);
+    expect(off.find((c) => c.id === 'other-row')).toBeUndefined();
+    expect(off.find((c) => c.id === 'body')!.children!.slice(-1)).toEqual(['other']);
+  });
+});
+
+describe('option layout', () => {
+  const ask = (labels: string[], more: Partial<Prompt> = {}): Prompt => ({
+    kind: 'question', mode: 'single', question: 'Q?', options: labels.map((label, i) => ({ id: 'ABCDE'[i]!, label })), ...more,
+  });
+  it('one row of buttons under a picture when few and short, else a list; a grid with pictures to compare', () => {
+    const picture = { primary: 'p', strip: [] };
+    expect(optionLayout(ask(['Send back', 'Approve']), picture)).toBe('buttons');
+    expect(optionLayout(ask(['Send back', 'Approve']), { strip: [] })).toBe('list');
+    expect(optionLayout(ask(['One', 'Two', 'Three', 'Four']), picture)).toBe('list');
+    expect(optionLayout(ask(['Approve it, but only after the release']), picture)).toBe('list');
+    expect(optionLayout(ask(['One', 'Two'], { mode: 'multi' }), picture)).toBe('list');
+    expect(optionLayout({ ...ask([]), options: [{ id: 'A', label: 'Red', image: 'p1' }, { id: 'B', label: 'Blue' }] }, { strip: [] })).toBe('grid');
+  });
+
+  it.each([
+    ['Your own account. Works right away.', 'Your own account', 'Works right away.'],
+    ['Yes \u2014 automate both', 'Yes', 'automate both'],
+    ['Later - after the release', 'Later', 'after the release'],
+    ['Wait? Ask Ann first', 'Wait?', 'Ask Ann first'],
+    ['Ship first', 'Ship first', ''],
+    ['Bundle with 0.23', 'Bundle with 0.23', ''],
+    ['Use a tool, e.g. Make', 'Use a tool, e.g. Make', ''],
+    ['Run `a - b` now', 'Run `a - b` now', ''],
+    ['Keep **this. That** too', 'Keep **this. That** too', ''],
+    ['Well-known name', 'Well-known name', ''],
+  ])('splits %j', (label, title, detail) => {
+    const s = splitOptionLabel(label);
+    expect([s.title, s.detail]).toEqual([title, detail]);
+    // Nothing is lost for who reads it aloud or copies it.
+    expect(s.title + s.sep + s.detail).toBe(label);
+  });
+
+  it('a closed answered card has only the question', () => {
+    const c = (buildQuestionSurface(ask(['Yes'], { other: true }), { interactive: false, chosen: new Set(['A']), compact: true })[1] as {
+      updateComponents: { components: { id: string }[] };
+    }).updateComponents.components;
+    expect(c.map((x) => x.id)).toEqual(['root', 'question', 'body']);
   });
 });

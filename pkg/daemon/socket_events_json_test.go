@@ -90,6 +90,16 @@ func TestSocketEventJSON(t *testing.T) {
 			_, err := executeChannelStar(f.store, f.hub, nil, f.authOf(f.bob), f.bob.ID, ch, false)
 			require.NoError(t, err)
 		}},
+		{"user_preferences.updated", func() {
+			on := true
+			_, err := f.hub.StoreUserPreferences(f.store, f.bob.ID, domain.UserPreferencesPatch{DecisionsNewestFirst: &on})
+			require.NoError(t, err)
+		}},
+		{"user_preferences.updated off", func() {
+			off := false
+			_, err := f.hub.StoreUserPreferences(f.store, f.bob.ID, domain.UserPreferencesPatch{DecisionsNewestFirst: &off})
+			require.NoError(t, err)
+		}},
 		{"presence", func() { f.hub.BroadcastPresence("kazw", true, "working", "wi_1") }},
 		{"presence no state", func() { f.hub.BroadcastPresence("kazw", true, "") }},
 		{"presence offline", func() { f.hub.BroadcastPresence("kazw", false, "active") }},

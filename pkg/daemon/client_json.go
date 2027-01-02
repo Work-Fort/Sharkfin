@@ -181,6 +181,7 @@ var alwaysSent = func() map[protoreflect.Name][]string {
 		"UnreadCount":                         "channel type unread_count mention_count",
 		"UpdateCardResponse":                  "message_id seq channel revision",
 		"UpdatePromptOutcomeResponse":         "message_id seq channel",
+		"UserPreferences":                     "decisions_newest_first",
 		"UserPresence":                        "username type online",
 		"UserUpdated":                         "username",
 		"ValidateSharkfinPolicyResponse":      "valid",

@@ -2,7 +2,7 @@
 // withdrawing what the reader sent, live updates, and scrolling as in a chat. With DECISIONS_SHOTS_DIR set, also screenshots, dark and light, desktop and phone.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
-import { fixture, imageLoaded, png, request, type TestFile } from './files';
+import { fixture, imageLoaded, png, request, saveNewestFirst, type TestFile } from './files';
 import { getConfig, openScopeHost } from './scope-host';
 
 const SHOTS = process.env.DECISIONS_SHOTS_DIR;
@@ -10,6 +10,9 @@ const VIEWPORTS = { desktop: { width: 1280, height: 860 }, phone: { width: 390, 
 
 const me = () => getConfig().superAdminToken;
 const asker = () => getConfig().aliceToken;
+// The order is saved for the reader: one test, or an attempt that failed, must not change the next.
+test.beforeEach(() => saveNewestFirst(true, me()));
+test.afterAll(() => saveNewestFirst(true, me()));
 const badge = (page: Page) => page.locator('.sf-sidebar__decisions-count:visible');
 const entry = (page: Page) => page.locator('.sf-sidebar__decisions-item:visible');
 const items = (page: Page) => page.locator('.sf-decisions__item:not([data-leaving])');
@@ -254,7 +257,8 @@ for (const host of ['standalone', 'scope'] as const) {
       await expect(items(page).last()).toContainText(next);
       await expect(item(page, next)).toBeInViewport({ ratio: 1 });
       await expect.poll(() => fromBottom(page)).toBe(0);
-      expect(await under(page)).toBe(room);
+      // Scope's rem is 14px, so a card's height can end in a fraction: the rounded room may differ by one.
+      expect(Math.abs((await under(page)) - room)).toBeLessThanOrEqual(1);
     }
     await expect(badge(page)).toHaveText('57');
 
@@ -399,6 +403,76 @@ for (const host of ['standalone', 'scope'] as const) {
     await toggle.click();
     await expect(toggle).toBeChecked();
     await expect(items(page).last()).toContainText('Just in?');
+    await closeAll();
+    await page.waitForLoadState('networkidle');
+  });
+}
+
+for (const host of ['standalone', 'scope'] as const) {
+  test(`Newest first is the same on every device (${host})`, async ({ page, browser }) => {
+    await closeAll();
+    const channel = `devices-${host}-${Date.now().toString(36)}`;
+    await request('channel_create', { name: channel, public: true }, me());
+    await request('channel_join', { channel }, asker());
+    for (const question of ['First?', 'Second?']) {
+      await request('ask', { channel, question, options: [{ label: 'Yes' }, { label: 'No' }], for: ['overseer'] }, asker());
+    }
+    const open = async (p: Page) => {
+      if (host === 'scope') {
+        await openScopeHost(p, { token: me(), channel });
+      } else {
+        await p.setExtraHTTPHeaders({ Authorization: `Bearer ${me()}` });
+        await p.goto(`http://${getConfig().daemonAddr}/?channel=${channel}`);
+      }
+      await entry(p).click();
+      await expect(items(p)).toHaveCount(2);
+    };
+    const toggle = (p: Page) => p.getByRole('switch', { name: 'Newest first', exact: true });
+    await open(page);
+    await expect(toggle(page)).toBeChecked();
+    await expect(items(page).last()).toContainText('Second?');
+    const saved = page.waitForResponse((r) => r.url().endsWith('/me/preferences') && r.request().method() === 'PATCH');
+    await toggle(page).click();
+    const answer = await saved;
+    expect(answer.status()).toBe(200);
+    expect(answer.headers()['cache-control']).toBe('no-store');
+
+    // A device that was never used before: its browser storage is empty.
+    const device = await browser.newContext();
+    try {
+      const other = await device.newPage();
+      const orders: (string | null)[] = [];
+      other.on('request', (r) => {
+        const url = new URL(r.url());
+        if (url.pathname.endsWith('/me/decisions') && url.searchParams.has('scope')) orders.push(url.searchParams.get('order'));
+      });
+      await open(other);
+      await expect(toggle(other)).not.toBeChecked();
+      await expect(items(other).last()).toContainText('First?');
+      expect(new Set(orders), 'the cards never show in the other order first').toEqual(new Set(['asc']));
+      for (const p of [page, other]) {
+        expect(await p.evaluate(() => Object.keys({ ...localStorage, ...sessionStorage }).filter((k) => k.includes('decisions')))).toEqual([]);
+      }
+
+      // Both are open: a change on either shows on the other at once.
+      await toggle(other).click();
+      await expect(toggle(page)).toBeChecked();
+      await expect(items(page).last()).toContainText('Second?');
+      await toggle(page).click();
+      await expect(toggle(other)).not.toBeChecked();
+      await expect(items(other).last()).toContainText('First?');
+
+      // One that can't be saved goes back.
+      await other.route('**/me/preferences', (route) => (route.request().method() === 'PATCH' ? route.abort() : route.fallback()));
+      await toggle(other).click();
+      await expect(toggle(other)).not.toBeChecked();
+      await expect(items(other).last()).toContainText('First?');
+      await expect(toggle(page)).not.toBeChecked();
+      await other.unroute('**/me/preferences');
+      await other.waitForLoadState('networkidle');
+    } finally {
+      await device.close();
+    }
     await closeAll();
     await page.waitForLoadState('networkidle');
   });
@@ -561,10 +635,14 @@ for (const host of ['standalone', 'scope'] as const) {
       for (const img of await pictures.all()) await imageLoaded(img);
       for (const [vp, size] of Object.entries(VIEWPORTS)) {
         await page.setViewportSize(size);
-        // 88 and 72 px where the root font is 16 px; the Scope host's is smaller.
-        const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
-        const side = (vp === 'phone' ? 4.5 : 5.5) * rem;
-        await expect.poll(async () => (await small.first().boundingBox())!.width).toBeCloseTo(side, 0);
+        // The three share the card's width with the large one, and each shows whole.
+        await expect
+          .poll(async () => {
+            const [l, a, z] = [(await pictures.first().boundingBox())!, (await small.first().boundingBox())!, (await small.last().boundingBox())!];
+            return Math.max(Math.abs(a.x - l.x), Math.abs(z.x + z.width - l.x - l.width));
+          })
+          .toBeLessThan(1.5);
+        for (const img of await small.all()) await expect(img).toHaveCSS('object-fit', 'contain');
         const outer = (await question.boundingBox())!;
         const first = (await pictures.first().boundingBox())!;
         expect(first.width).toBeGreaterThan(outer.width * 0.8);
@@ -574,7 +652,7 @@ for (const host of ['standalone', 'scope'] as const) {
         for (const img of await small.all()) {
           const box = (await img.boundingBox())!;
           expect(box.y).toBeCloseTo(top, 0);
-          expect(box.height).toBeCloseTo(side, 0);
+          expect(box.width / box.height).toBeCloseTo(3 / 2, 1);
           expect(box.x + box.width).toBeLessThanOrEqual(outer.x + outer.width);
           expect(box.y + box.height).toBeLessThanOrEqual(option.y);
         }

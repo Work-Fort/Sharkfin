@@ -49,3 +49,15 @@ func (e Event) AsPromptResponse() (*AnswerResult, error) {
 	}
 	return &r, nil
 }
+
+// AsUserPreferences decodes a user_preferences.updated event: all the caller's
+// preferences after a change, also one made on another device.
+func (e Event) AsUserPreferences() (*UserPreferences, error) {
+	var d struct {
+		Preferences UserPreferences `json:"preferences"`
+	}
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return nil, err
+	}
+	return &d.Preferences, nil
+}

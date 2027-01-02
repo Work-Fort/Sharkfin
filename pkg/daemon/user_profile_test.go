@@ -102,6 +102,7 @@ func profileBackends(t *testing.T, blobs func(t *testing.T) media.Store, run fun
 			"PUT /api/v1/me/auto-away": e.rest.handleSetMyAutoAway, "PUT /api/v1/me/state": e.rest.handleSetMyState,
 			"GET /api/v1/presence": e.rest.handleListPresence, "GET /api/v1/presence/{target}": e.rest.handleGetPresence,
 			"GET /api/v1/handles/{slug}": e.rest.handleGetHandle,
+			"GET /api/v1/me/preferences": e.rest.handleGetMyPreferences, "PATCH /api/v1/me/preferences": e.rest.handleUpdateMyPreferences,
 		} {
 			mux.HandleFunc(pattern, h)
 		}

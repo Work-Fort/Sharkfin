@@ -320,6 +320,7 @@ func (s *Store) WipeAll() error {
 		"live_designs",
 		"link_preview_cache",
 		"user_profiles",
+		"user_preferences",
 		"auto_away_policy",
 		"attachments",
 		"attachment_prune_previews",

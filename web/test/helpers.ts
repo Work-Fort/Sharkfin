@@ -42,6 +42,8 @@ export function createMockClient() {
     removeReaction: vi.fn().mockResolvedValue({ messageId: 0, channel: '', emoji: '', added: false, changed: true, reactions: [] }),
     toggleReaction: vi.fn().mockResolvedValue({ messageId: 0, channel: '', emoji: '', added: true, changed: true, reactions: [] }),
     a2uiChecklistToggle: vi.fn().mockResolvedValue({ messageId: 0, seq: 0, channel: '', itemId: '', checked: true, done: 0, total: 0, completed: false, checklistState: [] }),
+    myPreferences: vi.fn().mockResolvedValue({ decisionsNewestFirst: true }),
+    updateMyPreferences: vi.fn(async (patch: object) => ({ decisionsNewestFirst: true, ...patch })),
     listReactions: vi.fn().mockResolvedValue([]),
     shareConfig: vi.fn().mockResolvedValue({ configured: false, canConfigure: false }),
     mediaConfig: vi.fn().mockResolvedValue({ enabled: false }),

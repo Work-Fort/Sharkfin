@@ -811,7 +811,15 @@ A service that keeps something of its own for a live design can ask whether the 
 - **Whom a card names** is fixed when it is posted: it follows a person who is renamed, and not the username. So does who sent it.
 - **`decisions.changed`** on `/ws` says that the list may have changed. When a card is posted or closed, it goes to those the card is for and to its sender, if they can read the channel. It has no content; read the list again, and after every reconnect.
 
-`sharkfin decisions` prints the cards for you, `--untargeted` those that name nobody, `--all` both, and `--sent` those you sent. `--limit` is the most cards to print of each kind, `--order` is `asc` (the default: oldest first) or `desc`, and `--json` prints the response. On the web page, **Newest first** is on by default: the newest card is at the bottom and older ones load above it. Off, the oldest card is at the bottom and new ones arrive at the top. The browser remembers the choice.
+`sharkfin decisions` prints the cards for you, `--untargeted` those that name nobody, `--all` both, and `--sent` those you sent. `--limit` is the most cards to print of each kind, `--order` is `asc` (the default: oldest first) or `desc`, and `--json` prints the response. On the web page, **Newest first** is on by default: the newest card is at the bottom and older ones load above it. Off, the oldest card is at the bottom and new ones arrive at the top. The choice is saved for the person and is the same on all their devices.
+
+### Your preferences
+
+`GET /api/v1/me/preferences` returns what the caller chose for themselves, or the defaults, and `PATCH` changes the fields it has and returns all of them (`workfort/sharkfin/v1/user_preferences.proto`). Every signed-in user may, and only for themselves. After a change, the caller's own `/ws` connections get `user_preferences.updated` with all preferences. In Go: `GetMyPreferences` and `UpdateMyPreferences`; in TypeScript: `myPreferences` and `updateMyPreferences`. Backups don't include them.
+
+| Field | Default | |
+|-------|---------|--|
+| `decisions_newest_first` | `true` | **Newest first** on the Decisions page. It doesn't change the default `order` of `GET /api/v1/me/decisions`. |
 
 ## Reactions of several messages
 
@@ -869,7 +877,7 @@ Once a question is answered, the identity that asked it can say what came of it:
 {"response_id":7,"outcome":{"verb":"approved","detail":"The work moved to Build.","steps":[{"label":"Your decision","state":"done"},{"label":"Build","state":"current"}]}}
 ```
 
-- **Shown as** "You approved this. The work moved to Build.", with the responder's name for everybody else. `steps` replace the question's. `verb` has up to 80 bytes, `detail` 500, and at least one of the three is needed.
+- **Shown as** "You approved this. The work moved to Build.", with the responder's name for everybody else. Without a `detail` there is no period: `"sent back"` reads "You sent this back". `steps` replace the question's. `verb` has up to 80 bytes, `detail` 500, and at least one of the three is needed.
 - **Only the asker** may set it: anyone else gets `403`, `prompts.resolvers` and administrators included. An open or withdrawn question gets `409`, and so does a `response_id` (optional; the `id` of the stored answer) that isn't the answer's.
 - **It is for display only.** The answer stays as it was, and `a2ui.responded` isn't sent again. Everyone who can read the channel gets `a2ui.outcome_updated` on `/ws`. The same request again changes and sends nothing. There is no webhook for it.
 - **Clients:** `RESTClient.UpdatePromptOutcome` in Go, `updatePromptOutcome` in TypeScript.

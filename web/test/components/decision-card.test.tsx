@@ -76,7 +76,7 @@ describe('DecisionCard', () => {
     expect([...card.querySelectorAll('.sf-decision__step')].map((s) => s.getAttribute('data-state'))).toEqual(['done', 'current']);
     expect([...card.querySelectorAll('[data-option]')].map((b) => [b.textContent!.trim(), b.getAttribute('variant')])).toEqual([
       ['Send back', 'outline'],
-      ['Approve', 'filled'],
+      ['Approve', 'outline'],
     ]);
   });
 
@@ -154,12 +154,22 @@ describe('DecisionCard', () => {
     const [who, setWho] = createSignal('kazw');
     const card = await mount(() => ({ responses: responses(), currentUsername: who() }));
     const said = () => card.querySelector('.sf-decision__outcome')!.textContent!.trim();
+    expect(said()).toBe('You answered Approve');
+    setWho('bob');
+    await settle();
     expect(said()).toBe('Answered by Kaz: Approve');
+    setWho('kazw');
     expect(card.textContent).not.toContain('Is this right?');
 
     setResponses([{ ...answer, outcome: { verb: 'approved', detail: 'It moved to Build.', steps: [{ label: 'Build', state: 'current' }] } }]);
     await settle();
     expect(said()).toBe('You approved this. It moved to Build.');
+    setResponses([{ ...answer, outcome: { verb: 'sent back' } }]);
+    await settle();
+    expect(said()).toBe('You sent this back');
+    expect(card.querySelector('.sf-decision__outcome')!.getAttribute('data-tone')).toBe('success');
+    setResponses([{ ...answer, outcome: { verb: 'approved', detail: 'It moved to Build.', steps: [{ label: 'Build', state: 'current' }] } }]);
+    await settle();
     expect([...card.querySelectorAll('.sf-decision__step-label')].map((s) => s.textContent)).toEqual(['Build']);
     setWho('bob');
     await settle();

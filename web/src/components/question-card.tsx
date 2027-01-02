@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // A question in chat: an A2UI card (the strict Voidable A2UI surface) built from the message's `a2ui_prompt`.
-import { Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
+import { Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
 import { render, type JSX } from '@solidjs/web';
 import { html } from 'lit';
 import { keyed } from 'lit/directives/keyed.js';
@@ -18,6 +18,7 @@ import {
   OTHER_FIELD_ID,
   TIMESTAMP_ACTION,
   otherLabel,
+  takesNote,
   PROMPT_MEDIA_ID,
   PROMPT_STRIP_ID,
   QUESTION_OPTIONS_ID,
@@ -33,12 +34,15 @@ import {
   describeChecklistLock,
   isChecklist,
   isDecisionCard,
+  optionLayout,
   optionMediaId,
   promptMedia,
+  splitOptionLabel,
   type AnswerInput, type AnswerOutcome,
   type QuestionMediaKind,
 } from '../lib/question';
 import { MessageAttachments, QuestionImage, QuestionVideo, createQuestionGallery, type CaptionFold, type RefreshLink, type ViewerSender } from './attachments';
+import { CardNote, CardOutcome } from './card-parts';
 import { DecisionCard } from './decision-card';
 import { inertRichText } from './inert-rich-text';
 import { InlineNodes, MarkdownContent, type RenderCode, type RenderText } from './markdown-content';
@@ -80,6 +84,8 @@ export function loadQuestionSurface(): Promise<SurfaceModule> {
 export interface QuestionCardProps {
   messageId?: number;
   prompt: Prompt;
+  /** Who sent the card, at the top inside it, where nothing around it says so. */
+  header?: JSX.Element;
   responses?: PromptResponse[];
   currentUsername?: string;
   currentUserType?: string;
@@ -162,6 +168,8 @@ function errorText(err: unknown, checklist = false): string {
 
 /** How long a one-tap answer can be undone before it is sent. */
 export const UNDO_MS = 5000;
+/** What marks the chosen option of an answered card (see buildQuestionSurface). */
+const CHOSEN = ' (chosen)';
 /** The controls that answer; Undo is not one, so it always works. */
 const ANSWER_CONTROLS = 'void-button:not([data-undo]), void-checkbox';
 
@@ -233,11 +241,14 @@ function SurfaceCard(props: QuestionCardProps) {
     limit().over
       ? `The note is ${-limit().left} bytes over the ${MAX_NOTE_BYTES} byte limit. Shorten it to send; the text is kept.`
       : `${limit().left} bytes left in the note.`;
-  // An option was pressed while the note holds text: an option's answer can't carry it, so nothing is sent.
+  // An option that takes no note was pressed while the field holds text: its answer can't carry it, so nothing is sent.
   const [noteBlocks, setNoteBlocks] = createSignal(false);
-  /** Refuses an option's answer while there is an unsent note, and says so. */
-  function blockedByNote(): boolean {
-    const blocked = hasNote() && note().trim() !== '';
+  /** Text left in the free text field when these options are chosen: it goes along as a note. Undefined when there is none, or none takes it. */
+  const along = (choices: readonly string[] = []) =>
+    hasNote() && note().trim() && props.prompt.options.some((o) => choices.includes(o.id!) && takesNote(o)) ? note().trim() : undefined;
+  /** Refuses an option's answer that would leave unsent text behind, and says so. */
+  function blockedByNote(choices: readonly string[] = []): boolean {
+    const blocked = hasNote() && note().trim() !== '' && along(choices) === undefined;
     setNoteBlocks(blocked);
     if (blocked) setError('');
     return blocked;
@@ -247,7 +258,38 @@ function SurfaceCard(props: QuestionCardProps) {
     noteBlocks() && interactive()
       ? `You typed text in ${otherLabel(props.prompt)}. Press Send to submit your note, or clear the field before picking an option.`
       : error();
-  const payload = createMemo(() => buildQuestionSurface(props.prompt, { interactive: interactive(), chosen: chosen(), timestamp: hasNote() && videoIds().length > 0 }, kindOf, media()), {
+  // The card's pictures and videos: Solid components in hosts the surface's Image and Video renderers hand back, kept
+  // per attachment, so a rebuild of the surface never reloads them or closes their viewer.
+  const pictures = new Map<string, { node: HTMLElement; dispose: () => void }>();
+  const videos = new Map<string, { node: HTMLElement; dispose: () => void }>();
+  const gallery = createQuestionGallery(mediaIds, props.refreshLink, () => {
+    for (const p of [...pictures.values(), ...videos.values()]) {
+      const open = p.node.querySelector('dialog[open]');
+      if (open) return open;
+    }
+    return host;
+  });
+
+  const layout = createMemo(() => optionLayout(props.prompt, media()));
+  // An answered question closes to the question and its answer, and opens again with its button. Not while someone
+  // looks at it: a clip that plays or an open viewer keeps the card open until they close it.
+  const [toggled, setToggled] = createSignal<boolean | null>(null);
+  let inUse: boolean | undefined;
+  const expanded = createMemo(() => {
+    if (!response()) {
+      inUse = undefined;
+      return false;
+    }
+    inUse ??=
+      untrack(gallery.open) ||
+      [...videos.values()].some((v) => {
+        const clip = v.node.querySelector('video');
+        return Boolean(clip && !clip.paused && !clip.ended);
+      });
+    return toggled() ?? inUse;
+  });
+  const compact = () => Boolean(response()) && !checklist() && !expanded();
+  const payload = createMemo(() => buildQuestionSurface(props.prompt, { interactive: interactive(), chosen: chosen(), timestamp: hasNote() && videoIds().length > 0, compact: compact() }, kindOf, media()), {
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
 
@@ -460,17 +502,6 @@ function SurfaceCard(props: QuestionCardProps) {
     );
   }
 
-  // The card's pictures and videos: Solid components in hosts the surface's Image and Video renderers hand back, kept
-  // per attachment, so a rebuild of the surface never reloads them or closes their viewer.
-  const pictures = new Map<string, { node: HTMLElement; dispose: () => void }>();
-  const videos = new Map<string, { node: HTMLElement; dispose: () => void }>();
-  const gallery = createQuestionGallery(mediaIds, props.refreshLink, () => {
-    for (const p of [...pictures.values(), ...videos.values()]) {
-      const open = p.node.querySelector('dialog[open]');
-      if (open) return open;
-    }
-    return host;
-  });
   onCleanup(() => {
     for (const p of [...pictures.values(), ...videos.values()]) p.dispose();
     pictures.clear();
@@ -606,6 +637,52 @@ function SurfaceCard(props: QuestionCardProps) {
     texts.clear();
   });
   let inertIds = new Set<string>();
+  /** The option whose button or line this text is; a checkbox has its label as it is. */
+  const optionOfText = (componentId: string): PromptOption | undefined =>
+    props.prompt.mode === 'single' ? props.prompt.options.find((o) => componentId === `opt-${o.id}-text` || componentId === `opt-${o.id}-pick`) : undefined;
+  /**
+   * An option of a list: its ID in a square, its title, and its detail on a line of its own. In a row of buttons only
+   * the label shows. What is left out is still read and copied: the text is "A: label" everywhere.
+   */
+  function optionText(o: PromptOption, inert: boolean, suffix: string): JSX.Element {
+    const inline = (text: string) => {
+      const [b, ...more] = parseMarkdown(text);
+      if (b?.type !== 'paragraph' || more.length > 0) return text;
+      return inert ? (
+        <InlineNodes nodes={b.children} renderText={inertRichText} inert />
+      ) : (
+        <InlineNodes nodes={b.children} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />
+      );
+    };
+    if (layout() === 'buttons') {
+      return (
+        <>
+          <span class="sf-option__sep">{o.id}: </span>
+          {inline(o.label)}
+          {suffix}
+        </>
+      );
+    }
+    const { title, sep, detail } = splitOptionLabel(o.label);
+    return (
+      <span class="sf-option">
+        <span class="sf-option__id">
+          {o.id}
+          <span class="sf-option__sep">: </span>
+        </span>
+        <span class="sf-option__text">
+          <span class="sf-option__title">
+            {inline(title)}
+            {suffix}
+            <span class="sf-option__sep">{sep}</span>
+          </span>
+          <Show when={detail}>
+            <span class="sf-option__detail">{inline(detail)}</span>
+          </Show>
+        </span>
+      </span>
+    );
+  }
   function markdown(text: string, node: { componentId: string }): Node {
     const inert = inertIds.has(node.componentId);
     const key = textKey(node.componentId, text, inert);
@@ -615,7 +692,8 @@ function SurfaceCard(props: QuestionCardProps) {
     const inline = blocks.length === 0 || (blocks.length === 1 && blocks[0]!.type === 'paragraph');
     const host = document.createElement(inline || inert ? 'span' : 'div');
     host.className = 'sf-question__md';
-    const dispose = render(() => {
+    const option = optionOfText(node.componentId);
+    const plain = () => {
       if (inline) {
         const nodes = blocks[0]?.type === 'paragraph' ? blocks[0].children : [];
         return inert ? (
@@ -627,7 +705,9 @@ function SurfaceCard(props: QuestionCardProps) {
       // Inside a control only a line fits: anything more stays as written.
       if (inert) return text;
       return <MarkdownContent content={text} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />;
-    }, host);
+    };
+    // The layout can change while the text stays: a picture of the message that arrives, or is removed.
+    const dispose = render(() => <>{option && layout() !== 'grid' ? optionText(option, inert, text.endsWith(CHOSEN) ? CHOSEN : '') : plain()}</>, host);
     texts.set(key, { node: host, dispose });
     return host;
   }
@@ -651,7 +731,7 @@ function SurfaceCard(props: QuestionCardProps) {
         const el = document.createElement('void-a2ui-surface') as SurfaceElement;
         el.strict = true;
         el.allowPasswordFields = false;
-        el.longTextRows = NOTE_ROWS.min;
+        el.longTextRows = 1;
         el.longTextMaxRows = NOTE_ROWS.max;
         el.renderers = {
           Image: (node: { componentId: string; properties?: Record<string, unknown> }, ctx: unknown, depth: number) => {
@@ -681,6 +761,13 @@ function SurfaceCard(props: QuestionCardProps) {
             return strip
               ? html`<div class="sf-question__strip">${cells}</div>`
               : html`<void-card-grid class="sf-question__options">${cells}</void-card-grid>`;
+          },
+          // The card draws its own frame, around its header and its answer too.
+          Card: (node: { componentId: string }, ctx: { renderNode: (n: unknown, depth?: number) => unknown }, depth: number) =>
+            ctx.renderNode(mod.unwrapValue(mod.readProps(node as never).child), depth + 1),
+          Column: (node: { componentId: string }, ctx: unknown, depth: number) => {
+            const column = mod.defaultRenderers.Column(node as never, ctx as never, depth);
+            return node.componentId === QUESTION_OPTIONS_ID && !checklist() ? html`<div class=${`sf-question__${layout()}`}>${column}</div>` : column;
           },
           // The surface's only TextField is the note.
           TextField: mod.noteField,
@@ -803,13 +890,13 @@ function SurfaceCard(props: QuestionCardProps) {
     },
   );
 
-  // This person's answer is the note itself (sent here or in another tab): the draft is done. Any other answer, also
-  // their own pick of an option, leaves the unsent note, shown on the locked card.
+  // This person's answer has the text, as the answer or as its note (sent here or in another tab): the draft is done.
+  // Any other answer, also their own pick of an option without it, leaves the unsent note, shown on the locked card.
   createEffect(
     () => response(),
     (r) => {
       if (!r || r.withdrawn || !props.currentUsername || r.responder !== props.currentUsername) return;
-      if (!r.otherText || r.otherText.trim() !== note().trim()) return;
+      if ((r.otherText || r.note || '').trim() !== note().trim()) return;
       clearNote(props.messageId);
       setNote('');
     },
@@ -839,7 +926,11 @@ function SurfaceCard(props: QuestionCardProps) {
       setError(req.error);
       return;
     }
-    if (blockedByNote()) return;
+    if (blockedByNote(req.choices)) return;
+    if (along(req.choices) && limit().over) {
+      setError(limitText());
+      return;
+    }
     setError('');
     const timer = setTimeout(() => {
       // Still mounted but no longer shown: as if the reader had left.
@@ -923,14 +1014,15 @@ function SurfaceCard(props: QuestionCardProps) {
     // Checked and set before anything waits: a double click sends once.
     if (answering || held || !interactive() || props.messageId == null || !props.onAnswer) return;
     if (checklist() && name !== 'other') return;
-    if (name === 'other') setNoteBlocks(false);
-    else if (blockedByNote()) return;
     const req = answerFromAction(props.prompt, name, context);
     if ('error' in req) {
       setError(req.error);
       return;
     }
-    if (name === 'other' && noteLimit(req.otherText ?? '').over) {
+    if (name === 'other') setNoteBlocks(false);
+    else if (blockedByNote(req.choices)) return;
+    const withNote = name === 'other' ? undefined : along(req.choices);
+    if (noteLimit((name === 'other' ? req.otherText : withNote) ?? '').over) {
       setError(limitText());
       return;
     }
@@ -942,7 +1034,7 @@ function SurfaceCard(props: QuestionCardProps) {
     setSending(true);
     setError('');
     try {
-      const res = await props.onAnswer(props.messageId, req);
+      const res = await props.onAnswer(props.messageId, withNote ? { ...req, note: withNote } : req);
       if (checklist()) {
         if (res?.conflict) {
           // Not accepted: the note stays in the field.
@@ -960,8 +1052,8 @@ function SurfaceCard(props: QuestionCardProps) {
         if (res?.response) setWon(res.response);
         if (name === 'choose' && !res?.conflict) setLive('Your answer was sent.');
         if (res?.conflict) setError(res.response?.withdrawn ? 'This question was withdrawn, so your answer was not sent.' : 'Someone else answered first.');
-        // Only the note's own accepted answer clears it; after a conflict or an option's answer it stays, shown as not sent.
-        if (name === 'other' && res?.response && !res.conflict) {
+        // Only an accepted answer that took the text clears it; after a conflict, or typed since, it stays, shown as not sent.
+        if ((name === 'other' || note().trim() === (withNote ?? '')) && res?.response && !res.conflict) {
           clearNote(props.messageId);
           setNote('');
         }
@@ -1000,9 +1092,7 @@ function SurfaceCard(props: QuestionCardProps) {
     const roots: ParentNode[] = [surface, ...(surface.shadowRoot ? [surface.shadowRoot] : [])];
     // The note's Send is off while the note is over the limit (the text is kept).
     for (const root of roots) {
-      // The note's Send is the last button (an option is drawn "A: Send", and the options come first).
-      const sends = [...root.querySelectorAll<HTMLElement & { disabled: boolean }>('void-button')].filter((b) => b.textContent?.trim() === 'Send');
-      const send = sends[sends.length - 1];
+      const send = root.querySelector<HTMLElement & { disabled: boolean }>('[data-note-send]');
       if (send) send.disabled = limit().over || waiting() !== null;
       // While an answer waits for its Undo time, nothing else on the card answers.
       if (props.prompt.mode === 'multi' || checklist()) continue;
@@ -1062,8 +1152,9 @@ function SurfaceCard(props: QuestionCardProps) {
     <div
       ref={root}
       class={[
-        'sf-question',
+        'sf-question sf-question--card',
         {
+          'sf-question--compact': compact(),
           'sf-question--locked': Boolean(response()),
           'sf-question--readonly': !allowed(),
           'sf-question--pictures': props.prompt.options.some((o) => optionMediaId(o)),
@@ -1074,6 +1165,7 @@ function SurfaceCard(props: QuestionCardProps) {
       data-question-state={response() ? lockedState() : allowed() ? (sending() ? 'sending' : waiting() ? 'waiting' : 'open') : 'readonly'}
       aria-busy={sending() ? 'true' : undefined}
     >
+      {props.header}
       <Show when={!ready() || failed()}>{props.fallback}</Show>
       {/* The message's file list leaves the card's files out: without the card they are listed here. */}
       <Show when={failed() && fallbackFiles().length > 0}>
@@ -1092,22 +1184,6 @@ function SurfaceCard(props: QuestionCardProps) {
             {checklistProgress(props.prompt, chosen())}
           </p>
         </Show>
-        <Show when={withdrawn() && response()}>
-          {(r) => (
-            <p class="sf-question__note" role="status">
-              Withdrawn by <strong>@{r().responder}</strong>
-              <Show when={r().respondedAt}>
-                {' '}
-                <time datetime={r().respondedAt} title={formatFullTimestamp(r().respondedAt)}>
-                  at {formatTime(r().respondedAt)}
-                </time>
-              </Show>
-              <Show when={r().reason}>
-                : <AnswerText text={r().reason!} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />
-              </Show>
-            </p>
-          )}
-        </Show>
         <Show when={checklist() && !withdrawn() && response()}>
           {(r) => (
             <p class="sf-question__note" role="status">
@@ -1122,26 +1198,52 @@ function SurfaceCard(props: QuestionCardProps) {
             </p>
           )}
         </Show>
-        <Show
-          when={!checklist() && !withdrawn() && response()}
-          fallback={
-            <Show when={!allowed() && !response()}>
-              <p class="sf-question__note">For {forText()} to {checklist() ? 'tick' : 'answer'}.</p>
-            </Show>
-          }
-        >
+        <Show when={(withdrawn() || !checklist()) && response()}>
           {(r) => (
-            <p class="sf-question__note" role="status">
-              Answered by <strong>@{r().responder}</strong>
-              <Show when={r().respondedAt}>
-                {' '}
-                <time datetime={r().respondedAt} title={formatFullTimestamp(r().respondedAt)}>
-                  at {formatTime(r().respondedAt)}
-                </time>
-              </Show>
-              : <AnswerText text={describeAnswer(props.prompt, r())} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />
-            </p>
+            <>
+              <div class="sf-question__ended">
+                <CardOutcome tone={withdrawn() ? 'neutral' : 'success'}>
+                  <Show
+                    when={!withdrawn() && r().responder === props.currentUsername}
+                    fallback={
+                      <>
+                        {withdrawn() ? 'Withdrawn by ' : 'Answered by '}
+                        <strong>@{r().responder}</strong>
+                        <Show when={r().respondedAt}>
+                          {' '}
+                          <time datetime={r().respondedAt} title={formatFullTimestamp(r().respondedAt)}>
+                            at {formatTime(r().respondedAt)}
+                          </time>
+                        </Show>
+                        {withdrawn() && !r().reason ? '' : ': '}
+                      </>
+                    }
+                  >
+                    You answered{' '}
+                  </Show>
+                  <AnswerText text={withdrawn() ? (r().reason ?? '') : describeAnswer(props.prompt, r(), !checklist())} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />
+                </CardOutcome>
+                <Show when={!checklist()}>
+                  <void-button
+                    class="sf-question__toggle"
+                    size="sm"
+                    variant="ghost"
+                    aria-label="Details"
+                    aria-expanded={expanded() ? 'true' : 'false'}
+                    onClick={() => setToggled(!expanded())}
+                  >
+                    <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                      <path d="M3.5 6L8 10.5 12.5 6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                  </void-button>
+                </Show>
+              </div>
+              <CardNote note={r().note} open={expanded()} />
+            </>
           )}
+        </Show>
+        <Show when={!allowed() && !response()}>
+          <p class="sf-question__note">For {forText()} to {checklist() ? 'tick' : 'answer'}.</p>
         </Show>
         <Show when={props.prompt.other && interactive() && limit().show}>
           <p class="sf-question__note" role="status" data-note-counter data-over={limit().over ? 'true' : undefined}>

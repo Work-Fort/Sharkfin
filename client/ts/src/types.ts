@@ -1317,6 +1317,20 @@ export interface ListMyDecisionsOptions {
   order?: DecisionsOrder;
 }
 
+/** All preferences of the caller, saved or default. */
+export interface UserPreferences {
+  /** Show the newest card first in the decisions inbox. True until the caller saves another value. */
+  decisionsNewestFirst: boolean;
+}
+
+/** The preferences to change; those left out stay as they are. */
+export type UserPreferencesPatch = Partial<UserPreferences>;
+
+/** Payload of a user_preferences.updated push, sent to the caller's own connections after every change. */
+export interface UserPreferencesUpdated {
+  preferences: UserPreferences;
+}
+
 /** One open question or checklist card. */
 export interface DecisionItem {
   message: FeedMessage;

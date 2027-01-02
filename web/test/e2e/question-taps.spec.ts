@@ -130,7 +130,7 @@ test('Undo after a tap sends nothing and gives the card back', async ({ page }) 
 test('while an answer waits the note and its Send are off, and Enter in the note sends nothing', async ({ page }) => {
   const { channel } = await asked();
   const sent = await open(page, channel);
-  const note = card(page).getByRole('textbox', { name: 'Other' });
+  const note = card(page).getByRole('textbox', { name: 'Or write your own answer' });
   const send = card(page).getByRole('button', { name: 'Send', exact: true });
   await option(page, 'A: Now').tap();
   await expect(card(page)).toHaveAttribute('data-question-state', 'waiting');
@@ -150,7 +150,7 @@ test('while an answer waits the note and its Send are off, and Enter in the note
 test('a tap on an option with unsent text in Other sends nothing and keeps the text', async ({ page }) => {
   const { channel } = await asked();
   const sent = await open(page, channel);
-  const note = card(page).getByRole('textbox', { name: 'Other' });
+  const note = card(page).getByRole('textbox', { name: 'Or write your own answer' });
   await note.fill('maybe later\nor not');
   await page.waitForTimeout(400);
   await option(page, 'A: Now').tap();
