@@ -96,6 +96,7 @@ export function ChannelHeader(props: ChannelHeaderProps) {
   );
   const canSort = createMemo(() => !props.archived && !props.isDM);
   const [menuOpen, setMenuOpen] = createSignal(false);
+  // Both lists are rendered by value, so that an item keeps its element, and with it the focus, when they change.
   // What the sidebar's rows offer on hover, for people who can't hover.
   const structureActions = createMemo(() => [
     ...(canCreateSubChannel() ? [{ value: 'new-sub-channel', label: 'New sub-channel' }] : []),
@@ -253,16 +254,16 @@ export function ChannelHeader(props: ChannelHeaderProps) {
                     <Show when={structureActions().length > 0}>
                       {/* A menu takes only items and groups, so the line is part of the group. */}
                       <void-menu-group class="sf-main__structure-actions">
-                        <For each={structureActions()}>
-                          {(action) => <void-menu-item value={action.value}>{action.label}</void-menu-item>}
+                        <For each={structureActions()} keyed={(a) => a.value}>
+                          {(action) => <void-menu-item value={action().value}>{action().label}</void-menu-item>}
                         </For>
                         <Show when={menuActions().length > 0}>
                           <void-divider />
                         </Show>
                       </void-menu-group>
                     </Show>
-                    <For each={menuActions()}>
-                      {(action) => <void-menu-item value={action.value}>{action.label}</void-menu-item>}
+                    <For each={menuActions()} keyed={(a) => a.value}>
+                      {(action) => <void-menu-item value={action().value}>{action().label}</void-menu-item>}
                     </For>
                   </void-menu-content>
                 </void-menu>

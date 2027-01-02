@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, describe, it, expect, vi } from 'vitest';
+import { createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import { ChannelHeader } from '../../src/components/channel-header';
 import { channelActions, chooseChannelAction } from '../helpers';
@@ -40,6 +41,30 @@ describe('ChannelHeader', () => {
       channelActions(renderInto(() => <ChannelHeader name="ops" isPublic={isPublic} onInvite={() => {}} />));
     expect(labels(false)).toEqual(['Invite']);
     expect(labels(true)).toEqual([]);
+  });
+
+  it('keeps the items of an open menu when the actions change, so that the focus stays', () => {
+    const [isPublic, setPublic] = createSignal(false);
+    const [canMove, setCanMove] = createSignal(false);
+    const el = renderInto(() => (
+      <ChannelHeader
+        name="ops"
+        isPublic={isPublic()}
+        onNewSubChannel={() => {}}
+        onMoveUp={canMove() ? () => {} : undefined}
+        onRename={() => {}}
+        onChangeVisibility={() => {}}
+        can={() => true}
+      />
+    ));
+    expect(channelActions(el)).toEqual(['New sub-channel', 'Rename', 'Make public']);
+    const before = Array.from(el.querySelectorAll('void-menu-item'));
+    setPublic(true);
+    setCanMove(true);
+    flush();
+    const after = Array.from(el.querySelectorAll('void-menu-item'));
+    expect(after.map((i) => i.textContent)).toEqual(['New sub-channel', 'Move up', 'Rename', 'Make private']);
+    expect(before.every((item) => after.includes(item))).toBe(true);
   });
 
   it('offers Wake agents to operators, except in archived channels and DMs', () => {
