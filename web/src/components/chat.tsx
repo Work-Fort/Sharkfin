@@ -31,7 +31,7 @@ import { resolveCommand } from '../lib/commands';
 import { getCommandStore } from '../stores/commands';
 import { OfflineStart } from './pending-messages';
 import { connectionProblem } from '../lib/session-identity';
-import { OutboxFullError, type Outbox } from '../stores/outbox';
+import { OUTBOX_FULL, OutboxFullError, type Outbox } from '../stores/outbox';
 import { CreateChannelDialog, type NewChannelOptions } from './create-channel-dialog';
 import { InviteDialog } from './invite-dialog';
 import { RenameChannelDialog } from './rename-channel-dialog';
@@ -665,6 +665,21 @@ function ChatContent(props: { route?: string; username?: string }) {
     },
   );
 
+  const waiting = createMemo(() => outbox?.items().filter((i) => i.sentId === undefined) ?? []);
+  /** A new message in this channel needn't wait. */
+  const sendsAtOnce = createMemo(
+    () => connectionState() === 'connected' && !waiting().some((i) => i.channel === channels.activeChannel() && i.status !== 'failed'),
+  );
+  /** What the outbox refused last can never wait, only be sent at once. */
+  let tooLarge = false;
+  /** There is room again for what the outbox refused: its message has nothing more to say. */
+  const clearOutboxFull = () => setSendError((text) => (text === OUTBOX_FULL ? '' : text));
+  createEffect(sendsAtOnce, (yes) => void (yes && clearOutboxFull()), { defer: true });
+  createEffect(
+    () => waiting().length,
+    (count, before) => void (before !== undefined && count < before && !tooLarge && clearOutboxFull()),
+  );
+
   createEffect(
     () => {
       const pending = pendingChannelRef();
@@ -1149,14 +1164,18 @@ function ChatContent(props: { route?: string; username?: string }) {
       setSendScrollSeq((n) => n + 1);
     } catch (err) {
       restoreDraft(channel, body, custom?.customEmojiSpans);
-      setSendError(sendFailure(err));
+      showSendFailure(err);
     }
   }
 
-  const sendFailure = (err: unknown) =>
-    err instanceof SendBlockedError || err instanceof OutboxFullError
-      ? err.message
-      : customMediaMessage(err) ?? 'Message could not be sent. Please check your connection and try again.';
+  function showSendFailure(err: unknown): void {
+    tooLarge = err instanceof OutboxFullError && err.tooLarge;
+    setSendError(
+      err instanceof SendBlockedError || err instanceof OutboxFullError
+        ? err.message
+        : customMediaMessage(err) ?? 'Message could not be sent. Please check your connection and try again.',
+    );
+  }
 
   /** A sticker is a message of its own: text and files in the message box stay there. */
   async function handleSendSticker(sticker: CustomMediaAsset) {
@@ -1171,7 +1190,7 @@ function ChatContent(props: { route?: string; username?: string }) {
       else await messages.sendMessage(body, { channel, ...custom });
       setSendScrollSeq((n) => n + 1);
     } catch (err) {
-      setSendError(sendFailure(err));
+      showSendFailure(err);
     }
   }
 
@@ -1405,9 +1424,11 @@ function ChatContent(props: { route?: string; username?: string }) {
                 <Show when={sendError()}>
                   <void-alert class="sf-send-error" color="error">
                     <void-alert-description>{sendError()}</void-alert-description>
-                    <void-alert-close>
-                      <button type="button" aria-label="Dismiss" onClick={() => setSendError('')}></button>
-                    </void-alert-close>
+                    <void-alert-actions>
+                      <void-button variant="outline" ref={voidEvents('void-button', { 'void-click': () => setSendError('') })}>
+                        Dismiss
+                      </void-button>
+                    </void-alert-actions>
                   </void-alert>
                 </Show>
                 <InputBar

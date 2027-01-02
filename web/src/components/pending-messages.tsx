@@ -26,7 +26,7 @@ export function PendingMessages(props: PendingMessagesProps) {
             : item().status === 'sending'
               ? 'Sending…'
               : hasHostOutbox()
-                ? 'Queued — will send when connected'
+                ? "Not sent yet. Goes out when you're back online."
                 : 'Not sent yet. Keep this page open.';
         return (
           <div class="sf-pending" data-pending={item().status}>

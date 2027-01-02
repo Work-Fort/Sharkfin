@@ -66,7 +66,7 @@ describe('TestWebOutboxOfflineNotice', () => {
 
   it('never does in the WorkFort apps, which keep the message', () => {
     window.__WORKFORT_OUTBOX__ = fakeOutboxHost().bridge;
-    expect(notice()).toBe('Queued — will send when connected');
+    expect(notice()).toBe("Not sent yet. Goes out when you're back online.");
   });
 });
 

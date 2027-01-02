@@ -4094,6 +4094,18 @@ body,
   margin: 0 var(--void-space-lg) var(--void-space-xs);
   flex-shrink: 0;
 }
+/* Beside the text; below it on a phone. */
+@media (min-width: 641px) {
+  .sf-send-error {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sf-send-error > void-alert-actions {
+    flex-shrink: 0;
+    margin-top: 0;
+  }
+}
 
 .sf-upload-error {
   margin-bottom: var(--void-space-xs);

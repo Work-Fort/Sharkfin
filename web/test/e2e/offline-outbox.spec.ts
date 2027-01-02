@@ -101,7 +101,7 @@ for (const [where, open] of Object.entries(mounts)) {
     await expect(page.getByText('Connection lost')).toBeVisible();
     for (const text of ['first offline', 'second offline', 'third offline']) await type(page, text);
     await expect(pending(page)).toHaveCount(3);
-    await expect(pending(page, 'first offline')).toContainText('Queued — will send when connected');
+    await expect(pending(page, 'first offline')).toContainText("Not sent yet. Goes out when you're back online.");
     await expect(page.getByText('3 messages will be sent then.')).toBeVisible();
 
     // No request reaches the server now, so the page can't ask who is signed in either.
@@ -144,12 +144,19 @@ for (const [where, open] of Object.entries(mounts)) {
     await expect(box).toHaveValue(long);
     await expect(pending(page)).toHaveCount(2);
     await shots(page, where === 'in Scope' ? 'scope' : 'page');
+    const error = page.locator('.sf-send-error');
+    await error.getByRole('button', { name: 'Dismiss' }).click();
+    await expect(error).toHaveCount(0);
+    await expect(box).toHaveValue(long);
+    await box.press('Enter');
+    await expect(error).toContainText(OVERFLOW);
     await box.fill('');
 
     expect(await chatStorage(page)).toEqual([]);
     net.restore();
     await expect(real(page, 'Start without me')).toHaveCount(1, { timeout: 15_000 });
     await expect(pending(page)).toHaveCount(0);
+    await expect(error, 'goes away once a message can be sent').toHaveCount(0);
     expect(await bodies()).toEqual(['before the cut', 'Running ten minutes late', 'Start without me']);
   });
 }

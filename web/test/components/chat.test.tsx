@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { flush } from 'solid-js';
+import { createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
 
 // Use vi.hoisted so these are available inside the hoisted vi.mock factory.
@@ -29,6 +29,8 @@ const mocks = vi.hoisted(() => {
     setCanFn: (fn: (p: string) => boolean) => { _canFn = fn; },
     can: (p: string) => _canFn(p),
     sidebarOrder: _sidebarOrder,
+    /** Only for the tests that set it. */
+    outbox: undefined as unknown,
     joinChannel: _joinChannel,
     renameChannel: _renameChannel,
     channelsApi: _channelsApi,
@@ -114,6 +116,7 @@ vi.mock('../../src/stores', async () => {
       permissions: { can: mocks.can, permissions: () => [] },
       sidebarOrder: mocks.sidebarOrder,
       holds: { request: () => null, visible: () => false },
+      outbox: mocks.outbox,
     }),
     connectionState,
     disconnected,
@@ -128,6 +131,7 @@ vi.mock('../../src/stores', async () => {
 });
 
 import { SharkfinChat } from '../../src/components/chat';
+import { OUTBOX_FULL, OutboxFullError, type OutboxItem } from '../../src/stores/outbox';
 import { resetDrafts } from '../../src/lib/drafts';
 import { channelActions, chooseChannelAction } from '../helpers';
 
@@ -577,6 +581,37 @@ describe('SharkfinChat keyboard navigation', () => {
 });
 
 describe('SharkfinChat sending', () => {
+  it.each([
+    { tooLarge: false, name: 'takes the message about a full outbox away once another message left it' },
+    { tooLarge: true, name: 'keeps it for text that is too long to wait, whatever else waits' },
+  ])('$name', async ({ tooLarge }) => {
+    resetDrafts();
+    const waiting = (id: string): OutboxItem => ({ id, channel: 'general', body: id, createdAt: '2026-01-01T00:00:00Z', status: 'queued' });
+    const [items, setItems] = createSignal([waiting('a'), waiting('b')]);
+    mocks.outbox = { items, send: vi.fn().mockRejectedValue(new OutboxFullError(tooLarge)), cancel: () => {}, retry: () => {} };
+    try {
+      const el = renderInto(() => <SharkfinChat connected={true} />);
+      mocks.setCanFn(() => true);
+      mocks.setChannels([{ name: 'general', public: true, member: true }]);
+      mocks.setActiveChannel('general');
+      await new Promise((r) => setTimeout(r, 0));
+      const composer = el.querySelector('void-compose-input') as HTMLElement & { value?: string };
+      composer.dispatchEvent(new CustomEvent('void-submit', { detail: { value: 'one more' }, bubbles: true }));
+      const error = () => el.querySelector('.sf-send-error void-alert-description')?.textContent;
+      await vi.waitFor(() => expect(error()).toBe(OUTBOX_FULL));
+      setItems([waiting('b')]);
+      flush();
+      expect(error()).toBe(tooLarge ? OUTBOX_FULL : undefined);
+      expect(composer.value).toBe('one more');
+      // Nothing is ahead of it any more: it can be sent at once.
+      setItems([]);
+      flush();
+      expect(error()).toBeUndefined();
+    } finally {
+      mocks.outbox = undefined;
+    }
+  });
+
   it('puts the text back in the composer of the channel it was sent from when sending fails', async () => {
     resetDrafts();
     const el = renderInto(() => <SharkfinChat connected={true} />);

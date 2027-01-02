@@ -43,10 +43,13 @@ const hostBridge = () => (typeof window === 'undefined' ? undefined : window.__W
 /** Whether unsent messages outlive the page. */
 export const hasHostOutbox = (): boolean => Boolean(hostBridge());
 
+export const OUTBOX_FULL = "Too many messages are waiting. Send this one when you're back online.";
+
 /** There is no room for another unsent message. Nothing was kept, and nothing else was dropped for it. */
 export class OutboxFullError extends Error {
-  constructor() {
-    super("Too many messages are waiting. Send this one when you're back online.");
+  /** `tooLarge`: it is too long to wait by itself, however few others do. */
+  constructor(readonly tooLarge = false) {
+    super(OUTBOX_FULL);
   }
 }
 
@@ -378,7 +381,7 @@ export function createOutbox(opts: { base: () => string }) {
       mark(item.id, {});
     }).catch((err: unknown) => {
       const problem = problemOf(err);
-      throw problem === 'full' || problem === 'too_large' ? new OutboxFullError() : err;
+      throw problem === 'full' || problem === 'too_large' ? new OutboxFullError(problem === 'too_large') : err;
     });
     void flush();
   }
