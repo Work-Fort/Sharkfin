@@ -6,10 +6,10 @@ import { channelLabelOf } from '../lib/channel-tree';
 import { formatLocalizedTimestamp, formatTimestampForSpeech, formatTimestampTooltip } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { navUrl } from '../lib/nav-history';
-import { parseQuestion } from '../lib/question';
+import { parseQuestion, questionMediaIds } from '../lib/question';
 import { voidEvents } from '../lib/void-events';
 import type { DecisionsStore } from '../stores/decisions';
-import type { RefreshLink } from './attachments';
+import { MessageAttachments, type RefreshLink } from './attachments';
 import { QuestionCard } from './question-card';
 
 interface DecisionsPageProps {
@@ -48,6 +48,11 @@ export function DecisionsPage(props: DecisionsPageProps) {
       // The server lists a card for the reader by identity: it may name them by an earlier username.
       const me = props.currentUsername;
       return q && me && props.store.scope() === 'for_me' && !q.for?.includes(me) ? { ...q, for: [me] } : q;
+    });
+    /** Files outside the card's own pictures and videos, as in the channel. */
+    const listedFiles = createMemo(() => {
+      const shown = questionMediaIds(prompt());
+      return (message().attachments ?? []).filter((a) => !shown.has(a.id));
     });
     const [withdrawing, setWithdrawing] = createSignal(false);
     const [withdrawFailed, setWithdrawFailed] = createSignal(false);
@@ -138,6 +143,15 @@ export function DecisionsPage(props: DecisionsPageProps) {
                 fallback={<div class="sf-msg__text">{message().body}</div>}
               />
             )}
+          </Show>
+          <Show when={listedFiles().length > 0}>
+            <MessageAttachments
+              attachments={listedFiles()}
+              group={`decision-${message().id}`}
+              refreshLink={props.refreshLink}
+              sender={{ name: message().from, type: message().fromType, sentAt: message().sentAt }}
+              onNavigateDeepLink={props.onNavigateDeepLink}
+            />
           </Show>
         </div>
       </div>
