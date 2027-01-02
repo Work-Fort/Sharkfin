@@ -19,6 +19,7 @@ import { MAX_NOTE_BYTES, NOTE_ROWS, clearNote, loadNote, noteLimit, saveNote } f
 import { guardTaps } from '../lib/tap-guard';
 import { domEvent, voidEvents } from '../lib/void-events';
 import { QuestionImage, QuestionVideo, createQuestionGallery } from './attachments';
+import { CardNote, CardOutcome } from './card-parts';
 import { DecisionIcon, isDecisionIcon } from './decision-icon';
 import { MarkdownContent } from './markdown-content';
 import { UNDO_MS, type QuestionCardProps } from './question-card';
@@ -78,9 +79,8 @@ export function DecisionCard(props: QuestionCardProps) {
   const link = createMemo(() => safeActionUrl(props.prompt.header?.actionUrl));
   const showOriginal = () => !response() || expanded();
 
-  // Options that need a note stand first and have a plain border. The one that doesn't is the way forward: green.
+  // Options that need a note stand first. All have a plain border, so that none weighs more than another.
   const ordered = createMemo(() => [...props.prompt.options.filter((o) => o.requiresNote), ...props.prompt.options.filter((o) => !o.requiresNote)]);
-  const isPrimary = (o: PromptOption) => !o.requiresNote && props.prompt.options.length > 1 && props.prompt.options.filter((x) => !x.requiresNote).length === 1;
 
   const mediaIds = createMemo(() => decisionMediaIds(props.prompt, props.attachments), { equals: (a, b) => a.join() === b.join() });
   const gallery = createQuestionGallery(mediaIds, props.refreshLink, () => root.querySelector('dialog[open]') ?? root);
@@ -262,8 +262,12 @@ export function DecisionCard(props: QuestionCardProps) {
     const r = response()!;
     const who = r.responder === props.currentUsername ? 'You' : nameOf(r.responder);
     if (r.withdrawn) return `Withdrawn by ${nameOf(r.responder)}${r.reason ? `: ${r.reason}` : ''}`;
-    const first = r.outcome?.verb ? `${who} ${r.outcome.verb} this.` : `Answered by ${nameOf(r.responder)}: ${labels({ choices: r.choices, otherText: r.otherText })}`;
-    return r.outcome?.detail ? `${first}${r.outcome.verb ? '' : '.'} ${r.outcome.detail}` : first;
+    const answer = labels({ choices: r.choices, otherText: r.otherText });
+    // "sent back" reads "You sent this back"
+    const first = r.outcome?.verb
+      ? `${who} ${r.outcome.verb.replace(/(?: back)?$/, (back) => ` this${back}`)}`
+      : who === 'You' ? `You answered ${answer}` : `Answered by ${who}: ${answer}`;
+    return r.outcome?.detail ? `${first}. ${r.outcome.detail}` : first;
   };
 
   const Title = () => (
@@ -305,12 +309,15 @@ export function DecisionCard(props: QuestionCardProps) {
       <Show
         when={props.prompt.header}
         fallback={
-          // Without a header an answered card still opens its question again.
-          <Show when={response()}>
-            <button type="button" class="sf-decision__toggle" aria-expanded={expanded() ? 'true' : 'false'} onClick={() => setExpanded((v) => !v)}>
-              <span class="sf-decision__title">{props.prompt.question}</span>
-            </button>
-          </Show>
+          <>
+            {props.header}
+            {/* Without a header of its own an answered card still opens its question again. */}
+            <Show when={response()}>
+              <button type="button" class="sf-decision__toggle" aria-expanded={expanded() ? 'true' : 'false'} onClick={() => setExpanded((v) => !v)}>
+                <span class="sf-decision__title">{props.prompt.question}</span>
+              </button>
+            </Show>
+          </>
         }
       >
         <div class="sf-decision__header">
@@ -420,7 +427,7 @@ export function DecisionCard(props: QuestionCardProps) {
                     <For each={ordered()}>
                       {(o) => (
                         <void-button
-                          variant={isPrimary(o) ? 'filled' : 'outline'}
+                          variant="outline"
                           data-option={o.id}
                           disabled={sending()}
                           onClick={() => choose(o.id!)}
@@ -486,15 +493,8 @@ export function DecisionCard(props: QuestionCardProps) {
         <p class="sf-decision__waiting-for">{props.prompt.for?.length ? `Waiting for ${props.prompt.for.map(nameOf).join(', ')}` : 'For any person to answer.'}</p>
       </Show>
       <Show when={response()}>
-        <p class="sf-decision__outcome" role="status" data-tone={response()!.withdrawn || sentBack() ? 'neutral' : 'success'}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d={response()!.withdrawn || sentBack() ? 'M9 14l-4 -4l4 -4M5 10h11a4 4 0 1 1 0 8h-1' : 'M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0M9 12l2 2l4 -4'} />
-          </svg>
-          <span>{outcome()}</span>
-        </p>
-        <Show when={response()!.note}>
-          <p class="sf-decision__given" data-clamped={expanded() ? undefined : 'true'}>{response()!.note}</p>
-        </Show>
+        <CardOutcome tone={response()!.withdrawn ? 'neutral' : sentBack() ? 'danger' : 'success'}>{outcome()}</CardOutcome>
+        <CardNote note={response()!.note} open={expanded()} />
       </Show>
       <Show when={unsent()}>
         <div class="sf-question__unsent" data-unsent-note>

@@ -65,7 +65,7 @@ for (const [where, open] of Object.entries(hosts)) {
     await card(page).evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await page.mouse.wheel(0, -1);
     await page.waitForTimeout(1200);
-    const field = card(page).getByRole('textbox', { name: 'Other' });
+    const field = card(page).getByRole('textbox', { name: 'Or write your own answer' });
     await field.click();
     await field.pressSequentially('maybe next week');
     await expect(field).toBeFocused();
@@ -204,7 +204,7 @@ for (const [where, open] of Object.entries(hosts)) {
     await card(page).evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await page.mouse.wheel(0, -1);
     await page.waitForTimeout(1200);
-    const field = card(page).getByRole('textbox', { name: 'Other' });
+    const field = card(page).getByRole('textbox', { name: 'Or write your own answer' });
     await field.click();
     await field.pressSequentially('maybe next week');
     await caretToOffset(field, 5);

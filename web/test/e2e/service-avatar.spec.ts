@@ -116,11 +116,11 @@ test('a service shows its own icon in a rounded square', async ({ page }) => {
 
   await page.locator('.sf-sidebar__decisions-item:visible').click();
   const card = page.locator('.sf-decisions__item', { hasText: 'Publish the release?' });
-  await expect(card.locator('.sf-decisions__sender-name')).toHaveText('Workflows');
-  await expect(card.locator('.sf-decisions__sender img')).toBeVisible();
+  await expect(card.locator('.sf-card-sender__name')).toHaveText('Workflows');
+  await expect(card.locator('.sf-card-sender img')).toBeVisible();
   await shots(page, 'decisions');
 
   // Without the icon, it has its initials again.
   await avatar('DELETE');
-  await expect(card.locator('.sf-decisions__sender .void-avatar-initials')).toBeVisible();
+  await expect(card.locator('.sf-card-sender .void-avatar-initials')).toBeVisible();
 });

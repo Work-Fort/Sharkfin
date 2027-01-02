@@ -869,7 +869,7 @@ Once a question is answered, the identity that asked it can say what came of it:
 {"response_id":7,"outcome":{"verb":"approved","detail":"The work moved to Build.","steps":[{"label":"Your decision","state":"done"},{"label":"Build","state":"current"}]}}
 ```
 
-- **Shown as** "You approved this. The work moved to Build.", with the responder's name for everybody else. `steps` replace the question's. `verb` has up to 80 bytes, `detail` 500, and at least one of the three is needed.
+- **Shown as** "You approved this. The work moved to Build.", with the responder's name for everybody else. Without a `detail` there is no period: `"sent back"` reads "You sent this back". `steps` replace the question's. `verb` has up to 80 bytes, `detail` 500, and at least one of the three is needed.
 - **Only the asker** may set it: anyone else gets `403`, `prompts.resolvers` and administrators included. An open or withdrawn question gets `409`, and so does a `response_id` (optional; the `id` of the stored answer) that isn't the answer's.
 - **It is for display only.** The answer stays as it was, and `a2ui.responded` isn't sent again. Everyone who can read the channel gets `a2ui.outcome_updated` on `/ws`. The same request again changes and sends nothing. There is no webhook for it.
 - **Clients:** `RESTClient.UpdatePromptOutcome` in Go, `updatePromptOutcome` in TypeScript.

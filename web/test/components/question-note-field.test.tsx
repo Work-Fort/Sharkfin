@@ -47,6 +47,17 @@ async function field(extra: Record<string, unknown>) {
 }
 
 describe('the note field', () => {
+  it('says what it is for while it is empty, also after it is drawn again', async () => {
+    const { surface, input } = await field({});
+    expect(input.placeholder).toBe('Notes');
+    (surface as unknown as { processPayload(p: unknown[]): void }).processPayload([
+      { version: 'v0.9', updateDataModel: { surfaceId: 'agent', path: '/note', value: 'typed' } },
+    ]);
+    await surface.updateComplete;
+    await new Promise((r) => setTimeout(r, 20));
+    expect(surface.querySelector('textarea')!.placeholder).toBe('Notes');
+  });
+
   it('exposes the accessibility label and description set on the TextField', async () => {
     const { input } = await field({ accessibility: { label: 'Notes on the cut', description: 'Enter sends it' } });
     expect(input.getAttribute('aria-label')).toBe('Notes on the cut');
@@ -60,19 +71,19 @@ describe('the note field', () => {
     expect(surface.textContent).toContain('Write a note first.');
   });
 
-  it('grows from 2 to 6 lines, also after it is drawn again', async () => {
+  it('grows from 1 to 6 lines, also after it is drawn again', async () => {
     const { surface } = await field({});
     const rows = () => ['rows', 'max-rows'].map((a) => surface.querySelector('void-textarea')!.getAttribute(a));
-    expect(rows()).toEqual(['2', '6']);
+    expect(rows()).toEqual(['1', '6']);
     (surface as unknown as { processPayload(p: unknown[]): void }).processPayload([
       { version: 'v0.9', updateDataModel: { surfaceId: 'agent', path: '/note', value: 'typed' } },
     ]);
     await surface.updateComplete;
     await vi.waitFor(() => expect(surface.querySelector('textarea')!.value).toBe('typed'));
-    expect(rows()).toEqual(['2', '6']);
+    expect(rows()).toEqual(['1', '6']);
   });
 
-  it('sends on Enter only: not with Shift, and not the Enter that ends an IME composition', async () => {
+  it('sends on Enter and with its arrow: not with Shift, and not the Enter that ends an IME composition', async () => {
     const { surface, input } = await field({});
     const sent: unknown[] = [];
     surface.addEventListener('void-a2ui-submit', (e) => sent.push((e as CustomEvent<{ value: string }>).detail.value));
@@ -87,5 +98,8 @@ describe('the note field', () => {
     expect(sent).toEqual([]);
     expect(press({})).toBe(true);
     expect(sent).toEqual(['one']);
+    input.value = 'two';
+    surface.querySelector<HTMLElement>('[data-note-send]')!.dispatchEvent(new CustomEvent('void-click'));
+    expect(sent).toEqual(['one', 'two']);
   });
 });

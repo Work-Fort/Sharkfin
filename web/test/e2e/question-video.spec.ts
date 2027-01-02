@@ -148,14 +148,14 @@ for (const [shape, clip] of [['16:9', LANDSCAPE], ['9:16', PORTRAIT]] as const) 
     await ready(video);
     // The video sits in the card, not again in the message's file list below it.
     await expect(row(page).locator('.sf-media-player, .sf-attachments void-player')).toHaveCount(0);
-    // Between the question and the option.
+    // The video, then the question and the option.
     const [q, v, approve] = [
-      await card(page).getByText(`Review this cut (${shape})`).first().boundingBox(),
+      await card(page).locator('p[data-a2ui-id="question"]').boundingBox(),
       await video.boundingBox(),
       await card(page).getByRole('button', { name: 'A: Approve', exact: true }).boundingBox(),
     ];
-    expect(v!.y).toBeGreaterThan(q!.y);
-    expect(approve!.y).toBeGreaterThan(v!.y + v!.height - 1);
+    expect(q!.y).toBeGreaterThan(v!.y + v!.height - 1);
+    expect(approve!.y).toBeGreaterThan(q!.y + q!.height - 1);
     // Height capped (20rem = 320px), with the clip's own proportions: no bars, no clipping.
     expect(v!.height).toBeLessThanOrEqual(321);
     expect(Math.abs(v!.width / v!.height - clip.size![0] / clip.size![1])).toBeLessThan(0.05);
@@ -190,7 +190,8 @@ for (const [shape, clip] of [['16:9', LANDSCAPE], ['9:16', PORTRAIT]] as const) 
     await card(page).getByRole('button', { name: 'Send' }).click();
     await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
     await expect(card(page).getByRole('status')).toContainText('Notes: Trim the first second');
-    // The video stays on the answered card.
+    // The video stays on the answered card, once it is opened.
+    await card(page).getByRole('button', { name: 'Details' }).click();
     await expect(card(page).locator('.sf-question__player video')).toHaveCount(1);
   });
 }
@@ -292,6 +293,7 @@ test('options with videos and a picture: one grid, one gallery, inline play neve
   await card(page).getByRole('button', { name: 'Send now' }).click();
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
   await expect(card(page).getByRole('status')).toContainText('B: Tall');
+  await card(page).getByRole('button', { name: 'Details' }).click();
   await expect(grid.locator('void-player video')).toHaveCount(3);
   await shot(page, 'question-video-options-answered');
 });
@@ -430,10 +432,15 @@ test('Insert timestamp: the time at the caret, again later, playback untouched, 
   await ready(video);
   await expect(insertButton(page)).toBeVisible();
 
-  // Same size and look as Send, in the row beside it.
-  const [ts, send] = [await insertButton(page).boundingBox(), await card(page).getByRole('button', { name: 'Send', exact: true }).boundingBox()];
-  expect(ts!.height).toBeCloseTo(send!.height, 0);
-  expect(Math.abs(ts!.y - send!.y)).toBeLessThan(4);
+  // Send sits inside the field, Insert timestamp in the row under it.
+  const [ts, send, own] = [
+    await insertButton(page).boundingBox(),
+    await card(page).getByRole('button', { name: 'Send', exact: true }).boundingBox(),
+    await noteField(page).boundingBox(),
+  ];
+  expect(send!.y).toBeGreaterThanOrEqual(own!.y);
+  expect(send!.y + send!.height).toBeLessThanOrEqual(own!.y + own!.height + 1);
+  expect(ts!.y).toBeGreaterThanOrEqual(own!.y + own!.height - 1);
 
   await noteField(page).fill('cut here, fix');
   await pauseAt(video, 7.9);
@@ -567,6 +574,8 @@ for (const key of ['Enter', 'Space']) {
     await page.keyboard.type(' three four');
     await caretAt(page, 'one 0:05 two three'.length);
     await pauseAt(video, 9);
+    // Past Send, which is inside the field.
+    await page.keyboard.press('Tab');
     await page.keyboard.press('Tab');
     await expect(insertButton(page)).toBeFocused();
     await page.keyboard.press(key);
@@ -593,6 +602,7 @@ test('Insert timestamp by keyboard after a mouse press that was let go elsewhere
   expect((await fieldState(noteField(page))).value).toBe('one two');
 
   await caretAt(page, 3);
+  await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
   await expect(insertButton(page)).toBeFocused();
   await page.keyboard.press('Enter');
@@ -938,7 +948,7 @@ for (const [name, width, height] of [['desktop', 1280, 860], ['phone', 390, 800]
     await expect.poll(async () => (await fieldSize(field)).scrolls).toBe(true);
     expect(Math.abs((await fieldSize(field)).height - six.height), 'stops growing at six lines').toBeLessThan(2);
     await noOverflow(page, `${name} long note`);
-    // Insert timestamp and Send share a row under it.
+    // Insert timestamp is in a row under it, and Send inside it, at its end.
     const buttons = async (scope: Locator) => [
       (await scope.getByRole('button', { name: 'Insert timestamp' }).boundingBox())!,
       (await scope.getByRole('button', { name: 'Send', exact: true }).boundingBox())!,
@@ -947,9 +957,10 @@ for (const [name, width, height] of [['desktop', 1280, 860], ['phone', 390, 800]
     // the two positions could be read on either side of that scroll.
     const rowOffset = async () => {
       const [ts, send] = await buttons(card(page));
-      return Math.abs(ts!.y - send!.y);
+      return ts!.y - (send!.y + send!.height);
     };
-    await expect.poll(rowOffset, 'card buttons on one row').toBeLessThan(4);
+    await expect.poll(rowOffset, 'Insert timestamp just under Send').toBeGreaterThanOrEqual(0);
+    await expect.poll(rowOffset, 'Insert timestamp just under Send').toBeLessThan(24);
     await shot(page, `note-long-${name}`);
 
     await card(page).getByRole('button', { name: /Expand/ }).click();
