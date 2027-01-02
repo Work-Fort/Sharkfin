@@ -5,6 +5,7 @@ import { render } from '@solidjs/web';
 import { SoundToggleButton } from '../../src/components/sound-toggle';
 import { resetSoundStateForTests, setSoundEnabled, soundEnabled, toggleSound } from '../../src/lib/sound';
 import { fakeSoundBridge } from '../helpers';
+import { readPreferences, resetPagePreferences } from '../../src/lib/preferences';
 
 function renderInto(component: () => any) {
   const container = document.createElement('div');
@@ -27,22 +28,14 @@ function dispatchHostMuted(muted: boolean) {
 }
 
 describe('SoundToggleButton', () => {
-  const storage = new Map<string, string>();
-
   beforeEach(() => {
-    storage.clear();
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => storage.get(k) ?? null,
-      setItem: (k: string, v: string) => void storage.set(k, v),
-      removeItem: (k: string) => void storage.delete(k),
-    });
+    resetPagePreferences();
     resetSoundStateForTests();
     delete (window as { AudioContext?: unknown }).AudioContext;
   });
 
   afterEach(() => {
     setHostMuted(undefined);
-    vi.unstubAllGlobals();
   });
 
   it('renders sound state and emits onToggle on void-click', () => {
@@ -86,7 +79,7 @@ describe('SoundToggleButton', () => {
     btn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     expect(onToggle).not.toHaveBeenCalled();
     expect(soundEnabled()).toBe(true);
-    expect(storage.has('sharkfin:sound')).toBe(false);
+    expect(readPreferences().sound).toBeUndefined();
     dispose();
   });
 

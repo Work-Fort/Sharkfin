@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flush } from 'solid-js';
-
-const KEY = 'sharkfin:image-size';
-let store: Map<string, string>;
+import { fakePreferences } from '../helpers';
 
 async function load() {
   vi.resetModules();
@@ -11,24 +9,18 @@ async function load() {
 }
 
 describe('image size', () => {
-  beforeEach(() => {
-    store = new Map();
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => void store.set(k, v),
-    });
-  });
   afterEach(() => {
-    vi.unstubAllGlobals();
+    delete window.__WORKFORT_PREFERENCES__;
   });
 
   it('is medium until set, and for anything unknown', async () => {
     expect((await load()).imageSize()).toBe('medium');
-    store.set(KEY, 'enormous');
+    window.__WORKFORT_PREFERENCES__ = fakePreferences({ imageSize: 'enormous' }).bridge;
     expect((await load()).imageSize()).toBe('medium');
   });
 
-  it('keeps the size on the device', async () => {
+  it("is kept in the user's preferences", async () => {
+    window.__WORKFORT_PREFERENCES__ = fakePreferences({}).bridge;
     const first = await load();
     first.setImageSize('large');
     flush();
@@ -36,23 +28,23 @@ describe('image size', () => {
     expect((await load()).imageSize()).toBe('large');
   });
 
-  it('follows the other windows', async () => {
+  it('follows the other windows and devices', async () => {
+    const prefs = fakePreferences({});
+    window.__WORKFORT_PREFERENCES__ = prefs.bridge;
     const { imageSize } = await load();
-    store.set(KEY, 'small');
-    window.dispatchEvent(new StorageEvent('storage', { key: 'sharkfin:sound' }));
-    expect(imageSize()).toBe('medium');
-    window.dispatchEvent(new StorageEvent('storage', { key: KEY }));
+    prefs.set({ imageSize: 'small' });
+    flush();
     expect(imageSize()).toBe('small');
-    store.clear();
-    window.dispatchEvent(new StorageEvent('storage', { key: null }));
+    prefs.set({ imageSize: null });
+    flush();
     expect(imageSize()).toBe('medium');
   });
 
-  it('works without storage', async () => {
-    vi.stubGlobal('localStorage', undefined);
+  it('works without a host, until the page is closed', async () => {
     const { imageSize, setImageSize } = await load();
     setImageSize('small');
     flush();
     expect(imageSize()).toBe('small');
+    expect((await load()).imageSize()).toBe('medium');
   });
 });

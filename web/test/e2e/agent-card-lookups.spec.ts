@@ -9,6 +9,7 @@ import { build } from 'vite';
 import WebSocket from 'ws';
 import { getConfig } from './scope-host';
 import { request } from './files';
+import { installPreferences } from './host-bridges';
 
 const SHOTS = process.env.AGENT_CARD_SHOTS_DIR;
 const tokens = () => getConfig().askTokens[test.info().project.name]!;
@@ -112,7 +113,7 @@ function sentLookups(page: Page): string[] {
 async function openCard(page: Page, opts: { q?: string; live?: boolean; as?: 'answerer' | 'bystander'; for?: string[] } = {}) {
   const channel = await newChannel();
   const { seq } = await request('send_message', { channel, ...card(opts.q), ...(opts.for ? { for: opts.for } : {}) }, tokens().asker);
-  if (opts.live) await page.addInitScript(() => localStorage.setItem('sharkfin:live-search', 'on'));
+  await installPreferences(page, { liveSearch: Boolean(opts.live) });
   const sent = sentLookups(page);
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${tokens()[opts.as ?? 'answerer']}` });
   await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=${channel}`);

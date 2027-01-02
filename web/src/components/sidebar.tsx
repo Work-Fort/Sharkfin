@@ -7,8 +7,6 @@ import {
   channelLabel,
   channelLabelWithName,
   channelShortName,
-  loadCollapsedParents,
-  saveCollapsedParents,
   type ChannelTreeNode,
 } from '../lib/channel-tree';
 import { initialsFor } from '../lib/date';
@@ -35,6 +33,7 @@ import {
   unreadLookup,
 } from '../lib/channel-rank';
 import { needsTeamSections, ownTeamIds, reuseNodes, sameItems, sumUnreads, teamKeyOf } from '../lib/team-sections';
+import { isCollapsed, toggleCollapsed } from '../stores/collapsed-channels';
 import { showSectionOf } from '../stores/team-sections';
 import type { SidebarOrderStore } from '../stores/sidebar-order';
 import { voidEvents } from '../lib/void-events';
@@ -140,7 +139,6 @@ export function ChannelSidebar(props: SidebarProps) {
   const canDmOpen = createMemo(() => !props.can || props.can('dm_open'));
   const [searchTerm, setSearchTerm] = createSignal('');
   const [activeTab, setActiveTab] = createSignal<'channels' | 'dms'>('channels');
-  const [collapsedParents, setCollapsedParents] = createSignal<Set<string>>(loadCollapsedParents());
 
   // Follow the active conversation to its tab once. List updates (a star, say)
   // must not pull the user off the tab they are browsing.
@@ -288,19 +286,6 @@ export function ChannelSidebar(props: SidebarProps) {
     showTeamSections() ? [] : reuseNodes(last, rankChannelTree(buildChannelTree(remaining(), searchTerm()))),
   );
 
-  function toggleParentCollapsed(parentName: string) {
-    setCollapsedParents((prev) => {
-      const next = new Set(prev);
-      if (next.has(parentName)) {
-        next.delete(parentName);
-      } else {
-        next.add(parentName);
-      }
-      saveCollapsedParents(next);
-      return next;
-    });
-  }
-
   const listedDms = createMemo(() => {
     const term = searchTerm().toLowerCase();
     const matching = term
@@ -443,7 +428,7 @@ export function ChannelSidebar(props: SidebarProps) {
     const isExpanded = createMemo(
       () =>
         hasChildren() &&
-        (node().autoExpand || hasActiveChild() || !collapsedParents().has(ch.name)),
+        (node().autoExpand || hasActiveChild() || !isCollapsed(ch)),
     );
     const rankedChildren = createMemo(() => rankChildren(children(), props.order?.childOrder), { equals: sameItems });
     const childUnread = createMemo(() => sumUnreads(children(), unreadMap()));
@@ -453,7 +438,7 @@ export function ChannelSidebar(props: SidebarProps) {
         <Chevron
           expanded={isExpanded()}
           label={`sub-channels for #${ch.name}`}
-          onToggle={() => toggleParentCollapsed(ch.name)}
+          onToggle={() => toggleCollapsed(ch)}
         />
       </Show>
     );

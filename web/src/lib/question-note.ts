@@ -41,7 +41,7 @@ export const isSendKey = (e: KeyboardEvent): boolean => e.key === 'Enter' && !e.
 
 const KEY_PREFIX = 'question-note:';
 
-/** The unsent note of a question message (per message, in sessionStorage as the channel drafts are). */
+/** The unsent note of a question message (per message, kept as the channel drafts are). */
 export const loadNote = (messageId: number | undefined): string => (messageId == null ? '' : loadDraft(KEY_PREFIX + messageId));
 export const saveNote = (messageId: number | undefined, text: string): void => {
   if (messageId != null) saveDraft(KEY_PREFIX + messageId, text);

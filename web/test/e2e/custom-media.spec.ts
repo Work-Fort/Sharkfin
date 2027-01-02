@@ -3,6 +3,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { fixture, request } from './files';
 import { getConfig } from './scope-host';
+import { installPreferences } from './host-bridges';
 
 const browser = () => test.info().project.name;
 const manager = () => getConfig().superAdminToken;
@@ -63,6 +64,7 @@ const expectLoaded = (img: Locator) =>
 const search = (picker: Locator) => picker.locator('input[type="search"]');
 
 test('sends a picked emoji and a sticker, and leaves a typed name as text', async ({ page }) => {
+  await installPreferences(page);
   const star = await upload('star', 'emoji-star.webp');
   const rocket = await upload('rocket', 'sticker-rocket.webp', 'STICKER');
   await open(page);

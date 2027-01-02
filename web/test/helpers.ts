@@ -79,14 +79,29 @@ export function flushPromises(): Promise<void> {
   );
 }
 
-/** A stand-in for Scope's window.__WORKFORT_PREFERENCES__ holding the "sharkfin" namespace. */
+/** RFC 7396, as Scope merges preferences. */
+function mergePatch(target: unknown, patch: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...(target as Record<string, unknown> | undefined) };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) delete out[key];
+    else out[key] = typeof value === 'object' && !Array.isArray(value) ? mergePatch(out[key], value as Record<string, unknown>) : value;
+  }
+  return out;
+}
+
+/**
+ * A stand-in for Scope's window.__WORKFORT_PREFERENCES__ holding the "sharkfin" namespace. Like Scope's, it refuses a
+ * change that would make it larger than 16 KiB.
+ */
 export function fakePreferences(initial: Record<string, unknown>) {
   let value = initial;
   const callbacks = new Set<(value: Record<string, unknown>) => void>();
   const patches: unknown[][] = [];
   /** Changes keys as another session would. */
   const set = (partial: Record<string, unknown>) => {
-    value = { ...value, ...partial };
+    const next = mergePatch(value, partial);
+    if (new TextEncoder().encode(JSON.stringify(next)).length > 16 * 1024) throw new RangeError('over 16 KiB');
+    value = next;
     for (const cb of [...callbacks]) cb({ ...value });
   };
   const bridge = {
@@ -101,7 +116,64 @@ export function fakePreferences(initial: Record<string, unknown>) {
       return () => void callbacks.delete(cb);
     },
   };
-  return { bridge, patches, set };
+  return { bridge, patches, set, value: () => value };
+}
+
+/** A stand-in for window.__WORKFORT_OUTBOX__ of the WorkFort apps. What it holds survives a new page (`createOutbox`). */
+export function fakeOutboxHost() {
+  let rows: { id: string; payload: unknown; created_at: string }[] = [];
+  let controller = new AbortController();
+  const refusals: string[] = [];
+  const problem = (code: string) => Object.assign(new Error(`outbox: ${code}`), { name: 'OutboxError', code });
+  const calls: string[] = [];
+  let failing = 0;
+  const bridge = {
+    version: 1 as const,
+    open: async (service: string) => {
+      calls.push(`open ${service}`);
+      if (refusals[0] === 'signed_out') throw problem(refusals.shift()!);
+      const { signal } = controller;
+      const turn = async (call: string) => {
+        calls.push(call);
+        await Promise.resolve();
+        signal.throwIfAborted();
+      };
+      return {
+        signal,
+        items: async () => {
+          await turn('items');
+          return structuredClone(rows);
+        },
+        put: async (id: string, payload: unknown) => {
+          await turn(`put ${id}`);
+          if (refusals.length > 0) throw problem(refusals.shift()!);
+          const old = rows.find((r) => r.id === id);
+          if (old && JSON.stringify(old.payload) !== JSON.stringify(payload)) throw problem('conflict');
+          if (!old) rows.push({ id, payload: structuredClone(payload), created_at: '2026-01-01T00:00:00Z' });
+        },
+        remove: async (id: string) => {
+          await turn(`remove ${id}`);
+          if (failing-- > 0) throw new Error('the disk is busy');
+          rows = rows.filter((r) => r.id !== id);
+        },
+      };
+    },
+  };
+  return {
+    bridge,
+    calls,
+    rows: () => rows,
+    failRemovals: (count: number) => void (failing = count),
+    /** The next change is refused with this code. */
+    refuse: (code: string) => void refusals.push(code),
+    /** The user deleted the items, or signed in as somebody else. */
+    wipe: () => {
+      rows = [];
+      const old = controller;
+      controller = new AbortController();
+      old.abort(problem('stale'));
+    },
+  };
 }
 
 /**

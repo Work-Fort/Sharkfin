@@ -5,6 +5,9 @@ import { mkdirSync } from 'fs';
 import { getConfig } from './scope-host';
 import { fixture, png, request, type TestFile } from './files';
 import { LONG_VIDEO, STEP, expectPaused, focusedIn, loaded, pauseAt, position, pressPlay } from './seek-keys';
+import { installPreferences, savedDrafts } from './host-bridges';
+
+test.beforeEach(({ page }) => installPreferences(page));
 
 const tokens = () => getConfig().askVideoTokens[test.info().project.name]!;
 const SHOTS = process.env.QUESTION_SHOTS_DIR;
@@ -479,7 +482,7 @@ test('Insert timestamp: the time at the caret, again later, playback untouched, 
   await expect(card(page).getByRole('status')).toContainText(`Notes: ${sent}`);
   // Answered: nothing left to insert into, and no draft kept.
   await expect(insertButton(page)).toHaveCount(0);
-  expect(await page.evaluate(() => sessionStorage.getItem('sharkfin:drafts') ?? '')).not.toContain('0:07');
+  expect(JSON.stringify(await savedDrafts(page))).not.toContain('0:07');
 });
 
 test('Insert timestamp: a selection is replaced, an unfocused field is appended to', async ({ page }) => {
@@ -650,7 +653,7 @@ test('the note draft survives a reload and a failed send, and goes once the answ
   // Accepted: cleared.
   await card(page).getByRole('button', { name: 'Send', exact: true }).click();
   await expect(card(page)).toHaveAttribute('data-question-state', 'answered');
-  expect(await page.evaluate(() => sessionStorage.getItem('sharkfin:drafts') ?? '')).not.toContain('too slow at');
+  expect(JSON.stringify(await savedDrafts(page))).not.toContain('too slow at');
 });
 
 test('the viewer shares the note with the card; typing there does not play, seek or browse', async ({ page }) => {
@@ -876,7 +879,7 @@ test('someone else answered first: the unsent note stays visible and copyable, l
   const unsent = card(page).locator('[data-unsent-note]');
   await expect(unsent).toContainText('not sent');
   await expect(unsent.locator('textarea')).toHaveValue('my careful note at 0:42');
-  expect(await page.evaluate(() => sessionStorage.getItem('sharkfin:drafts') ?? '')).toContain('my careful note');
+  expect(JSON.stringify(await savedDrafts(page))).toContain('my careful note');
 });
 
 test('a send that loses the race keeps the note too', async ({ page }) => {

@@ -58,8 +58,8 @@ export function ensureSessionIdentity(): Promise<string> {
 }
 
 /** Asks the server again who is signed in; '' if it can't tell. Leaves the cached identity alone. */
-export async function fetchSessionUsername(): Promise<string> {
-  const res = await fetch(`${getApiBaseUrl()}/api/v1/auth/session`, { credentials: 'same-origin' });
+export async function fetchSessionUsername(signal?: AbortSignal): Promise<string> {
+  const res = await fetch(`${getApiBaseUrl()}/api/v1/auth/session`, { credentials: 'same-origin', signal });
   if (!res.ok) return '';
   return ((await res.json()) as SessionResponse).identity?.username ?? '';
 }

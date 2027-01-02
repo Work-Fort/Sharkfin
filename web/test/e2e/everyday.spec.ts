@@ -7,6 +7,9 @@ import WebSocket from 'ws';
 import { routeUntilClosed } from './route';
 import { getConfig, openScopeHost } from './scope-host';
 import { chimes, installChimeCounter } from './chime-counter';
+import { installPreferences } from './host-bridges';
+
+test.beforeEach(({ page }) => installPreferences(page));
 
 const browser = () => test.info().project.name;
 const tokens = () => getConfig().everydayTokens[browser()]!;

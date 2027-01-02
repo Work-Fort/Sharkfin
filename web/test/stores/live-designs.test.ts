@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRoot, createSignal, flush } from 'solid-js';
 import type { LiveDesignSession, SharkfinClient } from '@workfort/sharkfin-client';
 import { createLiveDesignStore } from '../../src/stores/live-designs';
@@ -12,7 +12,6 @@ const design = (over: Partial<LiveDesignSession> = {}): LiveDesignSession => ({
 
 let dispose = () => {};
 afterEach(() => dispose());
-beforeEach(() => sessionStorage.clear());
 
 function setup(lists: Record<string, LiveDesignSession[]>) {
   const listeners = new Map<string, (data?: unknown) => void>();

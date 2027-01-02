@@ -4,7 +4,7 @@ import type { JSX } from '@solidjs/web';
 import type { Channel, CustomMediaAsset, Handle, User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
 import { formatPastedPermalink } from '../lib/deeplink';
-import { clearDraft, loadDraft, loadDraftEmojis, restoredDraft, saveDraft, saveDraftEmojis } from '../lib/drafts';
+import { clearDraft, draftsChanged, loadDraft, loadDraftEmojis, restoredDraft, saveDraft, saveDraftEmojis } from '../lib/drafts';
 import { forgetCaret, recordedCaret, rememberCaret } from '../lib/caret-memory';
 import {
   applyCompletion,
@@ -130,6 +130,8 @@ export function InputBar(props: InputBarProps) {
   let draft = '';
   /** props.channel as of the last channel change, for effect callbacks (which don't track what they read). */
   let activeChannel = '';
+  /** The text last taken from the saved draft: the message box has another once the reader typed in it. */
+  let savedText = '';
   /** The custom emojis picked into the text, which `pickedIn` was when they were last placed. Typed `:names:` are only text. */
   let picked: PickedEmoji[] = [];
   let pickedIn = '';
@@ -545,6 +547,7 @@ export function InputBar(props: InputBarProps) {
       // The emoji picker was in the previous channel's element.
       setEmojiOpen(false);
       const saved = ch ? loadDraft(ch) : '';
+      savedText = saved;
       const caret = ch ? recordedCaret(ch, saved) : null;
       loadPicked(saved);
       applyComposeValue(saved);
@@ -566,6 +569,21 @@ export function InputBar(props: InputBarProps) {
       lastSelection = null;
       setTrigger(null);
       const text = loadDraft(activeChannel);
+      loadPicked(text);
+      applyComposeValue(text);
+    },
+    { defer: true },
+  );
+
+  // The draft was changed on another device: show that, unless the reader has typed here.
+  createEffect(
+    draftsChanged,
+    () => {
+      const text = activeChannel ? loadDraft(activeChannel) : '';
+      if (text === draft || (draft !== '' && draft !== savedText)) return;
+      savedText = text;
+      lastSelection = null;
+      setTrigger(null);
       loadPicked(text);
       applyComposeValue(text);
     },

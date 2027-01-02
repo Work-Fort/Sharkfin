@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { flush } from 'solid-js';
+import { afterEach } from 'vitest';
+import { installStorageTrap, takeStorageUses } from './storage-trap';
+
+installStorageTrap();
+afterEach(() => {
+  const uses = takeStorageUses();
+  if (uses.length > 0) throw new Error(`Browser storage was used:\n${uses.join('\n')}`);
+});
 
 // Solid 2 applies writes on the next microtask. A browser runs that microtask
 // checkpoint as soon as a user-initiated event's listeners return, before anything

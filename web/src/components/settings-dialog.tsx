@@ -844,7 +844,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
               <void-row>
                 <void-row-text>
                   <span>Image size</span>
-                  <span data-void-type="caption">How large images are in messages, on this device.</span>
+                  <span data-void-type="caption">How large images are in messages.</span>
                 </void-row-text>
                 <void-segmented-control
                   aria-label="Image size"

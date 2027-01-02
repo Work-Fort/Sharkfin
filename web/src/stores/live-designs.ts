@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createEffect, createMemo, createSignal, onCleanup, type Accessor } from 'solid-js';
 import type { LiveDesignChanged, LiveDesignSession, SharkfinClient } from '@workfort/sharkfin-client';
-import { loadOpenDesigns, saveOpenDesigns, sortDesigns, supersedesDesign, type DesignFile } from '../lib/live-design';
+import { sortDesigns, supersedesDesign, type DesignFile } from '../lib/live-design';
 
 /**
  * The live designs of the channels on show, and which of them each channel's pane shows. A pane opens only when the
@@ -9,7 +9,8 @@ import { loadOpenDesigns, saveOpenDesigns, sortDesigns, supersedesDesign, type D
  */
 export function createLiveDesignStore(client: SharkfinClient, activeChannel: Accessor<string>, connected: Accessor<boolean>) {
   const [designs, setDesigns] = createSignal<ReadonlyMap<string, LiveDesignSession>>(new Map());
-  const [open, setOpen] = createSignal<ReadonlyMap<string, string>>(loadOpenDesigns());
+  /** Which design is open in each channel (by UUID), until the page is closed. */
+  const [open, setOpen] = createSignal<ReadonlyMap<string, string>>(new Map());
   /** Types of the designs' files by attachment ID. An attachment never changes. */
   const [files, setFiles] = createSignal<ReadonlyMap<string, DesignFile>>(new Map());
   const asked = new Set<string>();
@@ -67,7 +68,6 @@ export function createLiveDesignStore(client: SharkfinClient, activeChannel: Acc
     setOpen((prev) => {
       const next = new Map(prev);
       change(next);
-      saveOpenDesigns(next);
       return next;
     });
   }

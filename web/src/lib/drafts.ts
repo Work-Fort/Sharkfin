@@ -1,78 +1,97 @@
 // SPDX-License-Identifier: Apache-2.0
+// Unsent text, by channel (and by question, see question-note.ts). It is kept in the user's preferences, so that it
+// survives a reload and follows them to another device.
 import { createSignal } from 'solid-js';
 import { pickedFromSpans, type CustomSend, type PickedEmoji } from './custom-media';
+import { MAX_BYTES, hasHostPreferences, jsonBytes, patchPreferences, readPreferences, watchPreference } from './preferences';
+import { setKeptInPage } from './rollout';
 
-const DRAFTS_STORAGE_KEY = 'sharkfin:drafts';
 const MAX_DRAFTS = 50;
 
-const memoryDrafts = new Map<string, string>();
-let hydrated = false;
-
-function readStorage(): void {
-  if (hydrated || typeof sessionStorage === 'undefined') {
-    hydrated = true;
-    return;
-  }
-  hydrated = true;
-  try {
-    const raw = sessionStorage.getItem(DRAFTS_STORAGE_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw) as unknown;
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return;
-    for (const [k, v] of Object.entries(parsed)) {
-      if (typeof v === 'string' && v.length > 0) {
-        memoryDrafts.set(k, v);
-      }
-    }
-  } catch {
-    // Ignore storage access or malformed JSON errors.
-  }
+interface Draft {
+  text: string;
+  /** When it was last changed, in milliseconds since 1970. */
+  at: number;
 }
 
-function writeStorage(): void {
-  if (typeof sessionStorage === 'undefined') return;
-  try {
-    if (memoryDrafts.size === 0) {
-      sessionStorage.removeItem(DRAFTS_STORAGE_KEY);
-      return;
-    }
-    const entries = Array.from(memoryDrafts.entries()).slice(-MAX_DRAFTS);
-    sessionStorage.setItem(DRAFTS_STORAGE_KEY, JSON.stringify(Object.fromEntries(entries)));
-  } catch {
-    // Ignore storage quota / security errors.
-  }
+/** Drafts that the preferences have no room for. They last until the page is closed. */
+const pageDrafts = new Map<string, Draft>();
+
+function savedDrafts(): Map<string, Draft> {
+  const { drafts } = readPreferences();
+  if (typeof drafts !== 'object' || drafts === null) return new Map();
+  return new Map(
+    Object.entries(drafts as Record<string, Partial<Draft> | null>).filter(
+      (e): e is [string, Draft] => typeof e[1]?.text === 'string' && e[1].text !== '' && typeof e[1].at === 'number',
+    ),
+  );
+}
+
+const noteKept = () => setKeptInPage('drafts', pageDrafts.size > 0 || (!hasHostPreferences() && savedDrafts().size > 0));
+
+function keepInPage(channel: string, draft: Draft): void {
+  pageDrafts.delete(channel);
+  pageDrafts.set(channel, draft);
+  if (pageDrafts.size > MAX_DRAFTS) pageDrafts.delete(pageDrafts.keys().next().value!);
 }
 
 export function loadDraft(channel: string): string {
   if (!channel) return '';
-  readStorage();
-  return memoryDrafts.get(channel) ?? '';
+  const here = pageDrafts.get(channel);
+  const saved = savedDrafts().get(channel);
+  return (here && !(saved && saved.at > here.at) ? here : saved)?.text ?? '';
 }
 
 export function saveDraft(channel: string, body: string): void {
   if (!channel) return;
-  readStorage();
   if (!body) {
-    memoryDrafts.delete(channel);
-  } else {
-    memoryDrafts.delete(channel);
-    memoryDrafts.set(channel, body);
-    while (memoryDrafts.size > MAX_DRAFTS) {
-      const oldestKey = memoryDrafts.keys().next().value;
-      if (oldestKey === undefined) break;
-      memoryDrafts.delete(oldestKey);
-    }
+    clearDraft(channel);
+    return;
   }
-  writeStorage();
+  const saved = savedDrafts();
+  const had = saved.delete(channel);
+  const draft: Draft = { text: body, at: Date.now() };
+  const size = (key: string, d: Draft) => jsonBytes({ [key]: d });
+  let room = MAX_BYTES.drafts - size(channel, draft);
+  if (room < 0) {
+    // Too long to be saved. What was saved of it is out of date.
+    keepInPage(channel, draft);
+    if (had) patchPreferences({ drafts: { [channel]: null } });
+    noteKept();
+    return;
+  }
+  const change: Record<string, Draft | null> = { [channel]: draft };
+  let count = 1;
+  for (const [key, d] of [...saved].sort(([, a], [, b]) => b.at - a.at)) {
+    const bytes = size(key, d);
+    if (bytes <= room && count < MAX_DRAFTS) {
+      room -= bytes;
+      count++;
+      continue;
+    }
+    // The newer ones take its room.
+    change[key] = null;
+    keepInPage(key, d);
+  }
+  patchPreferences({ drafts: change });
+  // The host can refuse it.
+  if (savedDrafts().get(channel)?.text === body) pageDrafts.delete(channel);
+  else keepInPage(channel, draft);
+  noteKept();
 }
 
 export function clearDraft(channel: string): void {
   if (!channel) return;
-  readStorage();
-  if (memoryDrafts.delete(channel)) {
-    writeStorage();
-  }
+  pageDrafts.delete(channel);
+  if (savedDrafts().has(channel)) patchPreferences({ drafts: { [channel]: null } });
+  noteKept();
 }
+
+const [draftsChanged, setDraftsChanged] = createSignal(0);
+watchPreference('drafts', () => setDraftsChanged((n) => n + 1));
+
+/** Counts the changes of the saved drafts, here or on another device. */
+export { draftsChanged };
 
 /** The picked emojis of a draft, with the text they belong to: they mean nothing in any other. Kept for this page only. */
 const draftEmojis = new Map<string, { body: string; picked: PickedEmoji[] }>();
@@ -107,15 +126,10 @@ export function restoreDraft(channel: string, body: string, spans?: CustomSend['
   setRestoredDraft({ channel });
 }
 
+/** Forgets all drafts (tests). */
 export function resetDrafts(): void {
-  memoryDrafts.clear();
+  pageDrafts.clear();
   draftEmojis.clear();
-  hydrated = false;
-  if (typeof sessionStorage !== 'undefined') {
-    try {
-      sessionStorage.removeItem(DRAFTS_STORAGE_KEY);
-    } catch {
-      // Ignore storage access failures.
-    }
-  }
+  patchPreferences({ drafts: null });
+  noteKept();
 }

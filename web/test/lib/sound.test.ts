@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { flush } from 'solid-js';
+import { readPreferences, resetPagePreferences } from '../../src/lib/preferences';
 import {
   initSoundUnlock,
   isAndroidShell,
@@ -92,20 +93,8 @@ async function flushMicrotasks() {
 }
 
 describe('sound synthesizer & classifier', () => {
-  const storageMap = new Map<string, string>();
-  const mockStorage = {
-    getItem: (k: string) => storageMap.get(k) ?? null,
-    setItem: (k: string, v: string) => {
-      storageMap.set(k, v);
-    },
-    removeItem: (k: string) => {
-      storageMap.delete(k);
-    },
-  };
-
   beforeEach(() => {
-    storageMap.clear();
-    vi.stubGlobal('localStorage', mockStorage);
+    resetPagePreferences();
     resetSoundStateForTests();
     delete (window as { WorkFortAndroid?: unknown }).WorkFortAndroid;
     delete (window as { AudioContext?: unknown }).AudioContext;
@@ -118,7 +107,6 @@ describe('sound synthesizer & classifier', () => {
     vi.unstubAllGlobals();
     delete (window as { WorkFortAndroid?: unknown }).WorkFortAndroid;
     delete (window as { AudioContext?: unknown }).AudioContext;
-    storageMap.clear();
   });
 
   it('classifies messages according to mentions, DMs, membership, and notifyLevel', () => {
@@ -243,14 +231,14 @@ describe('sound synthesizer & classifier', () => {
     setSoundEnabled(false);
     flush();
     expect(soundEnabled()).toBe(false);
-    expect(localStorage.getItem('sharkfin:sound')).toBe('off');
+    expect(readPreferences().sound).toBe(false);
     expect(playNotificationSound('message')).toBe(false);
 
     // Enabling via toggleSound plays a preview mention chime.
     expect(toggleSound()).toBe(true);
     flush();
     expect(soundEnabled()).toBe(true);
-    expect(localStorage.getItem('sharkfin:sound')).toBe('on');
+    expect(readPreferences().sound).toBe(true);
     expect(oscillators.length).toBeGreaterThan(0);
 
     // Inside Android WebView, web playback stays completely muted even if forced.
@@ -268,7 +256,7 @@ describe('sound synthesizer & classifier', () => {
     expect(playNotificationSound('message')).toBe(false);
     flush();
     expect(soundEnabled()).toBe(false);
-    expect(localStorage.getItem('sharkfin:sound')).toBe('off');
+    expect(readPreferences().sound).toBe(false);
   });
 
   it('ignores body mentions when the sender supplied an explicit list', () => {
@@ -576,7 +564,7 @@ describe('sound synthesizer & classifier', () => {
       expect(oscillators).toHaveLength(9);
     });
 
-    it('toggling does nothing while Scope is muted: no change, no preview chime, storage untouched', () => {
+    it('toggling does nothing while Scope is muted: no change, no preview chime, preferences untouched', () => {
       const { oscillators } = installAudio();
       setSoundEnabled(false);
       setMuted(true);
@@ -587,7 +575,7 @@ describe('sound synthesizer & classifier', () => {
         expect(toggleSound()).toBe(false);
         flush();
         expect(soundEnabled()).toBe(false);
-        expect(localStorage.getItem('sharkfin:sound')).toBe('off');
+        expect(readPreferences().sound).toBe(false);
         expect(oscillators).toHaveLength(0);
       } finally {
         release();
@@ -634,7 +622,7 @@ describe('sound synthesizer & classifier', () => {
         setMuted(false);
         window.dispatchEvent(new CustomEvent('workfort:notifications-muted', { detail: { muted: false } }));
         expect(toggleSound()).toBe(true);
-        expect(localStorage.getItem('sharkfin:sound')).toBe('on');
+        expect(readPreferences().sound).toBe(true);
         expect(oscillators.length).toBeGreaterThan(0);
       } finally {
         release();

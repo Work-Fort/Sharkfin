@@ -3,6 +3,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { fixture, imageLoaded, png, post, request, type TestFile } from './files';
 import { routeUntilClosed } from './route';
 import { getConfig, openScopeHost, type HostOptions } from './scope-host';
+import { chatStorage, installPreferences } from './host-bridges';
 
 const SIZES = {
   small: { share: 0.25, narrowShare: 0.45, least: 12, tall: 0.2 },
@@ -230,7 +231,8 @@ test('reserves the space before an image has loaded, at every size', async ({ pa
   }
 });
 
-test('remembers the size on this device, and falls back to medium', async ({ page }) => {
+test('remembers the size, and falls back to medium', async ({ page }) => {
+  await installPreferences(page);
   await openStandalone(page);
   const list = page.locator('.sf-messages');
   await expect(list).toHaveAttribute('data-image-size', 'medium');
@@ -240,12 +242,17 @@ test('remembers the size on this device, and falls back to medium', async ({ pag
   await expect(list).toHaveAttribute('data-image-size', 'large');
   await settings(page).click();
   await expect(page.getByRole('radio', { name: 'Large' })).toBeChecked();
-  await page.evaluate(() => localStorage.setItem('sharkfin:image-size', 'enormous'));
+  expect(await chatStorage(page)).toEqual([]);
+  await page.evaluate(() => {
+    const w = window as unknown as { __WORKFORT_PREFERENCES__: { patch(ns: string, v: object): Promise<void> } };
+    return w.__WORKFORT_PREFERENCES__.patch('sharkfin', { imageSize: 'enormous' });
+  });
   await page.reload();
   await expect(list).toHaveAttribute('data-image-size', 'medium');
 });
 
 test('changes the size in every open window at once', async ({ page, context }) => {
+  await installPreferences(context);
   const other = await context.newPage();
   await openStandalone(page);
   await openStandalone(other);

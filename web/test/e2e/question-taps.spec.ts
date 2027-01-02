@@ -4,6 +4,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { getConfig } from './scope-host';
 import { request } from './files';
+import { installPreferences } from './host-bridges';
 
 test.use({ viewport: { width: 390, height: 780 }, hasTouch: true });
 
@@ -148,6 +149,7 @@ test('while an answer waits the note and its Send are off, and Enter in the note
 });
 
 test('a tap on an option with unsent text in Other sends nothing and keeps the text', async ({ page }) => {
+  await installPreferences(page);
   const { channel } = await asked();
   const sent = await open(page, channel);
   const note = card(page).getByRole('textbox', { name: 'Or write your own answer' });

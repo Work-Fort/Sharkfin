@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { createMockClient, flushPromises } from '../helpers';
+import { flush } from 'solid-js';
+import { clearDraft, resetDrafts, saveDraft } from '../../src/lib/drafts';
+import { createOutbox } from '../../src/stores/outbox';
+import { createMockClient, fakeOutboxHost, fakePreferences, flushPromises } from '../helpers';
 import {
   hasFingerprintChanged,
   isUnsafeToReload,
@@ -44,6 +47,39 @@ describe('rollout monitor', () => {
     dlg.setAttribute('open', '');
     document.body.appendChild(dlg);
     expect(isUnsafeToReload()).toBe(true);
+  });
+
+  it('marks reload unsafe while a draft of any channel is kept in the page only', () => {
+    saveDraft('another-channel', 'half a thought');
+    expect(isUnsafeToReload()).toBe(true);
+    clearDraft('another-channel');
+    expect(isUnsafeToReload()).toBe(false);
+
+    window.__WORKFORT_PREFERENCES__ = fakePreferences({}).bridge;
+    try {
+      saveDraft('another-channel', 'saved');
+      expect(isUnsafeToReload()).toBe(false);
+      saveDraft('another-channel', 'x'.repeat(10_000));
+      expect(isUnsafeToReload(), 'too long to be saved').toBe(true);
+    } finally {
+      resetDrafts();
+      delete window.__WORKFORT_PREFERENCES__;
+    }
+  });
+
+  it('marks reload unsafe while an unsent message is kept in the page only', async () => {
+    for (const host of [undefined, fakeOutboxHost().bridge]) {
+      window.__WORKFORT_OUTBOX__ = host;
+      const box = createOutbox({ base: () => '/' });
+      box.setUser('alice');
+      await box.send('general', 'one');
+      expect(isUnsafeToReload()).toBe(!host);
+      flush();
+      for (const i of box.items()) box.cancel(i.id);
+      expect(isUnsafeToReload()).toBe(false);
+      box.dispose();
+    }
+    delete window.__WORKFORT_OUTBOX__;
   });
 
   it('marks reload unsafe while a Live Design pane is open', () => {

@@ -4,6 +4,8 @@ import { render } from '@solidjs/web';
 import { createSignal, flush } from 'solid-js';
 import type { Channel, ChannelTeam, UnreadCount } from '@workfort/sharkfin-client';
 import { ChannelSidebar } from '../../src/components/sidebar';
+import { saveLastChannel } from '../../src/lib/last-channel';
+import { readPreferences, resetPagePreferences } from '../../src/lib/preferences';
 import { resetTeamSections } from '../../src/stores/team-sections';
 import { NO_TEAM_CHANNELS, teamData, unread } from '../team-data';
 
@@ -11,8 +13,7 @@ const data = teamData();
 let dispose = () => {};
 
 beforeEach(() => {
-  localStorage.clear();
-  sessionStorage.clear();
+  resetPagePreferences();
   resetTeamSections();
 });
 afterEach(() => {
@@ -105,6 +106,8 @@ describe('team sections', () => {
     expect([again.isOpen('atlas-1'), again.isOpen('beacon-1')]).toEqual(['true', 'false']);
     expect(again.isOpen('cobalt-1'), 'opened by its channel').toBe('true');
     again.toggle('cobalt-1');
+    // As Chat does for the open channel.
+    saveLastChannel(data.channels.find((c) => c.name === 'cobalt-1-general')!.uuid ?? 'cobalt-1-general');
     expect(reload('cobalt-1-general').isOpen('cobalt-1'), 'closed by hand, same channel').toBe('false');
   });
 

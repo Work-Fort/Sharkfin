@@ -4,6 +4,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { getConfig, openScopeHost } from './scope-host';
 import { request } from './files';
+import { installPreferences, savedDrafts } from './host-bridges';
 
 const userToken = () => getConfig().typistTokens[test.info().project.name]!;
 
@@ -90,6 +91,7 @@ const mounts: Record<string, (page: Page) => Promise<unknown>> = {
 
 for (const [where, open] of Object.entries(mounts)) {
   test(`a draft put back while typing is one native edit that undo takes back, ${where}`, async ({ page }) => {
+    await installPreferences(page);
     await recordEdits(page);
     const refuse = await holdSend(page);
     await open(page);
@@ -114,7 +116,7 @@ for (const [where, open] of Object.entries(mounts)) {
     await expect(box(page)).toHaveValue('a’\nb');
     // The draft follows the undo: it is what gets saved for this channel.
     await expect
-      .poll(() => page.evaluate((ch) => JSON.parse(sessionStorage.getItem('sharkfin:drafts') ?? '{}')[ch], channel))
+      .poll(async () => (await savedDrafts(page))[channel])
       .toBe('a’\nb');
     expect((await edits(page)).assigned).toEqual([]);
   });
