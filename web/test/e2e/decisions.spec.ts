@@ -404,6 +404,39 @@ for (const host of ['standalone', 'scope'] as const) {
   });
 }
 
+for (const host of ['standalone', 'scope'] as const) {
+  test(`has large tabs, each on one line and in reach on a phone (${host})`, async ({ page }) => {
+    await closeAll();
+    const channel = `tabs-${host}-${Date.now().toString(36)}`;
+    await request('channel_create', { name: channel, public: true }, me());
+    await request('channel_join', { channel }, asker());
+    await request('ask', { channel, question: 'Anyone?', options: [{ label: 'Yes' }, { label: 'No' }] }, asker());
+    if (host === 'scope') {
+      await openScopeHost(page, { token: me(), channel });
+    } else {
+      await page.setExtraHTTPHeaders({ Authorization: `Bearer ${me()}` });
+      await page.goto(`http://${getConfig().daemonAddr}/?channel=${channel}`);
+    }
+    const look = (tab: Element) => [getComputedStyle(tab).fontSize, tab.getBoundingClientRect().height];
+    const sidebarTab = await page.locator('.sf-sidebar__tabs void-tabs-trigger:visible').first().evaluate(look);
+    await entry(page).click();
+    const tabs = page.locator('.sf-decisions void-tabs-trigger');
+    await expect(tabs).toHaveText(['For you', 'Open in your channels', 'Sent by you']);
+    for (const size of Object.values(VIEWPORTS)) {
+      await page.setViewportSize(size);
+      for (const tab of await tabs.all()) {
+        // The same size as the sidebar's, so also one line high.
+        expect(await tab.evaluate(look)).toEqual(sidebarTab);
+        await tab.click();
+        await expect(tab).toHaveAttribute('active', '');
+        await expect(tab).toBeInViewport({ ratio: 1 });
+      }
+    }
+    await closeAll();
+    await page.waitForLoadState('networkidle');
+  });
+}
+
 async function upload(channel: string, f: TestFile): Promise<string> {
   const res = await fetch(`http://${getConfig().daemonAddr}/api/v1/channels/${channel}/attachments?filename=${encodeURIComponent(f.name)}`, {
     method: 'POST',

@@ -263,7 +263,7 @@ export function DecisionsPage(props: DecisionsPageProps) {
       <void-divider />
       <div class="sf-decisions">
         <void-tabs
-          size="sm"
+          size="lg"
           activation="auto"
           value={props.store.scope()}
           ref={voidEvents('void-tabs', {
