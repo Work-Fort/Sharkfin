@@ -1029,3 +1029,53 @@ for (const view of ['channel', 'decisions'] as const) {
     expect(await page.evaluate(() => 'firstLoad' in window)).toBe(false);
   });
 }
+
+/** The boxes of a card's option controls (buttons, or checkboxes when it takes several), in option order. */
+async function controlBoxes(page: Page, tag: 'void-button' | 'void-checkbox'): Promise<Array<{ top: number; bottom: number; left: number }>> {
+  for (const img of await card(page).locator('.sf-question__picture img').all()) await imageLoaded(img);
+  await settled(page);
+  return card(page)
+    .locator(`.sf-question__options ${tag}`)
+    .filter({ hasText: /^\s*[A-Z]: / })
+    .evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, left: r.left };
+      }),
+    );
+}
+
+// Only some options with a picture: the controls of a row still line up (#workfort-design#1121).
+for (const [kind, tag, extra] of [
+  ['one answer', 'void-button', {}],
+  ['several', 'void-checkbox', { multi: true }],
+  ['checklist', 'void-checkbox', { checklist: true }],
+] as const) {
+  test(`pictures on some options only: the controls share one line, ${kind}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const channel = await newChannel();
+    // Each row has one picture, on its first option and then on its second. Few uploads: they are rate limited.
+    const ids = await uploadPictures(page, channel, { 'red.png': [0xef, 0x44, 0x44], 'gold.png': [0xea, 0xb3, 0x08] });
+    await ask(channel, {
+      question: 'Which cover, some without a picture?',
+      options: [{ label: 'Red', image: ids[0] }, { label: 'None' }, { label: 'Later' }, { label: 'Gold', image: ids[1] }],
+      attachment_ids: ids,
+      for: [user('answerer')],
+      ...extra,
+    });
+    await open(page, channel, tokens().answerer);
+    await expect(card(page).locator('.sf-question__picture img')).toHaveCount(2);
+    const boxes = await controlBoxes(page, tag);
+    expect(boxes, 'one control per option').toHaveLength(4);
+    const pictures = card(page).locator('.sf-question__picture');
+    for (const row of [0, 1]) {
+      const [left, right] = [boxes[row * 2]!, boxes[row * 2 + 1]!];
+      expect(right.left, `row ${row}: side by side`).toBeGreaterThan(left.left);
+      expect(Math.abs(left.top - right.top), `row ${row}: tops line up`).toBeLessThanOrEqual(1);
+      expect(Math.abs(left.bottom - right.bottom), `row ${row}: bottoms line up`).toBeLessThanOrEqual(1);
+      const picture = (await pictures.nth(row).boundingBox())!;
+      expect(left.top, `row ${row}: controls below the picture`).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
+    }
+    await shot(page, `some-pictures-${kind.replace(' ', '-')}`);
+  });
+}

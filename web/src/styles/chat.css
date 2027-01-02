@@ -4492,6 +4492,14 @@ void-compose-input-suggestions > void-option[active] {
 .sf-question__options {
   --void-card-grid-min: 14rem;
 }
+/* Each option's control at the bottom of its cell, so the controls of a row line up when only some options have a
+   picture or video, or theirs differ in height. A checklist item without media is a bare checkbox. */
+.sf-question__options > .void-a2ui-column > .void-a2ui-item:last-child {
+  margin-block-start: auto;
+}
+.sf-question__options > .void-a2ui-checkbox {
+  align-self: end;
+}
 .sf-question__picture,
 .sf-question__image {
   display: block;
