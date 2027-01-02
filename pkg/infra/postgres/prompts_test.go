@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Work-Fort/sharkfin/pkg/domain"
+	"github.com/Work-Fort/sharkfin/pkg/infra/storetest"
 )
 
 func TestAnswerPrompt(t *testing.T) {
@@ -201,3 +202,5 @@ func TestWithdrawPrompt(t *testing.T) {
 	_, _, err = s.ResolvePrompt(domain.NewPromptAnswer{MessageID: qID, ResponderIdentityID: asker, Withdrawn: true}, nil)
 	require.ErrorIs(t, err, domain.ErrPromptAnswered)
 }
+
+func TestPromptOutcome(t *testing.T) { storetest.PromptOutcome(t, newTestStore(t)) }

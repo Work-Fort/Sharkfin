@@ -319,6 +319,8 @@ func buildA2UIResponded(ev domain.PromptRespondedEvent, in a2uiRespondedInput) (
 		RespondedAt:   optionalTimestamp(resp.RespondedAt),
 		A2UiSurfaces:  surfaces,
 		Metadata:      md,
+		Note:          resp.Note,
+		ResponseId:    resp.ID,
 	}
 	if ev.Source != "" {
 		r.Source = proto.String(ev.Source)

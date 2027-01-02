@@ -439,7 +439,9 @@ type PromptRespondedWebhookPayload struct {
 	// SelectedIDs is always an array: [] when only free text was given.
 	SelectedIDs []string `json:"selected_ids"`
 	OtherText   *string  `json:"other_text,omitempty"`
-	RespondedAt string   `json:"responded_at"`
+	// Note came with the choice; it is never the free text answer.
+	Note        string `json:"note,omitempty"`
+	RespondedAt string `json:"responded_at"`
 	// Source names the external system that resolved the question via
 	// a2ui-resolve (e.g. "flow").
 	Source string `json:"source,omitempty"`
@@ -490,6 +492,7 @@ func (ws *WebhookSubscriber) handlePromptResponded(ev domain.PromptRespondedEven
 		ResponderType:     ev.ResponderType,
 		SelectedIDs:       append(make([]string, 0, len(resp.Choices)), resp.Choices...),
 		OtherText:         resp.OtherText,
+		Note:              resp.Note,
 		RespondedAt:       resp.RespondedAt.UTC().Format(time.RFC3339),
 		Source:            ev.Source,
 	}

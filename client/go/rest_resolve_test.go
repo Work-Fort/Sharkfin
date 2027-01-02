@@ -125,3 +125,50 @@ func TestRESTClientWithdraw(t *testing.T) {
 		t.Errorf("response = %+v", res.Response)
 	}
 }
+
+func TestRESTClientDecisionCard(t *testing.T) {
+	bodies := map[string]map[string]any{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		bodies[r.URL.Path] = b
+		switch r.URL.Path {
+		case "/api/v1/messages/123/a2ui-outcome":
+			w.Write([]byte(`{"message_id":123,"response":{"id":7,"message_id":123,"responder":"kazw","choices":["A"],"note":"Nice","outcome":{"verb":"approved","steps":[{"label":"Build","state":"current"}]},"responded_at":"2026-12-19T10:00:00Z"}}`))
+		case "/api/v1/messages/124/a2ui-outcome":
+			http.Error(w, "question not answered", http.StatusConflict)
+		default:
+			w.Write([]byte(`{"id":123,"seq":45,"channel":"design"}`))
+		}
+	}))
+	defer srv.Close()
+	c := NewRESTClient(srv.URL)
+	ctx := context.Background()
+
+	_, err := c.Ask(ctx, "design", "Right?", AskOpts{
+		Options: []PromptOption{{Label: "Approve", AllowNote: true}, {Label: "Send back", RequiresNote: true}},
+		Header:  &PromptHeader{Title: "Work", Icon: "workflow"},
+		Steps:   []PromptStep{{Label: "Build", State: PromptStepUpcoming}},
+	})
+	if err != nil {
+		t.Fatalf("Ask: %v", err)
+	}
+	ask := bodies["/api/v1/channels/design/ask"]
+	if !reflect.DeepEqual(ask["header"], map[string]any{"title": "Work", "icon": "workflow"}) ||
+		!reflect.DeepEqual(ask["steps"], []any{map[string]any{"label": "Build", "state": "upcoming"}}) ||
+		!reflect.DeepEqual(ask["options"], []any{map[string]any{"label": "Approve", "allow_note": true}, map[string]any{"label": "Send back", "requires_note": true}}) {
+		t.Errorf("ask = %v", ask)
+	}
+
+	out := PromptOutcome{Verb: "approved", Steps: []PromptStep{{Label: "Build", State: PromptStepCurrent}}}
+	res, err := c.UpdatePromptOutcome(ctx, 123, UpdatePromptOutcomeRequest{ResponseID: 7, Outcome: out})
+	if err != nil {
+		t.Fatalf("UpdatePromptOutcome: %v", err)
+	}
+	if res.Response.ID != 7 || res.Response.Note != "Nice" || !reflect.DeepEqual(res.Response.Outcome, &out) {
+		t.Errorf("response = %+v", res.Response)
+	}
+	if _, err := c.UpdatePromptOutcome(ctx, 124, UpdatePromptOutcomeRequest{Outcome: out}); !errors.Is(err, ErrConflict) {
+		t.Errorf("unanswered: %v", err)
+	}
+}

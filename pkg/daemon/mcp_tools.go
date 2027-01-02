@@ -437,6 +437,7 @@ func newAnswerTool() mcp.Tool {
 		mcp.WithNumber("seq", mcp.Description("Per-channel seq of the question (with channel)")),
 		mcp.WithArray("choices", mcp.Description("Chosen option IDs"), mcp.WithStringItems()),
 		mcp.WithString("other_text", mcp.Description("Free text answer, if the question allows it")),
+		mcp.WithString("note", mcp.Description("Note that goes with the chosen option, where that option takes one (some need it). Not the free text answer")),
 		mcp.WithString("sender_metadata", mcp.Description(`JSON object string of the sender's model/harness/runtime/account/hold_target for the message this posts, replacing the identity's metadata, as for ask. Everyone who can read the message can see it`)),
 	)
 }

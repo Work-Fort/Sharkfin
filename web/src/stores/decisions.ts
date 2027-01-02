@@ -13,7 +13,7 @@ import type {
 import { withAttachmentUrls, type AttachmentUrls } from '../lib/attachments';
 import { withCustomAsset } from '../lib/custom-media';
 import { readDecisionsNewestFirst, storeDecisionsNewestFirst } from '../lib/decisions-order';
-import { sendAnswer, sendChecklistToggle, withChecklistState, type AnswerOutcome } from '../lib/question';
+import { sendAnswer, sendChecklistToggle, withChecklistState, type AnswerInput, type AnswerOutcome } from '../lib/question';
 
 const PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 200;
@@ -258,7 +258,7 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
     patch((messages) => withChecklistState(messages, id, state));
   }
 
-  function answerQuestion(id: number, answer: { choices?: string[]; otherText?: string }): Promise<AnswerOutcome> {
+  function answerQuestion(id: number, answer: AnswerInput): Promise<AnswerOutcome> {
     const channel = list.find((d) => messageId(d) === id)?.message.channel;
     return sendAnswer(client, channel, id, answer, (closed: number, _response: PromptResponse) => close(closed));
   }

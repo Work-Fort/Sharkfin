@@ -309,3 +309,50 @@ describe("sender metadata on card answers", () => {
       ["a2ui_respond", "a2ui_checklist_toggle", "a2ui_card_action"].map((type) => ({ type, sender: s }))));
   });
 });
+
+describe("decision cards", () => {
+  const wireOutcome = { verb: "approved", detail: "Moved.", steps: [{ label: "Build", state: "current" }] };
+
+  it("sends header, steps and notes, and emits a2ui.outcome_updated", async () => {
+    const sent: any[] = [];
+    let socket!: WSType;
+    const url = await startServer((ws) => {
+      socket = ws;
+      ws.on("message", (data) => {
+        const req = JSON.parse(data.toString());
+        sent.push(req);
+        const d = req.type === "ask" ? { id: 5, seq: 3, channel: "design", body: "", prompt: { kind: "question" } } : { message_id: 5, response: wireResponse };
+        ws.send(JSON.stringify({ type: "reply", ref: req.ref, ok: true, d }));
+      });
+    });
+    client = new SharkfinClient(url, { reconnect: false });
+    await client.connect();
+    await client.ask("design", "Right?", {
+      options: [{ label: "Approve", allowNote: true }, { label: "Send back", requiresNote: true }],
+      header: { title: "Work", icon: "workflow", actionLabel: "Open", actionUrl: "/flow/1" },
+      steps: [{ label: "Build", state: "upcoming" }],
+    });
+    expect(sent[0].d).toMatchObject({
+      options: [{ label: "Approve", allow_note: true }, { label: "Send back", requires_note: true }],
+      header: { title: "Work", icon: "workflow", action_label: "Open", action_url: "/flow/1" },
+      steps: [{ label: "Build", state: "upcoming" }],
+    });
+    const updated = new Promise<AnswerResult>((r) => client.on("a2ui.outcome_updated", r));
+    socket.send(JSON.stringify({ type: "a2ui.outcome_updated", d: { message_id: 5, response: { ...wireResponse, id: 7, note: "Nice", outcome: wireOutcome } } }));
+    expect((await updated).response).toMatchObject({ id: 7, note: "Nice", outcome: wireOutcome });
+  });
+
+  it("updates an outcome over HTTP", async () => {
+    const calls: [string, unknown][] = [];
+    await startServer(() => {});
+    client = new SharkfinClient("ws://h/ws", {
+      fetch: (async (u: string, init: RequestInit) => {
+        calls.push([u, JSON.parse(String(init.body))]);
+        return new Response(JSON.stringify({ message_id: 5, response: { ...wireResponse, outcome: wireOutcome } }));
+      }) as unknown as typeof fetch,
+    });
+    const res = await client.updatePromptOutcome(5, { verb: "approved" }, { responseId: 7 });
+    expect(calls).toEqual([["http://h/api/v1/messages/5/a2ui-outcome", { outcome: { verb: "approved" }, response_id: 7 }]]);
+    expect(res.response.outcome).toEqual(wireOutcome);
+  });
+});

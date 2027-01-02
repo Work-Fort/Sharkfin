@@ -23,6 +23,7 @@ import {
   sendChecklistToggle,
   withChecklistState,
   withPromptResponse,
+  type AnswerInput,
   type AnswerOutcome,
 } from '../lib/question';
 import { sameAttachments, withAttachmentUrls, type AttachmentUrls } from '../lib/attachments';
@@ -403,6 +404,8 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   };
   client.on?.('a2ui.responded', onResponded);
   onCleanup(() => client.off?.('a2ui.responded', onResponded));
+  client.on?.('a2ui.outcome_updated', onResponded);
+  onCleanup(() => client.off?.('a2ui.outcome_updated', onResponded));
   client.on?.('a2ui.withdrawn', onResponded);
   onCleanup(() => client.off?.('a2ui.withdrawn', onResponded));
 
@@ -435,7 +438,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   }
 
   /** Answers a question in this list; see sendAnswer. */
-  function answerQuestion(messageId: number, answer: { choices?: string[]; otherText?: string }): Promise<AnswerOutcome> {
+  function answerQuestion(messageId: number, answer: AnswerInput): Promise<AnswerOutcome> {
     return sendAnswer(client, activeChannel(), messageId, answer, applyPromptResponse);
   }
 

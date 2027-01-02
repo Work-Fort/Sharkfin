@@ -429,7 +429,7 @@ func (p *MessageReferences) UnmarshalJSON(raw []byte) error {
 	for _, r := range in.References {
 		numbers(r.Message, "id", "seq", "thread_id")
 		numbersIn(r.Message["attachments"], "size_bytes", "duration_ms")
-		numbersIn(r.Message["prompt_responses"], "message_id", "reply_message_id", "reply_seq")
+		numbersIn(r.Message["prompt_responses"], "id", "message_id", "reply_message_id", "reply_seq")
 		message, err := json.Marshal(r.Message)
 		if err != nil {
 			return err
@@ -506,6 +506,49 @@ type PromptOption struct {
 	Label string `json:"label"`
 	// Image is the ID of one of the question's AttachmentIDs.
 	Image string `json:"image,omitempty"`
+	// Media is the ID of one of the question's AttachmentIDs (a video or
+	// picture). An option has an Image or Media, not both.
+	Media string `json:"media,omitempty"`
+	// AllowNote lets the choice come with a note (AnswerRequest.Note).
+	// RequiresNote refuses the choice without one, and implies AllowNote.
+	AllowNote    bool `json:"allow_note,omitempty"`
+	RequiresNote bool `json:"requires_note,omitempty"`
+}
+
+// PromptHeader names what a question is about. All of it is plain text.
+type PromptHeader struct {
+	Title    string `json:"title"`
+	Subtitle string `json:"subtitle,omitempty"`
+	// Icon is the name of an icon the server knows: calendar, chat, code,
+	// document, image, mail, package, server, task or workflow.
+	Icon string `json:"icon,omitempty"`
+	// ActionLabel names the link to ActionURL (default "Open").
+	ActionLabel string `json:"action_label,omitempty"`
+	// ActionURL is an https URL, or a path in the Fort that starts with one
+	// "/".
+	ActionURL string `json:"action_url,omitempty"`
+}
+
+// States of a PromptStep.
+const (
+	PromptStepDone     = "done"
+	PromptStepCurrent  = "current"
+	PromptStepUpcoming = "upcoming"
+)
+
+// PromptStep is one step of what a question is about (at most 10).
+type PromptStep struct {
+	Label string `json:"label"`
+	State string `json:"state"`
+}
+
+// PromptOutcome says what an answer led to. It is for display only. Verb
+// follows "You" or the responder's name ("approved", "sent back"), Detail is
+// one sentence, and Steps, when set, replace the question's.
+type PromptOutcome struct {
+	Verb   string       `json:"verb,omitempty"`
+	Detail string       `json:"detail,omitempty"`
+	Steps  []PromptStep `json:"steps,omitempty"`
 }
 
 // AskOpts is a question to post with Ask.
@@ -521,6 +564,9 @@ type AskOpts struct {
 	// ReplyTo names who the answers (and checklist ticks and notes)
 	// mention instead of the asker (at most 10).
 	ReplyTo []string `json:"reply_to,omitempty"`
+	// Header and Steps make the question a decision card.
+	Header *PromptHeader `json:"header,omitempty"`
+	Steps  []PromptStep  `json:"steps,omitempty"`
 }
 
 // Prompt is a question as stored by the server (metadata key a2ui_prompt).
@@ -531,6 +577,8 @@ type Prompt struct {
 	Options  []PromptOption `json:"options"`
 	For      []string       `json:"for,omitempty"`
 	Other    bool           `json:"other,omitempty"`
+	Header   *PromptHeader  `json:"header,omitempty"`
+	Steps    []PromptStep   `json:"steps,omitempty"`
 }
 
 // AskResult is a posted question.
@@ -573,6 +621,8 @@ type ChecklistToggleResult struct {
 
 // PromptResponse is an answer to a question, or its withdrawal.
 type PromptResponse struct {
+	// ID names the answer, for UpdatePromptOutcomeRequest.ResponseID.
+	ID             int64    `json:"id,omitempty"`
 	MessageID      int64    `json:"message_id"`
 	Responder      string   `json:"responder"`
 	Choices        []string `json:"choices"`
@@ -584,10 +634,15 @@ type PromptResponse struct {
 	// withdrew it, Choices is empty and Reason says why (optional).
 	Withdrawn bool    `json:"withdrawn,omitempty"`
 	Reason    *string `json:"reason,omitempty"`
+	// Note came with the choice; it is never the free text answer.
+	Note string `json:"note,omitempty"`
+	// Outcome is nil until a service says what the answer led to.
+	Outcome *PromptOutcome `json:"outcome,omitempty"`
 }
 
 // AnswerResult is the result of answering a question; it is also the
-// payload of the a2ui.responded and a2ui.withdrawn server pushes.
+// payload of the a2ui.responded, a2ui.withdrawn and a2ui.outcome_updated
+// server pushes.
 type AnswerResult struct {
 	MessageID int64  `json:"message_id"`
 	Seq       int64  `json:"seq"`
@@ -614,6 +669,17 @@ type ResolvePromptRequest struct {
 	Silent     *bool    `json:"silent,omitempty"`
 	Choices    []string `json:"choices,omitempty"`
 	Source     string   `json:"source,omitempty"`
+	// Note came with the choice in the other system; it needs Choices.
+	Note string `json:"note,omitempty"`
+	// Outcome says what the answer led to.
+	Outcome *PromptOutcome `json:"outcome,omitempty"`
+}
+
+// UpdatePromptOutcomeRequest sets what the answer to a question led to.
+type UpdatePromptOutcomeRequest struct {
+	Outcome PromptOutcome `json:"outcome"`
+	// ResponseID, when not 0, is the PromptResponse.ID the outcome is for.
+	ResponseID int64 `json:"response_id,omitempty"`
 }
 
 // ResolveResult is the result of resolving a question.
@@ -678,6 +744,8 @@ type AnswerRequest struct {
 	Choices []string
 	// OtherText is nil without a free text answer.
 	OtherText *string
+	// Note goes with the chosen option, where that option takes one.
+	Note string
 	// SenderMetadata, when not empty, is recorded on the answer message
 	// instead of the identity's metadata (see SetMyMetadata for its keys).
 	SenderMetadata map[string]any
@@ -687,6 +755,9 @@ func (r AnswerRequest) body() map[string]any {
 	d := map[string]any{"choices": r.Choices}
 	if r.OtherText != nil {
 		d["other_text"] = *r.OtherText
+	}
+	if r.Note != "" {
+		d["note"] = r.Note
 	}
 	return withSenderMetadata(d, r.SenderMetadata)
 }

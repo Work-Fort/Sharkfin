@@ -111,6 +111,21 @@ func stringList(list *structpb.ListValue) ([]string, bool) {
 	return out, true
 }
 
+func stepsFromProto(steps []*sharkfinv1.PromptStep) []domain.PromptStep {
+	var out []domain.PromptStep
+	for _, s := range steps {
+		out = append(out, domain.PromptStep{Label: s.GetLabel(), State: s.GetState()})
+	}
+	return out
+}
+
+func outcomeFromProto(o *sharkfinv1.PromptOutcome) *domain.PromptOutcome {
+	if o == nil {
+		return nil
+	}
+	return &domain.PromptOutcome{Verb: o.GetVerb(), Detail: o.GetDetail(), Steps: stepsFromProto(o.GetSteps())}
+}
+
 func askRequestFromProto(channel string, m *sharkfinv1.AskQuestionRequest) askRequest {
 	req := askRequest{
 		Channel:       channel,
@@ -123,9 +138,15 @@ func askRequestFromProto(channel string, m *sharkfinv1.AskQuestionRequest) askRe
 		AttachmentIDs: m.GetAttachmentIds(),
 		Media:         m.GetMedia(),
 		ReplyTo:       m.GetReplyTo(),
+		Steps:         stepsFromProto(m.GetSteps()),
+	}
+	if h := m.GetHeader(); h != nil {
+		req.Header = &domain.PromptHeader{
+			Title: h.GetTitle(), Subtitle: h.GetSubtitle(), Icon: h.GetIcon(), ActionLabel: h.GetActionLabel(), ActionURL: h.GetActionUrl(),
+		}
 	}
 	for _, o := range m.GetOptions() {
-		req.Options = append(req.Options, domain.PromptOption{ID: o.GetId(), Label: o.GetLabel(), Image: o.GetImage(), Media: o.GetMedia()})
+		req.Options = append(req.Options, domain.PromptOption{ID: o.GetId(), Label: o.GetLabel(), Image: o.GetImage(), Media: o.GetMedia(), AllowNote: o.GetAllowNote(), RequiresNote: o.GetRequiresNote()})
 	}
 	if m.GetSenderMetadata() != nil {
 		req.SenderMetadata, _ = json.Marshal(m.GetSenderMetadata().AsMap())
@@ -142,13 +163,15 @@ func resolveRequestFromProto(messageID int64, m *sharkfinv1.ResolveQuestionReque
 		Silent:     m.Silent,
 		Choices:    m.GetChoices(),
 		Source:     m.GetSource(),
+		Note:       m.GetNote(),
+		Outcome:    outcomeFromProto(m.GetOutcome()),
 	}
 }
 
 func answerRequestFromProto(m *sharkfinv1.AnswerQuestionRequest, members map[string]json.RawMessage) answerRequest {
 	return answerRequest{
 		MessageID: m.GetMessageId(), Channel: m.GetChannel(), Seq: m.GetSeq(),
-		Choices: m.GetChoices(), OtherText: m.OtherText, SenderMetadata: rawSenderMetadata(members),
+		Choices: m.GetChoices(), OtherText: m.OtherText, Note: m.GetNote(), SenderMetadata: rawSenderMetadata(members),
 	}
 }
 

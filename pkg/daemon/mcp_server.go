@@ -1514,6 +1514,7 @@ func (s *SharkfinMCP) handleAnswer(ctx context.Context, req mcp.CallToolRequest)
 		MessageID: msgID,
 		Choices:   req.GetStringSlice("choices", nil),
 		OtherText: optionalString(req, "other_text"),
+		Note:      req.GetString("note", ""),
 
 		SenderMetadata: mcpSenderMetadata(req),
 	})

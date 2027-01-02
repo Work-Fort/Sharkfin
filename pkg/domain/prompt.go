@@ -68,6 +68,10 @@ type PromptOption struct {
 	// Media is the ID of an attachment (picture or video) of the question
 	// message. An option has an Image or Media, not both.
 	Media string `json:"media,omitempty"`
+	// AllowNote lets the choice come with a note; RequiresNote refuses it
+	// without one, and implies AllowNote.
+	AllowNote    bool `json:"allow_note,omitempty"`
+	RequiresNote bool `json:"requires_note,omitempty"`
 }
 
 // MediaID returns the option's attachment: Media, else Image.
@@ -90,6 +94,9 @@ type Prompt struct {
 	Media string `json:"media,omitempty"`
 	// OtherLabel names the free text answer (default "Other").
 	OtherLabel string `json:"other_label,omitempty"`
+	// Header and Steps make a question a decision card.
+	Header *PromptHeader `json:"header,omitempty"`
+	Steps  []PromptStep  `json:"steps,omitempty"`
 }
 
 // DefaultOtherLabel names the free text answer when OtherLabel is empty.
@@ -105,6 +112,7 @@ func (p Prompt) OtherName() string {
 
 // PromptResponse is a stored answer to a question, or its withdrawal.
 type PromptResponse struct {
+	ID             int64     `json:"id"`
 	MessageID      int64     `json:"message_id"`
 	Responder      string    `json:"responder"`
 	Choices        []string  `json:"choices"`
@@ -116,6 +124,10 @@ type PromptResponse struct {
 	// withdrew it, Choices is empty and Reason says why (optional).
 	Withdrawn bool    `json:"withdrawn,omitempty"`
 	Reason    *string `json:"reason,omitempty"`
+	// Note came with the choice; it is never the free text answer.
+	Note string `json:"note,omitempty"`
+	// Outcome says what the answer led to. Display only; no part of the answer.
+	Outcome *PromptOutcome `json:"outcome,omitempty"`
 }
 
 // NewPromptAnswer is an answer to store with AnswerPrompt.
@@ -128,6 +140,8 @@ type NewPromptAnswer struct {
 	// Withdrawn and Reason store a withdrawal instead of an answer.
 	Withdrawn bool
 	Reason    *string
+	Note      string
+	Outcome   *PromptOutcome
 }
 
 // NormalizePrompt validates p and fills in defaults (kind, mode, option IDs
@@ -221,9 +235,25 @@ func NormalizePrompt(p Prompt, attachmentIDs []string) (Prompt, error) {
 		if o.Media != "" && !slices.Contains(attachmentIDs, o.Media) {
 			return bad("option %s media %q is not an attachment of the question", o.ID, o.Media)
 		}
+		if o.RequiresNote {
+			o.AllowNote = true
+		}
+		if o.AllowNote && p.Kind == PromptKindChecklist {
+			return bad("checklist items take no note")
+		}
 		opts[i] = o
 	}
 	p.Options = opts
+	if p.Kind == PromptKindChecklist && (p.Header != nil || len(p.Steps) > 0) {
+		return bad("a checklist has no header or steps")
+	}
+	var err error
+	if p.Header, err = normalizePromptHeader(p.Header); err != nil {
+		return bad("%s", err)
+	}
+	if p.Steps, err = normalizePromptSteps(p.Steps); err != nil {
+		return bad("%s", err)
+	}
 	if len(p.For) > MaxPromptFor {
 		return bad("at most %d people in for", MaxPromptFor)
 	}
@@ -274,6 +304,9 @@ func PromptBody(p Prompt) string {
 			b.WriteString(" (media)")
 		case o.Image != "":
 			b.WriteString(" (picture)")
+		}
+		if o.RequiresNote {
+			b.WriteString(" (needs a note)")
 		}
 	}
 	if p.Other {

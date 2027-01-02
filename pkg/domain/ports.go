@@ -200,6 +200,12 @@ type MessageStore interface {
 	// otherwise the reply message is inserted and linked. An already
 	// answered single-answer question returns ErrPromptAnswered.
 	ResolvePrompt(a NewPromptAnswer, reply *NewMessage) (PromptResponse, *SendResult, error)
+	// UpdatePromptOutcome replaces the outcome of a question's answer and
+	// nothing else. responseID 0 means whichever answer it has; another one
+	// than the question's returns ErrPromptResponseChanged, and a question
+	// without an answer (or withdrawn) ErrPromptNotAnswered. It reports
+	// whether the stored outcome changed.
+	UpdatePromptOutcome(messageID, responseID int64, o PromptOutcome) (PromptResponse, bool, error)
 	// ToggleChecklistItem ticks or unticks a checklist item, posts the wake
 	// message t.Build returns and, when Build returns an answer, locks the
 	// checklist, all in one transaction. It returns ErrPromptAnswered,

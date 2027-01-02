@@ -1415,6 +1415,38 @@ export interface PromptOption {
   image?: string;
   /** ID of one of the question's attachments (a video or picture); an option has image or media, not both. */
   media?: string;
+  /** The choice may come with a note. */
+  allowNote?: boolean;
+  /** The choice is refused without a note; implies `allowNote`. */
+  requiresNote?: boolean;
+}
+
+/** What a question is about, shown above it. All of it is plain text. */
+export interface PromptHeader {
+  title: string;
+  subtitle?: string;
+  /** Name of an icon the server knows: calendar, chat, code, document, image, mail, package, server, task, workflow. */
+  icon?: string;
+  /** Label of the link to `actionUrl` (default "Open"). */
+  actionLabel?: string;
+  /** An https URL, or a path in the Fort that starts with one "/". */
+  actionUrl?: string;
+}
+
+/** One step of what a question is about. */
+export interface PromptStep {
+  label: string;
+  state: "done" | "current" | "upcoming";
+}
+
+/** What an answer led to; for display only. */
+export interface PromptOutcome {
+  /** Follows "You" or the responder's name, e.g. "approved". */
+  verb?: string;
+  /** One sentence. */
+  detail?: string;
+  /** Shown instead of the question's steps. */
+  steps?: PromptStep[];
 }
 
 /** Options for SharkfinClient.ask. */
@@ -1431,6 +1463,9 @@ export interface AskOptions {
   media?: string;
   /** Label of the free text answer when `other` is set (default "Other"). */
   otherLabel?: string;
+  /** With `header` or `steps` the question is a decision card. */
+  header?: PromptHeader;
+  steps?: PromptStep[];
 }
 
 /** A question as stored by the server (metadata key `a2ui_prompt`). */
@@ -1445,6 +1480,8 @@ export interface Prompt {
   media?: string;
   /** Label of the free text answer (default "Other"). */
   otherLabel?: string;
+  header?: PromptHeader;
+  steps?: PromptStep[];
 }
 
 /** Result of SharkfinClient.ask. */
@@ -1459,6 +1496,8 @@ export interface AskResult {
 
 /** A stored answer to a question, or its withdrawal. */
 export interface PromptResponse {
+  /** Names the answer, for updatePromptOutcome. */
+  id?: number;
   messageId: number;
   responder: string;
   choices: string[];
@@ -1470,6 +1509,10 @@ export interface PromptResponse {
   withdrawn?: boolean;
   /** Why it was withdrawn. */
   reason?: string;
+  /** Came with the choice; never the free text answer. */
+  note?: string;
+  /** Missing until a service says what the answer led to. */
+  outcome?: PromptOutcome;
 }
 
 /** The state of one checklist item. */
@@ -1504,7 +1547,7 @@ export interface ChecklistUpdate {
   response?: PromptResponse;
 }
 
-/** Result of a2uiRespond and payload of the `a2ui.responded` and `a2ui.withdrawn` pushes. */
+/** Result of a2uiRespond and payload of the `a2ui.responded`, `a2ui.withdrawn` and `a2ui.outcome_updated` pushes. */
 export interface AnswerResult {
   messageId: number;
   seq: number;

@@ -29,6 +29,7 @@ func protoReactions(groups []domain.ReactionGroup, v mediaViewer) []*sharkfinv1.
 
 func protoAnswer(r domain.PromptResponse) *sharkfinv1.QuestionAnswer {
 	return &sharkfinv1.QuestionAnswer{
+		Id:             r.ID,
 		MessageId:      r.MessageID,
 		Responder:      r.Responder,
 		Choices:        r.Choices,
@@ -38,7 +39,24 @@ func protoAnswer(r domain.PromptResponse) *sharkfinv1.QuestionAnswer {
 		RespondedAt:    timestamppb.New(r.RespondedAt),
 		Withdrawn:      r.Withdrawn,
 		Reason:         r.Reason,
+		Note:           r.Note,
+		Outcome:        protoOutcome(r.Outcome),
 	}
+}
+
+func protoSteps(steps []domain.PromptStep) []*sharkfinv1.PromptStep {
+	var out []*sharkfinv1.PromptStep
+	for _, s := range steps {
+		out = append(out, &sharkfinv1.PromptStep{Label: s.Label, State: s.State})
+	}
+	return out
+}
+
+func protoOutcome(o *domain.PromptOutcome) *sharkfinv1.PromptOutcome {
+	if o == nil {
+		return nil
+	}
+	return &sharkfinv1.PromptOutcome{Verb: o.Verb, Detail: o.Detail, Steps: protoSteps(o.Steps)}
 }
 
 func protoChecklistState(state []domain.ChecklistItemState) []*sharkfinv1.ChecklistItemState {
@@ -52,9 +70,13 @@ func protoChecklistState(state []domain.ChecklistItemState) []*sharkfinv1.Checkl
 func protoPrompt(p domain.Prompt) *sharkfinv1.QuestionPrompt {
 	out := &sharkfinv1.QuestionPrompt{
 		Kind: p.Kind, Mode: p.Mode, Question: p.Question, For: p.For, Other: p.Other, Media: p.Media, OtherLabel: p.OtherLabel,
+		Steps: protoSteps(p.Steps),
+	}
+	if h := p.Header; h != nil {
+		out.Header = &sharkfinv1.PromptHeader{Title: h.Title, Subtitle: h.Subtitle, Icon: h.Icon, ActionLabel: h.ActionLabel, ActionUrl: h.ActionURL}
 	}
 	for _, o := range p.Options {
-		out.Options = append(out.Options, &sharkfinv1.QuestionOption{Id: o.ID, Label: o.Label, Image: o.Image, Media: o.Media})
+		out.Options = append(out.Options, &sharkfinv1.QuestionOption{Id: o.ID, Label: o.Label, Image: o.Image, Media: o.Media, AllowNote: o.AllowNote, RequiresNote: o.RequiresNote})
 	}
 	return out
 }
