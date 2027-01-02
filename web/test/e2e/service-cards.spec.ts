@@ -144,13 +144,16 @@ const noOverflow = (page: Page) =>
 
 for (const [view, size] of Object.entries(SIZES)) {
   test(`full cards on a ${view}`, async ({ page }) => {
-    await open(page, `full-${view}`, FULL, size);
+    const { channel, admin } = await open(page, `full-${view}`, FULL, size);
     const first = page.locator('.sf-msg', { has: page.locator('.sf-service-card') }).first();
     await expect(first.locator('.sf-service-pings .sf-mention')).toHaveText('@alice');
     await expect(first.locator('.sf-service-card__title')).toHaveText('Ready for review');
     await expect(first).not.toContainText('The plain text');
     // Heading and title are as large as the text of a message.
-    for (const part of ['title', 'summary']) await expect(first.locator(`.sf-service-card__${part}`)).toHaveCSS('font-size', '14px');
+    const said = `Plain message ${Date.now()}`;
+    await api(`/api/v1/channels/${channel}/messages`, admin, { body: said });
+    const messageText = await page.locator('.sf-msg__text void-prose', { hasText: said }).evaluate((el) => getComputedStyle(el).fontSize);
+    for (const part of ['title', 'summary']) await expect(first.locator(`.sf-service-card__${part}`)).toHaveCSS('font-size', messageText);
     // Where the work item's ID goes to a line of its own, no dot is left on either line.
     const parts = await first.locator('.sf-service-card__parts').evaluate((el) => {
       const [name, id] = [...el.children].map((c) => c.getBoundingClientRect());
