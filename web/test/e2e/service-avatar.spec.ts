@@ -107,6 +107,8 @@ test('a service shows its own icon in a rounded square', async ({ page }) => {
     await expect(other).toHaveCSS('border-radius', circle);
   }
 
+  await expect(row('The print has finished').locator('.void-avatar-initials')).toHaveText('3P');
+
   await theme(page, 'dark', 'slab');
   await expect.poll(radius).toBe(0);
   await theme(page, 'dark');

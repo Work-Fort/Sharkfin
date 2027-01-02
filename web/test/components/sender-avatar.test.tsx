@@ -30,13 +30,14 @@ describe('SenderAvatar', () => {
     setUser({ ...service, avatarUrl: undefined });
     flush();
     expect(prop(avatar, 'src')).toBe('');
-    expect(prop(avatar, 'initials')).toBe('SX');
+    expect(prop(avatar, 'initials')).toBe('AX');
   });
 
   it('has initials for people, agents and unlisted services', () => {
     for (const [type, user] of [['user', service], ['agent', service], ['service', undefined]] as const) {
       const el = mount(() => <SenderAvatar username="service-x" type={type} user={user} size="md" />);
       expect(prop(el.querySelector('void-avatar')!, 'src')).toBe('');
+      expect(prop(el.querySelector('void-avatar')!, 'initials')).toBe('SX');
       dispose!();
     }
   });
