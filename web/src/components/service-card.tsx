@@ -28,8 +28,8 @@ const ICONS: Record<string, string> = {
     'M5 11m0 2a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2z M12 16m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0 M8 11v-5a4 4 0 0 1 8 0',
   paperclip:
     'M15 7l-6.5 6.5a1.5 1.5 0 0 0 3 3l6.5 -6.5a3 3 0 0 0 -6 -6l-6.5 6.5a4.5 4.5 0 0 0 9 9l6.5 -6.5',
-  pause_circle:
-    'M6 5m0 1a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z M14 5m0 1a1 1 0 0 1 1 -1h2a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-2a1 1 0 0 1 -1 -1z',
+  // Two thin lines: the design's pause sign everywhere.
+  pause_circle: 'M9 6v12 M15 6v12',
   play: 'M7 4v16l13 -8z',
   printer:
     'M17 17h2a2 2 0 0 0 2 -2v-4a2 2 0 0 0 -2 -2h-14a2 2 0 0 0 -2 2v4a2 2 0 0 0 2 2h2 M17 9v-4a2 2 0 0 0 -2 -2h-6a2 2 0 0 0 -2 2v4 M7 13m0 2a2 2 0 0 1 2 -2h6a2 2 0 0 1 2 2v4a2 2 0 0 1 -2 2h-6a2 2 0 0 1 -2 -2z',
@@ -76,6 +76,22 @@ function CardBadge(props: { icon?: string; tone?: string }) {
     <span class="sf-service-badge" data-tone={toneOf(props.tone)} aria-hidden="true">
       <CardIcon icon={props.icon} />
     </span>
+  );
+}
+
+/** The line under a heading. Where its parts don't fit beside each other, each has a line of its own, without the dot. */
+function CardSubtitle(props: { text: string }) {
+  return (
+    <div class="sf-service-card__subtitle sf-service-card__parts">
+      <For each={props.text.split(' · ')}>
+        {(part, i) => (
+          <span>
+            <Show when={i() > 0}><span class="sf-service-card__dot"> · </span></Show>
+            {part}
+          </span>
+        )}
+      </For>
+    </div>
   );
 }
 
@@ -277,7 +293,7 @@ export function ServiceCardView(props: ServiceCardViewProps) {
                   <Show when={card().actor?.verb}>{(verb) => <span class="sf-service-card__verb"> {verb()}</span>}</Show>
                 </div>
                 <Show when={card().subtitle}>
-                  <div class="sf-service-card__subtitle">{card().subtitle}</div>
+                  <div class="sf-service-card__subtitle sf-service-card__work" title={card().subtitle}>{card().subtitle}</div>
                 </Show>
               </div>
             </div>
@@ -312,9 +328,7 @@ export function ServiceCardView(props: ServiceCardViewProps) {
               <CardBadge icon={card().icon} tone={card().tone} />
               <div class="sf-service-card__heading">
                 <div class="sf-service-card__title">{card().title}</div>
-                <Show when={card().subtitle}>
-                  <div class="sf-service-card__subtitle">{card().subtitle}</div>
-                </Show>
+                <Show when={card().subtitle}>{(text) => <CardSubtitle text={text()} />}</Show>
               </div>
               <CardButton card={card()} onNavigate={props.onNavigateDeepLink} />
             </div>

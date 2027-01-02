@@ -6026,6 +6026,11 @@ button.sf-decision__toggle:focus-visible {
   flex: 1;
   min-inline-size: 0;
 }
+/* As large as the text of a message. */
+.sf-service-card__title,
+.sf-service-card__summary {
+  font-size: var(--void-text-base);
+}
 .sf-service-card__title {
   font-weight: 600;
   line-height: 1.35;
@@ -6038,6 +6043,32 @@ button.sf-decision__toggle:focus-visible {
 .sf-service-slim__context {
   color: var(--void-color-text-secondary);
   font-size: var(--void-text-xs);
+}
+/* Each part has room for a dot before it. The dot of the first part on a line lies in the strip that is cut off. */
+.sf-service-card__parts {
+  display: flex;
+  flex-wrap: wrap;
+  margin-inline-start: -1em;
+  clip-path: inset(0 0 0 1em);
+}
+.sf-service-card__parts > span {
+  position: relative;
+  min-inline-size: 0;
+  padding-inline-start: 1em;
+}
+.sf-service-card__dot {
+  position: absolute;
+  inset-inline-start: 0;
+  inline-size: 1em;
+  text-align: center;
+}
+/* The title of the work that a comment is about. */
+.sf-service-card__work {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 .sf-service-card__action {
   flex: none;

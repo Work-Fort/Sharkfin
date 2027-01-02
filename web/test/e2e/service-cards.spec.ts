@@ -149,6 +149,17 @@ for (const [view, size] of Object.entries(SIZES)) {
     await expect(first.locator('.sf-service-pings .sf-mention')).toHaveText('@alice');
     await expect(first.locator('.sf-service-card__title')).toHaveText('Ready for review');
     await expect(first).not.toContainText('The plain text');
+    // Heading and title are as large as the text of a message.
+    for (const part of ['title', 'summary']) await expect(first.locator(`.sf-service-card__${part}`)).toHaveCSS('font-size', '14px');
+    // Where the work item's ID goes to a line of its own, no dot is left on either line.
+    const parts = await first.locator('.sf-service-card__parts').evaluate((el) => {
+      const [name, id] = [...el.children].map((c) => c.getBoundingClientRect());
+      const dot = el.querySelector('.sf-service-card__dot')!.getBoundingClientRect();
+      const left = el.getBoundingClientRect().left + parseFloat(getComputedStyle(el).fontSize);
+      return { wrapped: id!.top > name!.top + 2, dotSeen: dot.right > left + 1 };
+    });
+    expect(parts.dotSeen).toBe(!parts.wrapped);
+    if (view === 'laptop') expect(parts.wrapped).toBe(false);
     const badge = await first.locator('.sf-service-badge').boundingBox();
     expect([badge!.width, badge!.height]).toEqual([36, 36]);
     expect(await first.locator('.sf-service-card').evaluate((el) => getComputedStyle(el).padding)).toBe('16px');
@@ -168,6 +179,10 @@ for (const [view, size] of Object.entries(SIZES)) {
     await open(page, `limits-${view}`, LIMITS, size);
     const rows = page.locator('.sf-service-card__row');
     await expect(rows).toHaveCount(4);
+    if (view === 'phone') {
+      const tops = await page.locator('.sf-service-card__parts > span').evaluateAll((all) => all.map((el) => el.getBoundingClientRect().top));
+      expect(tops[1]).toBeGreaterThan(tops[0]! + 2);
+    }
     await expect(rows.last().locator('a')).toHaveText('7 more');
     await expect(rows.last().locator('a')).toHaveAttribute('href', RUN);
     const title = page.locator('.sf-service-slim__title');
@@ -184,6 +199,10 @@ for (const [view, size] of Object.entries(SIZES)) {
     await expect(page.locator('.sf-service-pings')).toHaveCount(0);
     await expect(short.locator('.sf-mention--self')).toHaveText('@admin');
     await expect(short.locator('li')).toHaveCount(2);
+    const text = await short.locator('void-prose').evaluate((el) => getComputedStyle(el).fontSize);
+    await expect(short.locator('.sf-service-card__title')).toHaveCSS('font-size', text);
+    const work = await long.locator('.sf-service-card__work').evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+    expect(work).toBe(2);
 
     // Cut between two lines: no line of text lies across the edge.
     const cut = long.locator('.sf-service-card__cut');
