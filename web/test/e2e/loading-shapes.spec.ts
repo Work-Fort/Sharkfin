@@ -120,7 +120,7 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
       await shot(page, `loading-${width}`);
       const shapes = {
         line: await boxes(page, '#chat .sf-shapes > void-divider'),
-        avatars: await boxes(page, '#chat .sf-shapes__message > void-skeleton'),
+        avatars: await boxes(page, '#chat .sf-shapes__avatar'),
         rows: await boxes(page, '#chat .sf-shapes__message'),
         names: await boxes(page, '#chat .sf-shapes__name'),
         texts: await boxes(page, '#chat .sf-shapes__text'),
@@ -189,13 +189,15 @@ test('after 5 seconds a box on top of the shapes offers a reload', async ({ page
   await reloaded;
 });
 
-test('the shapes stand still for people who turned motion off', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+test('the shapes pulse in step, and stand still for people who turned motion off', async ({ page }) => {
   await holdAnswers(page);
   void openScopeHost(page).catch(() => {});
   await expect(page.locator('#chat .sf-shapes__message')).toHaveCount(7);
-  const running = () => page.evaluate(() => document.querySelector('#chat')!.getAnimations({ subtree: true }).length);
-  expect(await running()).toBe(0);
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  expect(await running()).toBeGreaterThan(0);
+  const starts = () =>
+    page.evaluate(() => ['#chat', '#sidebar'].flatMap((s) => document.querySelector(s)!.getAnimations({ subtree: true }).map((a) => a.startTime)));
+  // All from the start of the page, as Scope's shapes before them.
+  expect((await starts()).length).toBeGreaterThan(40);
+  expect(new Set(await starts())).toEqual(new Set([0]));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await starts()).toEqual([]);
 });

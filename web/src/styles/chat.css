@@ -3153,9 +3153,25 @@ void-player.sf-media--unsized > video {
   /* The avatar is at the end of its gutter. */
   padding-inline: calc(3.5rem - 2.5rem) max(var(--void-space-md), 12px);
 }
-.sf-shapes__message > void-skeleton {
+.sf-shapes__shape {
+  border-radius: var(--void-radius-md);
+  background: color-mix(in srgb, var(--void-color-text) 8%, var(--void-color-bg-aside, var(--void-color-bg)));
+  animation: sf-shapes-pulse 1.8s ease-in-out infinite;
+}
+@keyframes sf-shapes-pulse {
+  50% { opacity: 0.4; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf-shapes__shape {
+    animation: none;
+  }
+}
+.sf-shapes__avatar {
   flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
   margin-top: var(--void-space-1);
+  border-radius: var(--void-radius-full);
 }
 .sf-shapes__body {
   flex: 1;
@@ -3297,6 +3313,11 @@ void-player.sf-media--unsized > video {
 }
 .sf-loading-notice void-button {
   width: 100%;
+}
+@media (max-width: 640px) {
+  .sf-loading-notice {
+    --void-button-height: max(44px, 2.75rem);
+  }
 }
 .sf-read-receipts {
   align-self: flex-end;

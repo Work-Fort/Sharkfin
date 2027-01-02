@@ -2,7 +2,8 @@
 /**
  * Grey shapes where Chat's sidebar, messages and message box will be. Scope draws the same ones
  * while Chat's code loads (`web/shell/src/components/chat-shapes.tsx` there), so that nobody sees
- * Chat take over: change the sizes here and there together.
+ * Chat take over: change them here and there together. They are no `void-skeleton`, which is almost
+ * invisible on a black page.
  */
 import { For, Show, createSignal, onCleanup, onSettled } from 'solid-js';
 import { voidEvents } from '../lib/void-events';
@@ -31,14 +32,14 @@ function pulseTogether(): (el: HTMLElement) => void {
 }
 
 function Bar(props: { width: number }) {
-  return <void-skeleton style={{ height: '12px', 'max-width': '100%', width: `${props.width}px` }} />;
+  return <div class="sf-shapes__shape" style={{ height: '12px', 'max-width': '100%', width: `${props.width}px` }} />;
 }
 
 function Buttons() {
   return (
     <div class="sf-shapes__buttons">
-      <span><void-skeleton style={{ width: '16px', height: '16px' }} /></span>
-      <span><void-skeleton style={{ width: '16px', height: '16px' }} /></span>
+      <span><div class="sf-shapes__shape" style={{ width: '16px', height: '16px' }} /></span>
+      <span><div class="sf-shapes__shape" style={{ width: '16px', height: '16px' }} /></span>
     </div>
   );
 }
@@ -48,7 +49,7 @@ function Rows(props: { widths: readonly number[] }) {
     <For each={props.widths}>
       {(width) => (
         <div class="sf-shapes__row">
-          <void-skeleton style={{ width: '15px', height: '15px' }} />
+          <div class="sf-shapes__shape" style={{ width: '15px', height: '15px' }} />
           <Bar width={width} />
         </div>
       )}
@@ -63,7 +64,7 @@ export function MessageShapes() {
       <For each={MESSAGES}>
         {([name, text]) => (
           <div class="sf-shapes__message">
-            <void-skeleton shape="circular" />
+            <div class="sf-shapes__shape sf-shapes__avatar" />
             <div class="sf-shapes__body">
               <div class="sf-shapes__name"><Bar width={name} /><Bar width={54} /></div>
               <div class="sf-shapes__text"><Bar width={text} /></div>
