@@ -13,7 +13,7 @@ export function SharedProfile(props: { card: ProfileCardProps }) {
 }
 
 /** The look of a mention comes with the card's styles, which the package adds when it first mounts something. */
-export function addMentionStyles(): void {
+function addMentionStyles(): void {
   const el = document.createElement('div');
   mountProfileCard(el, { kind: 'unknown', name: '' });
   unmountProfileCard(el);
