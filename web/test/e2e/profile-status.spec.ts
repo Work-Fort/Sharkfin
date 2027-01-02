@@ -102,7 +102,8 @@ test('ProfileAvatarAndCustomStatusFlow', async ({ page, browser }) => {
   const head = page.locator('.sf-standalone__sidebar .sf-profile');
   await expect(head.locator('.sf-profile__name')).toHaveText('Sam Rivera');
   await expect(head.locator('.void-avatar-initials')).toHaveText('SR');
-  await expect(head.locator('void-avatar')).toHaveAttribute('status', 'online');
+  // Away until the first click or key.
+  await expect(head.locator('void-avatar')).toHaveAttribute('status', /^(online|away)$/);
   await profileMenuButton(page).click();
   await expect(head.getByRole('menuitem')).toHaveText([/Set a status/, /Profile picture/, /Mute notifications/, /Mark all as read\s*Shift\+Esc/, /Settings/]);
   await page.keyboard.press('Escape');
@@ -124,7 +125,9 @@ test('ProfileAvatarAndCustomStatusFlow', async ({ page, browser }) => {
   await page.mouse.move(700, 450);
   await expect(tip).toHaveCount(0);
   // Also from the keyboard.
-  await row.focus();
+  await row.locator('.sf-status-emoji').focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(row.locator('.sf-status-emoji')).not.toBeFocused();
   await page.keyboard.press('Tab');
   await expect(row.locator('.sf-status-emoji')).toBeFocused();
   await expect(tip).toBeVisible();

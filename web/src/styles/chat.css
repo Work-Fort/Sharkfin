@@ -6803,6 +6803,10 @@ a.sf-service-slim:hover {
 .sf-dialog-split > .sf-dialog-split__end {
   margin-inline-start: auto;
 }
+/* All four buttons fit on one line. */
+.sf-picture-dialog::part(surface) {
+  max-width: 34rem;
+}
 .sf-picture {
   display: flex;
   flex-direction: column;

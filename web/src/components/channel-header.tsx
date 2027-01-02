@@ -179,7 +179,7 @@ export function ChannelHeader(props: ChannelHeaderProps) {
             <UserHoverCard
               username={titleLabel()}
               user={props.dmUser}
-              trigger={() => <span class="sf-main__channel-name">{titleLabel()}</span>}
+              trigger={() => <span class="sf-main__channel-name" title={titleLabel()}>{titleLabel()}</span>}
             />
             <Show when={props.dmUser?.status}>
               {(status) => (

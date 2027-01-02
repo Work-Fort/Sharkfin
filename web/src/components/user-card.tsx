@@ -153,6 +153,8 @@ function HoverCard(props: HoverCardProps & { children: JSX.Element }) {
   const hover = carryHover();
   // A finger can't hover: a tap opens the card, and the next one elsewhere closes it.
   let card: (HTMLElement & { open: boolean }) | undefined;
+  /** Opened by a tap: the mouse events made of it, and a focus that was never there, don't close it. */
+  let tapped = false;
   let stopWaiting = () => {};
   onCleanup(() => stopWaiting());
   const onTap = domEvent('pointerup', (e) => {
@@ -160,10 +162,12 @@ function HoverCard(props: HoverCardProps & { children: JSX.Element }) {
     // After the mouse events the browser makes of the tap, and once the card is around its trigger.
     const timer = setTimeout(() => {
       if (!card) return;
+      tapped = true;
       card.open = true;
       const away = (ev: Event) => {
         if (card && ev.composedPath().includes(card)) return;
         stopWaiting();
+        tapped = false;
         if (card) card.open = false;
       };
       stopWaiting();
@@ -174,7 +178,16 @@ function HoverCard(props: HoverCardProps & { children: JSX.Element }) {
     stopWaiting = () => clearTimeout(timer);
   });
   if (trigger instanceof HTMLElement) onTap(trigger);
-  const onCard = voidEvents('void-hover-card', { 'void-open': () => setOpen(true), 'void-close': () => setOpen(false) });
+  const onCard = voidEvents('void-hover-card', {
+    'void-open': () => setOpen(true),
+    'void-close': (e) => {
+      if (tapped && (e.detail.reason === 'hover' || e.detail.reason === 'blur')) e.preventDefault();
+      else {
+        tapped = false;
+        setOpen(false);
+      }
+    },
+  });
   return (
     <Show when={props.ready ?? true} fallback={<span class="sf-lazy-trigger sf-lazy-trigger--card" ref={hover.bare}>{trigger}</span>}>
       <void-hover-card
