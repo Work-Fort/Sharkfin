@@ -4491,6 +4491,44 @@ void-compose-input-suggestions > void-option[active] {
 /* Picture options in shared columns: two side by side in the card, one in a narrow window (#voidable#506). */
 .sf-question__options {
   --void-card-grid-min: 14rem;
+  /* The space between rows is a margin above each option: as a gap it would also part an option's two tracks. */
+  --sf-question-row-gap: var(--void-card-grid-gap, var(--void-gap-stack));
+  row-gap: 0;
+  margin-block-start: calc(-1 * var(--sf-question-row-gap));
+  /* Its empty top edge lies over the end of the question, whose links stay clickable; the options take clicks. */
+  pointer-events: none;
+}
+/* Each option spans two tracks it shares with its row: its picture or video, then its control. So the controls of a
+   row line up when only some options have media, or theirs differ in height. A checklist item without media is a bare
+   checkbox. */
+.sf-question__options > :is(.void-a2ui-column, .void-a2ui-checkbox) {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 0;
+  margin-block-start: var(--sf-question-row-gap);
+  pointer-events: auto;
+}
+.sf-question__options > :is(.void-a2ui-column, .void-a2ui-checkbox) > :last-child {
+  grid-row: 2;
+}
+.sf-question__options > .void-a2ui-column > .void-a2ui-item:not(:last-child) {
+  margin-block-end: var(--void-space-3);
+}
+/* The buttons of a row are as tall as its tallest, whose label wraps to more lines. */
+.sf-question__options > .void-a2ui-column > .void-a2ui-item:has(> void-button) {
+  display: grid;
+}
+/* The checkboxes of a row line up at the top, each box beside the first line of its label. */
+.sf-question__options void-checkbox {
+  display: flex;
+  align-items: flex-start;
+  align-self: start;
+  inline-size: fit-content;
+}
+.sf-question__options .void-checkbox-box {
+  margin-block-start: calc((1lh - 1.125rem) / 2);
 }
 .sf-question__picture,
 .sf-question__image {
