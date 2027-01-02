@@ -286,7 +286,14 @@ export function ServiceCardView(props: ServiceCardViewProps) {
         <Match when={card().layout === 'comment'}>
           <div class="sf-service-card" data-layout="comment">
             <div class="sf-service-card__head">
-              <void-avatar class="sf-service-card__avatar" initials={initialsFor(actorName())} alt="" size="md" />
+              <void-avatar
+                class="sf-service-card__avatar"
+                color="auto"
+                color-key={card().actor?.username || actorName()}
+                initials={initialsFor(actorName())}
+                alt=""
+                size="md"
+              />
               <div class="sf-service-card__heading">
                 <div class="sf-service-card__title">
                   {actorName()}
