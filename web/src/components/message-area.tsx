@@ -883,7 +883,13 @@ export function MessageArea(props: MessageAreaProps) {
         setShowJumpLatest(false);
         setNewBelowCount(0);
       } else if (isNewTail && !pinnedToBottom) {
-        setNewBelowCount((c) => c + 1);
+        // Messages that arrive close together can reach this effect as one update.
+        const since = lastTailKey;
+        const arrived =
+          typeof tailId === 'number' && typeof since === 'number'
+            ? props.messages.filter((m) => (m.id ?? 0) > since).length
+            : 1;
+        setNewBelowCount((c) => c + arrived);
         setShowJumpLatest(true);
       }
       lastTailKey = tailKey;

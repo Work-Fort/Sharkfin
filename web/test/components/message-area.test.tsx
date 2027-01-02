@@ -259,10 +259,20 @@ describe('MessageArea', () => {
         scrollTo: (v: number) => { top = v; scroller.dispatchEvent(new Event('scroll')); flush(); },
         set: (kind: string, open: boolean) => { popover(kind).dispatchEvent(new CustomEvent(open ? 'void-open' : 'void-close')); flush(); },
         add: (id: number, from?: string) => { height += 100; setMsgs((prev) => [...prev, msg(id, from)]); flush(); },
+        addTogether: (...ids: number[]) => { height += 100 * ids.length; setMsgs((prev) => [...prev, ...ids.map((id) => msg(id))]); flush(); },
         remove: (id: number) => { setMsgs((prev) => prev.filter((m) => m.id !== id)); flush(); },
         pill: () => el.querySelector('.sf-jump-latest')?.textContent?.trim(),
       };
     }
+
+    it('counts every message when several arrive in one update', () => {
+      const a = setup();
+      a.set('react', true);
+      a.addTogether(4, 5, 6);
+      expect(a.pill()).toBe('3 new ↓');
+      a.add(7);
+      expect(a.pill()).toBe('4 new ↓');
+    });
 
     it.each(['react', 'reply'])('holds the list, counts what came in, and follows the tail again once closed (%s)', (kind) => {
       const a = setup();
