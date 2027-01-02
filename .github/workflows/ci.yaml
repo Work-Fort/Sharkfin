@@ -122,7 +122,8 @@ jobs:
 
   web-e2e:
     name: web-e2e (${{ matrix.name }})
-    runs-on: ubuntu-26.04
+    # Not 26.04: WebKit there saves downloads with "_" for the spaces in their names, which fails 5 tests.
+    runs-on: ubuntu-24.04
     timeout-minutes: 70
     strategy:
       fail-fast: false
@@ -151,7 +152,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ matrix.project }}-ubuntu-26.04-${{ hashFiles('pnpm-lock.yaml') }}
+          key: playwright-${{ matrix.project }}-ubuntu-24.04-${{ hashFiles('pnpm-lock.yaml') }}
       # Usually under a minute; a slow package mirror once made it take 50.
       - run: pnpm --dir web exec playwright install --with-deps ${{ matrix.project }}
         timeout-minutes: 15
