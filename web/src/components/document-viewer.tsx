@@ -397,7 +397,9 @@ function HtmlDocument(props: { attachment: Attachment; sender?: ViewerSender; re
       // As without a link.
     }
     if (mine !== loads) return;
-    if (url) setFrame({ url: htmlPreviewUrl(url, withScripts), scripts: withScripts });
+    const page = url && htmlPreviewUrl(url, withScripts);
+    // A link to the object store only downloads: no page is served there.
+    if (page && page !== url) setFrame({ url: page, scripts: withScripts });
     else setFailed(true);
   }
   onSettled(() => void load(false));
