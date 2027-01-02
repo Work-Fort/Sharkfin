@@ -40,6 +40,35 @@ describe('InputBar', () => {
     expect(submitBtn.hasAttribute('color')).toBe(false);
   });
 
+  it('says only "Message" in a narrow window, also after a resize, and keeps the full name for screen readers', async () => {
+    let narrow = true;
+    const listeners = new Set<() => void>();
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      get matches() {
+        return media === '(max-width: 640px)' && narrow;
+      },
+      media,
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    }));
+    try {
+      const el = renderInto(() => <InputBar channel="general" onSend={() => {}} />);
+      const compose = el.querySelector('void-compose-input') as HTMLElement & { placeholder?: string };
+      const placeholder = () => compose.placeholder ?? compose.getAttribute('placeholder');
+      expect(placeholder()).toBe('Message');
+      expect(compose.getAttribute('aria-label')).toBe('Message #general');
+
+      await Promise.resolve();
+      narrow = false;
+      for (const listener of listeners) listener();
+      await Promise.resolve();
+      expect(placeholder()).toBe('Message #general');
+      expect(compose.getAttribute('aria-label')).toBe('Message #general');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('wraps in sf-input div', () => {
     const el = renderInto(() => <InputBar channel="general" onSend={() => {}} />);
     expect(el.querySelector('.sf-input')).toBeTruthy();

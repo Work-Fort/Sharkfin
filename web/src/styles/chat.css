@@ -3409,8 +3409,13 @@ void-player.sf-media--unsized > video {
 .sf-input__row > void-compose-input > textarea:focus {
   outline: none;
 }
-/* A long channel name doesn't make an empty message box two lines high on a phone. */
+/* A long channel name doesn't make an empty message box two lines high. It ends in "…", which Chromium takes from the box. */
+.sf-input__row > void-compose-input > textarea:placeholder-shown {
+  text-overflow: ellipsis;
+}
 .sf-input__row > void-compose-input > textarea::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .sf-attach-btn {

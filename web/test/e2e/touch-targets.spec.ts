@@ -150,6 +150,17 @@ test.describe('the message box on a phone', () => {
     for (const b of drawn) expectInsideViewport(page, b, 'a message box button');
     await shoot(page, 'composer-phone');
   });
+
+  test('its placeholder is only "Message", and its name is still the whole one (#workfort-design#1202)', async ({ page }) => {
+    const channel = await seededChannel();
+    await openStandalone(page, channel);
+    const box = page.locator('void-compose-input textarea');
+    await expect(box).toHaveAttribute('placeholder', 'Message');
+    await expect(box).toHaveAccessibleName(`Message #${channel}`);
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await expect(box).toHaveAttribute('placeholder', `Message #${channel}`);
+    await expect(box).toHaveAccessibleName(`Message #${channel}`);
+  });
 });
 
 test.describe('with a mouse on a desktop', () => {
