@@ -103,6 +103,9 @@ type Message struct {
 	// Metadata is the message's metadata as a JSON string. Its
 	// "sender_metadata" key holds the sender's metadata at send time.
 	Metadata *string `json:"metadata,omitempty"`
+	// ServiceCard is how a message from a service looks in clients that can
+	// show more than text. Body says the same in plain text.
+	ServiceCard *ServiceCard `json:"service_card,omitempty"`
 }
 
 // BroadcastMessage is the payload of a message.new server push.
@@ -127,6 +130,8 @@ type BroadcastMessage struct {
 	// notification settings: "critical", "active", "passive" or "none". Empty
 	// on older servers.
 	Notify string `json:"notify,omitempty"`
+	// ServiceCard is as in Message.
+	ServiceCard *ServiceCard `json:"service_card,omitempty"`
 }
 
 // Attachment is an uploaded media file, either pending (returned by
@@ -347,6 +352,10 @@ type SendOpts struct {
 	// should mention instead of the sender: usernames, mention groups or
 	// project handles (at most 10). Stored as metadata.reply_to.
 	ReplyTo []string `json:"reply_to,omitempty"`
+	// ServiceCard shows the message as a read-only card. The body is still
+	// required and must say the same in plain text. It can't be combined with
+	// an A2UI or question card.
+	ServiceCard *ServiceCard `json:"service_card,omitempty"`
 }
 
 // UploadOpts are optional parameters for UploadAttachment.

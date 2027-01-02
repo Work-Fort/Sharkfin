@@ -225,6 +225,9 @@ func (c *RESTClient) SendMessageResult(ctx context.Context, channel, body string
 		if len(opts.ReplyTo) > 0 {
 			reqBody["reply_to"] = opts.ReplyTo
 		}
+		if opts.ServiceCard != nil {
+			reqBody["service_card"] = opts.ServiceCard
+		}
 	}
 	var out SentMessage
 	path := "/api/v1/channels/" + url.PathEscape(channel) + "/messages"

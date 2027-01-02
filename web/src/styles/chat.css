@@ -5985,3 +5985,215 @@ button.sf-decision__toggle:focus-visible {
 .sf-share-dialog__replace > void-button {
   flex: none;
 }
+
+/* The read-only cards of services (service-card.tsx): a full card, a comment, or one slim line. */
+.sf-service-card-box {
+  container: sf-service-card / inline-size;
+  max-inline-size: 660px;
+  margin-block: var(--void-space-1, 0.25rem);
+}
+.sf-service-pings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--void-space-1, 0.25rem);
+  margin-block: 2px var(--void-space-2, 0.5rem);
+  font-size: var(--void-text-sm);
+}
+.sf-service-card,
+.sf-service-slim {
+  box-sizing: border-box;
+  border: 1px solid var(--void-color-border);
+  /* 14px, or less in a theme with smaller corners. Slab has none. */
+  border-radius: min(14px, var(--void-radius-lg, 14px));
+  background: var(--void-color-bg-elevated, var(--void-color-surface));
+  color: var(--void-color-text);
+  font-size: var(--void-text-sm);
+  line-height: var(--void-leading-normal);
+  overflow-wrap: anywhere;
+}
+.sf-service-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-2, 0.5rem);
+  padding: 16px;
+}
+.sf-service-card__head {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-3, 0.75rem);
+}
+.sf-service-card__heading {
+  flex: 1;
+  min-inline-size: 0;
+}
+.sf-service-card__title {
+  font-weight: 600;
+  line-height: 1.35;
+}
+.sf-service-card__verb {
+  font-weight: 400;
+}
+.sf-service-card__subtitle,
+.sf-service-card__muted,
+.sf-service-slim__context {
+  color: var(--void-color-text-secondary);
+  font-size: var(--void-text-xs);
+}
+.sf-service-card__action {
+  flex: none;
+}
+.sf-service-card__action a {
+  color: inherit;
+  text-decoration: none;
+}
+[data-tone='neutral'] {
+  --sf-service-tone: var(--void-color-text-secondary);
+}
+[data-tone='info'] {
+  --sf-service-tone: var(--void-color-info);
+}
+[data-tone='success'] {
+  --sf-service-tone: var(--void-color-success);
+}
+[data-tone='warning'] {
+  --sf-service-tone: var(--void-color-warning);
+}
+[data-tone='danger'] {
+  --sf-service-tone: var(--void-color-error);
+}
+/* Purple: the theme's own accent is often the color of success. */
+[data-tone='accent'] {
+  --sf-service-tone: var(--void-color-notice, var(--void-color-accent));
+}
+.sf-service-icon {
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
+.sf-service-badge {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--sf-service-tone) 18%, transparent);
+  color: var(--sf-service-tone);
+}
+.sf-service-card__notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--void-space-2, 0.5rem);
+  color: var(--sf-service-tone);
+}
+/* In the middle of the first line. */
+.sf-service-card__notice > .sf-service-icon,
+.sf-service-card__row > .sf-service-icon {
+  margin-block-start: calc((1lh - 1.125rem) / 2);
+  color: var(--sf-service-tone);
+}
+.sf-service-card__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-2, 0.5rem);
+  margin: var(--void-space-1, 0.25rem) 0 0;
+  padding: var(--void-space-3, 0.75rem) 0 0;
+  border-block-start: 1px solid var(--void-color-border);
+  list-style: none;
+}
+.sf-service-card__row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--void-space-2, 0.5rem);
+}
+.sf-service-card__row-label {
+  flex: 1;
+  min-inline-size: 0;
+}
+.sf-service-card__link {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--void-color-accent);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.sf-service-card__link:hover {
+  color: var(--void-color-accent-hover, var(--void-color-accent));
+}
+:is(.sf-service-card__link, .sf-service-slim):focus-visible {
+  outline: 2px solid var(--void-color-accent);
+  outline-offset: 2px;
+}
+.sf-service-card__cut[data-cut] {
+  overflow: hidden;
+}
+.sf-service-card__more {
+  align-self: flex-start;
+}
+.sf-service-card__foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--void-space-3, 0.75rem);
+  margin-block-start: var(--void-space-1, 0.25rem);
+}
+.sf-service-slim {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-3, 0.75rem);
+  padding: 7px var(--void-space-3, 0.75rem) 7px 10px;
+  text-decoration: none;
+}
+a.sf-service-slim:hover {
+  background: color-mix(in srgb, var(--void-color-text) 6%, var(--void-color-bg-elevated, var(--void-color-surface)));
+}
+.sf-service-slim .sf-service-badge {
+  inline-size: 28px;
+  block-size: 28px;
+}
+.sf-service-slim .sf-service-icon {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+.sf-service-slim__title {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-service-slim__context {
+  flex: none;
+  max-inline-size: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container sf-service-card (max-width: 26rem) {
+  .sf-service-slim__context {
+    display: none;
+  }
+  .sf-service-slim__title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+  }
+}
+/* Slim lines of one service sit close together, and show their time when in use. */
+.sf-msg--service-slim .sf-service-card-box {
+  margin-block: 0;
+}
+.sf-msg--service-slim.sf-msg--cont:not(:hover, :focus-within, .sf-msg--picker-open) .sf-msg__time--gutter {
+  opacity: 0;
+}
+@media (any-pointer: coarse) {
+  .sf-service-card__action {
+    --void-button-height: var(--void-control-height, 2.25rem);
+    min-height: var(--void-control-height, 2.25rem);
+  }
+}

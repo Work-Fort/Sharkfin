@@ -359,6 +359,22 @@ sharkfin policy setup-grants bulk-revoke service-flow sharkfin:provisioning:chan
 
 When a mentioned user, handle holder or group can't read the channel, the message is still sent but the response lists those names in `unreadable_mentions` (a group only when none of its members can read it). Only the sender gets the list and it is not stored. WebSocket `send_message` returns the same field, MCP `send_message` adds an `unreadable_mentions:` line, `sharkfin send` prints a warning on stderr (the exit code stays 0), and the web shows a note under the message until reload. Names the sender may not see in the directory are left out, and group members they may not see are not counted.
 
+### Service cards
+
+A message can carry a read-only card (`workfort.sharkfin.v1.ServiceCard`) that the web UI shows in place of its text. Send it as `service_card` with `POST /api/v1/channels/{channel}/messages`:
+
+```json
+{"body":"Checks failed: Move shared storage. https://example.com/runs/7","mentions":["sam"],"idempotency_key":"run-7",
+ "service_card":{"layout":"full","tone":"danger","icon":"x_circle","title":"Checks failed","subtitle":"Compute",
+  "summary":"Move shared storage","action":{"label":"Open run","url":"https://example.com/runs/7"}}}
+```
+
+- `body` is required and says the same in plain text: the CLI, MCP, search and notifications use only the body. Only the message's mentions notify anyone, never a name in the card.
+- `layout` is `full`, `comment` or `slim` (one line). `tone` is `neutral`, `info`, `success`, `warning`, `danger` or `accent`. `icon` is one of `alert_triangle`, `check_circle`, `circle_check`, `circle_x`, `clock`, `git_merge`, `inbox`, `info`, `lock_open`, `paperclip`, `pause_circle`, `play`, `printer`, `rocket`, `server`, `spool`, `wrench` and `x_circle`.
+- Every `url` is `https://` or a path on the Fort that starts with a single `/`. All texts are plain text; only `markdown` is Markdown.
+- A card only has links, so sending one needs no permission to ask. It can't be combined with `a2ui`, `a2ui_prompt` or `for`. A card that breaks a rule is refused with `400`, which names the field.
+- Messages come back with `service_card` in history and in `message.new`.
+
 ## Message Statistics (`GET /api/v1/stats/messages`)
 
 The Stats page (`/stats`, at the bottom of the sidebar) shows how many messages were sent. It reads one endpoint, which needs the `history` permission:

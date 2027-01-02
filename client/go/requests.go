@@ -184,6 +184,9 @@ func (c *Client) SendMessageResult(ctx context.Context, channel, body string, op
 	if opts != nil && len(opts.ReplyTo) > 0 {
 		d["reply_to"] = opts.ReplyTo
 	}
+	if opts != nil && opts.ServiceCard != nil {
+		d["service_card"] = opts.ServiceCard
+	}
 	raw, err := c.request(ctx, "send_message", d)
 	if err != nil {
 		return nil, err

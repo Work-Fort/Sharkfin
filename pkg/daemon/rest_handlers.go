@@ -778,6 +778,10 @@ func (h *RESTHandler) handleSendMessage(w http.ResponseWriter, r *http.Request) 
 		writeCardError(w, err)
 		return
 	}
+	if metadataStr, err = applyServiceCard(metadataStr, req.GetServiceCard(), members, req.GetBody(), req.GetFor()); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
 	view := h.directoryViewFor(w, caller, identity)
 	if view == nil {
 		return

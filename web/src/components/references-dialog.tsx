@@ -145,6 +145,7 @@ export function ReferencesDialog(props: ReferencesDialogProps) {
                       refreshLink={props.refreshLink}
                       sentAt={r().message.sentAt}
                       metadata={r().message.metadata}
+                      serviceCard={r().message.serviceCard}
                       promptResponses={r().message.promptResponses}
                       checklistState={r().message.checklistState}
                       currentUsername={props.currentUsername}

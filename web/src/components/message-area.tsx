@@ -108,6 +108,7 @@ const ALERT_LINE_RE = /^\[(FIRING|RESOLVED)(?::\d+)?\]\s+/i;
 function isStructuredMessage(msg: Msg): boolean {
   return (
     isBotType(msg.fromType) ||
+    msg.serviceCard !== undefined ||
     msg.from === 'alertmanager' ||
     ALERT_LINE_RE.test(msg.body) ||
     // Framed as a message from its app, with no name above it to go on from.
@@ -1096,7 +1097,9 @@ export function MessageArea(props: MessageAreaProps) {
                 if (!isSameDay(p.sentAt, msg.sentAt)) return false;
                 // Workers share a name: each needs a card of its own, or a hold would hit the wrong one.
                 if (holdTargetOf(p.metadata?.sender_metadata) !== holdTargetOf(msg.metadata?.sender_metadata)) return false;
-                if (isStructuredMessage(p) || isStructuredMessage(msg)) return false;
+                // One-line cards of a service stack below one sender line. Nothing else of a service goes on.
+                const slim = p.serviceCard?.layout === 'slim' && msg.serviceCard?.layout === 'slim';
+                if (!slim && (isStructuredMessage(p) || isStructuredMessage(msg))) return false;
                 const gap = new Date(msg.sentAt).getTime() - new Date(p.sentAt).getTime();
                 return gap >= 0 && gap <= CONTINUATION_WINDOW_MS;
               };
@@ -1144,6 +1147,7 @@ export function MessageArea(props: MessageAreaProps) {
                     onToggleReaction={props.onToggleReaction}
                     customMedia={props.customMedia}
                     metadata={row().metadata}
+                    serviceCard={row().serviceCard}
                     promptResponses={row().promptResponses}
                     checklistState={row().checklistState}
                     onAnswer={props.onAnswer}

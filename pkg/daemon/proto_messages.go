@@ -117,6 +117,7 @@ func newChannelMessage(ctx context.Context, media *MediaService, channel string,
 		CustomEmojiSpans: custom.spans,
 		CustomEmojis:     custom.emojis,
 		Sticker:          custom.sticker,
+		ServiceCard:      metadataServiceCard(m.Metadata),
 
 		LinkPreviews:        protoLinkPreviews(media, m.ID, m.LinkPreviews),
 		LinkPreviewsPending: m.LinkPreviews.Pending,
