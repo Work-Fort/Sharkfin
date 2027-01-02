@@ -177,6 +177,19 @@ describe('paperclip', () => {
     await settle();
     expect(el.querySelector('void-dropzone-trigger [aria-label="Attach files"]')).toBeTruthy();
   });
+
+  it.each([
+    ['visibilitychange', () => document],
+    ['focus', () => window],
+  ] as const)('looks for a camera again on %s when it found none', async (event, target) => {
+    cameras = [];
+    await setup();
+    expect(el.querySelector('.sf-attach-menu')).toBeNull();
+    cameras = [LAPTOP];
+    target().dispatchEvent(new Event(event));
+    await settle();
+    expect(el.querySelector('.sf-attach-menu')).toBeTruthy();
+  });
 });
 
 describe('camera', () => {

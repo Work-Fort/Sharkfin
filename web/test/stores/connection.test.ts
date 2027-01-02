@@ -95,6 +95,38 @@ describe('connection lifecycle', () => {
     expect(mockClient.capabilities).toHaveBeenCalledOnce();
   });
 
+  it('asks for the media settings once on reconnect, and keeps uploads on when that fails', async () => {
+    mockClient.mediaConfig.mockResolvedValue({ enabled: true });
+    mockClient.capabilities.mockResolvedValue(['upload_media']);
+    await initApp();
+    await flushPromises();
+    expect(getStores().media.canUpload()).toBe(true);
+
+    mockClient.mediaConfig.mockClear();
+    mockClient.mediaConfig.mockRejectedValue(new TypeError('Failed to fetch'));
+    mockClient._emit('disconnect');
+    mockClient._emit('reconnect');
+    await flushPromises();
+    expect(mockClient.mediaConfig).toHaveBeenCalledOnce();
+    expect(getStores().media.canUpload()).toBe(true);
+  });
+
+  it.each([
+    ['visibilitychange', () => document],
+    ['focus', () => window],
+    ['online', () => window],
+  ] as const)('loads the media settings again on %s', async (event, target) => {
+    mockClient.mediaConfig.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({ enabled: true });
+    await initApp();
+    await flushPromises();
+    expect(getStores().media.enabled()).toBe(false);
+
+    target().dispatchEvent(new Event(event));
+    await flushPromises();
+    expect(mockClient.mediaConfig).toHaveBeenCalledTimes(2);
+    expect(getStores().media.enabled()).toBe(true);
+  });
+
   it('refetches active channel history and DMs on reconnect', async () => {
     mockClient.history.mockResolvedValue([
       { id: 1, from: 'alice', body: 'before sleep', sentAt: '2026-03-15T09:00:00Z' },
