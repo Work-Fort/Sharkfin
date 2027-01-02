@@ -177,10 +177,17 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
     };
     tryReload();
     const timer = window.setInterval(tryReload, 2000);
-    window.addEventListener('focusout', tryReload);
+    // Nothing has the focus until it arrives in the next field, which may be one that must not be reloaded.
+    let left: number | undefined;
+    const onFocusOut = () => {
+      window.clearTimeout(left);
+      left = window.setTimeout(tryReload);
+    };
+    window.addEventListener('focusout', onFocusOut);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener('focusout', tryReload);
+      window.clearTimeout(left);
+      window.removeEventListener('focusout', onFocusOut);
     };
   });
 

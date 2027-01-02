@@ -990,3 +990,42 @@ test('pictures: each option button fills its own column', async ({ page }) => {
   await staysInside(page, 'pictures');
   await shot(page, 'uniform-pictures');
 });
+
+for (const view of ['channel', 'decisions'] as const) {
+  test(`a new build does not reload Chat while the focus is in an empty notes field (${view})`, async ({ page }) => {
+    const channel = await newChannel();
+    const question = `Notes before the reload, ${view}?`;
+    await ask(channel, { question, options: [{ label: 'Yes' }, { label: 'No' }], other: true, for: [user('answerer')] });
+    let build = 'build-1';
+    await page.route('**/ui/health', (route) => route.fulfill({ json: { version: 'v0.0.1', ui_hash: build } }));
+    const probed = page.waitForResponse('**/ui/health');
+    await open(page, channel, tokens().answerer);
+    await probed;
+    if (view === 'decisions') {
+      await page.locator('.sf-sidebar__decisions-item:visible').click();
+      await expect(page.locator('.sf-decisions')).toBeVisible();
+    }
+
+    const notes = page.locator('.sf-question', { hasText: question }).getByRole('textbox', { name: 'Other' });
+    await notes.click();
+    await expect(notes).toBeFocused();
+    build = 'build-2';
+    await page.evaluate(() => {
+      (window as unknown as { firstLoad: boolean }).firstLoad = true;
+      // Past the time between two checks for a new build.
+      const now = Date.now;
+      Date.now = () => now() + 120_000;
+      window.dispatchEvent(new Event('focus'));
+    });
+    await expect(page.getByText('A new version of Chat is ready.')).toBeVisible();
+    // Longer than the 2 s between two attempts to reload.
+    await page.waitForTimeout(2_500);
+    expect(await page.evaluate(() => 'firstLoad' in window)).toBe(true);
+    await expect(notes).toBeFocused();
+
+    const reloaded = page.waitForEvent('load');
+    await notes.blur();
+    await reloaded;
+    expect(await page.evaluate(() => 'firstLoad' in window)).toBe(false);
+  });
+}

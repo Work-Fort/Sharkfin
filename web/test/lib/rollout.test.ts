@@ -6,6 +6,7 @@ import {
   isUnsafeToReload,
   resetRolloutForTests,
   startRolloutMonitor,
+  syncMfeBusyAttribute,
   updateAvailable,
 } from '../../src/lib/rollout';
 
@@ -98,6 +99,158 @@ describe('rollout monitor', () => {
     root.appendChild(area);
     document.body.appendChild(surface);
     expect(isUnsafeToReload()).toBe(true);
+  });
+
+  describe('focus in a card field', () => {
+    const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+    let stop: (() => void) | undefined;
+    let app: HTMLElement;
+
+    beforeEach(() => {
+      app = document.createElement('div');
+      document.body.appendChild(app);
+      // No help from the fallback timer: the events alone must be enough.
+      stop = syncMfeBusyAttribute(app, { fallbackMs: 60_000 });
+    });
+
+    afterEach(() => stop?.());
+
+    /** `<container><void-a2ui-surface>#shadow<host>#shadow<field>`, as Voidable draws a card's field. */
+    function shadowField<K extends 'textarea' | 'input'>(container: string, tag: K): HTMLElementTagNameMap[K] {
+      const card = document.createElement('div');
+      card.className = container;
+      const surface = document.createElement('void-a2ui-surface');
+      const host = document.createElement(`void-${tag}`);
+      const field = document.createElement(tag);
+      host.attachShadow({ mode: 'open' }).appendChild(field);
+      surface.attachShadow({ mode: 'open' }).appendChild(host);
+      card.appendChild(surface);
+      app.appendChild(card);
+      return field;
+    }
+
+    async function expectBusy(busy: boolean) {
+      await settle();
+      expect(isUnsafeToReload()).toBe(busy);
+      expect(app.getAttribute('data-wf-busy')).toBe(busy ? 'true' : null);
+    }
+
+    for (const container of ['sf-question', 'sf-agent-card', 'sf-decisions', 'plain']) {
+      for (const tag of ['textarea', 'input'] as const) {
+        it(`is busy in an empty ${tag} through shadow roots (.${container})`, async () => {
+          const field = shadowField(container, tag);
+          await expectBusy(false);
+
+          field.focus();
+          await expectBusy(true);
+          field.blur();
+          await expectBusy(false);
+
+          field.focus();
+          field.value = 'dictated';
+          field.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+          field.blur();
+          await expectBusy(true);
+        });
+      }
+    }
+
+    it('is busy in an empty light DOM notes field on the Decisions page', async () => {
+      const page = document.createElement('div');
+      page.className = 'sf-decisions';
+      const notes = document.createElement('textarea');
+      page.appendChild(notes);
+      app.appendChild(page);
+      notes.focus();
+      await expectBusy(true);
+      notes.blur();
+      await expectBusy(false);
+      notes.value = 'draft';
+      expect(isUnsafeToReload()).toBe(true);
+    });
+
+    it('is busy in an empty contenteditable, but not on a button, a pick or a read-only field', async () => {
+      const card = document.createElement('div');
+      card.className = 'sf-question';
+      card.innerHTML =
+        '<div contenteditable="true" tabindex="0"></div><button></button><input type="radio"><textarea readonly></textarea>';
+      app.appendChild(card);
+      const [editable, ...others] = [...card.children] as HTMLElement[];
+      editable!.focus();
+      await expectBusy(true);
+      for (const el of others) {
+        el.focus();
+        expect(document.activeElement).toBe(el);
+        await expectBusy(false);
+      }
+    });
+
+    it('stays busy while the focus moves between two empty fields', async () => {
+      const first = shadowField('sf-question', 'textarea');
+      const second = shadowField('sf-question', 'input');
+      first.focus();
+      await expectBusy(true);
+
+      const seen: Array<string | null> = [];
+      const observer = new MutationObserver(() => seen.push(app.getAttribute('data-wf-busy')));
+      observer.observe(app, { attributes: true, attributeFilter: ['data-wf-busy'] });
+      first.blur();
+      await Promise.resolve();
+      second.focus();
+      await expectBusy(true);
+      observer.disconnect();
+      expect(seen).toEqual([]);
+    });
+
+    it('reads the value of void-textarea and void-input hosts', () => {
+      for (const tag of ['void-textarea', 'void-input']) {
+        const card = document.createElement('div');
+        card.className = 'sf-question';
+        const host = document.createElement(tag) as HTMLElement & { value?: string };
+        card.appendChild(host);
+        app.appendChild(card);
+        expect(isUnsafeToReload()).toBe(false);
+        host.value = 'draft';
+        expect(isUnsafeToReload()).toBe(true);
+        card.remove();
+      }
+    });
+
+    it('lets a focused empty main composer reload, but not one with text or an active composition', async () => {
+      const compose = document.createElement('void-compose-input') as HTMLElement & { value?: string };
+      const area = document.createElement('textarea');
+      compose.appendChild(area);
+      compose.value = '';
+      app.appendChild(compose);
+      area.focus();
+      expect(document.activeElement).toBe(area);
+      await expectBusy(false);
+
+      area.dispatchEvent(new Event('compositionstart', { bubbles: true, composed: true }));
+      await expectBusy(true);
+      area.dispatchEvent(new Event('compositionend', { bubbles: true, composed: true }));
+      await expectBusy(false);
+
+      // Removed while composing: no compositionend, and no lasting pause.
+      area.dispatchEvent(new Event('compositionstart', { bubbles: true, composed: true }));
+      await expectBusy(true);
+      area.remove();
+      await expectBusy(false);
+
+      compose.value = 'unsent';
+      compose.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+      await expectBusy(true);
+    });
+
+    it('is busy while a lightbox is open', async () => {
+      const lightbox = document.createElement('void-lightbox');
+      app.appendChild(lightbox);
+      await expectBusy(false);
+      lightbox.setAttribute('open', '');
+      await expectBusy(true);
+      lightbox.removeAttribute('open');
+      await expectBusy(false);
+    });
   });
 
   it('emits workfort:update-available on reconnect when /ui/health fingerprint changes', async () => {

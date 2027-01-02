@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal } from 'solid-js';
 import type { SharkfinClient } from '@workfort/sharkfin-client';
+import { deepActive } from './card-focus';
 
 /** Derive the /ui/health URL for checking build version and UI hash. */
 export function getUIHealthUrl(): string {
@@ -76,17 +77,30 @@ export function hasFingerprintChanged(
 }
 
 // Input types that hold typed text (a checked radio or checkbox is a pick, not unsent text).
-const TEXT_INPUT_TYPES = new Set(['', 'text', 'search', 'email', 'url', 'tel', 'number']);
+const TEXT_INPUT_TYPES = new Set(['', 'text', 'search', 'email', 'url', 'tel', 'number', 'password']);
+/** Voidable's text fields. Their text is in `value`, also before they have drawn the native field inside. */
+const TEXT_HOSTS = 'void-textarea, void-input';
+/** What holds the fields of a card, in a channel and on the Decisions page. */
+const CARDS = '.sf-question, .sf-agent-card, void-a2ui-surface, .sf-decisions';
+
+/** A field that takes typed text, whether or not it holds any. */
+function isTextField(el: Element): boolean {
+  if (el instanceof HTMLTextAreaElement || el.matches('void-textarea')) return true;
+  if (el instanceof HTMLInputElement || el.matches('void-input')) {
+    return TEXT_INPUT_TYPES.has((el.getAttribute('type') ?? '').toLowerCase());
+  }
+  if ((el as HTMLElement).isContentEditable) return true;
+  const editable = el.getAttribute('contenteditable');
+  return editable !== null && editable.toLowerCase() !== 'false';
+}
 
 function holdsText(el: Element): boolean {
-  if (el instanceof HTMLTextAreaElement) return el.value.trim().length > 0;
-  if (el instanceof HTMLInputElement) {
-    return TEXT_INPUT_TYPES.has((el.getAttribute('type') ?? '').toLowerCase()) && el.value.trim().length > 0;
+  if (!isTextField(el)) return false;
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement || el.matches(TEXT_HOSTS)) {
+    const value = (el as HTMLElement & { value?: unknown }).value ?? el.getAttribute('value') ?? '';
+    return String(value).trim().length > 0;
   }
-  if ((el as HTMLElement).isContentEditable || el.getAttribute('contenteditable') === 'true') {
-    return (el.textContent ?? '').trim().length > 0;
-  }
-  return false;
+  return (el.textContent ?? '').trim().length > 0;
 }
 
 /** A field under `root` (through open shadow roots, where Voidable renders its fields) holds text. */
@@ -101,7 +115,7 @@ function hasUnsentText(root: ParentNode, depth = 0): boolean {
 
 /** An answer typed into a question card (A2UI surface) and not yet sent. */
 function hasUnsentCardAnswer(doc: Document): boolean {
-  const cards = doc.querySelectorAll('.sf-question, void-a2ui-surface');
+  const cards = doc.querySelectorAll(CARDS);
   for (const card of cards) {
     if (holdsText(card)) return true;
     if (hasUnsentText(card)) return true;
@@ -109,6 +123,41 @@ function hasUnsentCardAnswer(doc: Document): boolean {
   }
   return false;
 }
+
+/** `el` is in a card, also from inside open shadow roots. */
+function isInCard(el: Element): boolean {
+  let at: Element | null = el;
+  while (at) {
+    if (at.closest(CARDS)) return true;
+    const root = at.getRootNode();
+    at = root instanceof ShadowRoot ? root.host : null;
+  }
+  return false;
+}
+
+/**
+ * The focus is in a text field of a card, even an empty one. Chat never puts it there by itself, so a person is
+ * about to type, or is dictating and the text has not arrived yet. The message composer is different: it gets the
+ * focus by itself, so an idle channel would never reload if its focus counted.
+ */
+function isCardFieldFocused(): boolean {
+  const active = deepActive();
+  if (!active || !isTextField(active)) return false;
+  const { readOnly, disabled } = active as HTMLInputElement;
+  return !readOnly && !disabled && isInCard(active);
+}
+
+/** The field an input method (IME) is composing text in. The text may not be in the field's value yet. */
+let composingIn: HTMLElement | null = null;
+
+// For the life of the module: standalone Chat asks isUnsafeToReload() without syncMfeBusyAttribute().
+if (typeof document !== 'undefined') {
+  document.addEventListener('compositionstart', () => (composingIn = deepActive()), true);
+  document.addEventListener('compositionend', () => (composingIn = null), true);
+}
+
+/** A field removed or left while composing may never send `compositionend`, so it must still have the focus. */
+const isComposing = (): boolean => composingIn !== null && composingIn === deepActive();
 
 let queuedFiles = 0;
 
@@ -118,15 +167,16 @@ export function setQueuedFiles(count: number): void {
 }
 
 /**
- * Returns true while reloading the page would disrupt the user (unsent text or files, an answer typed
- * into a question card, playing media, an open modal/drawer, or an open Live Design pane).
+ * Returns true while reloading the page would disrupt the user (unsent text or files, text being composed,
+ * an answer typed into a card or the focus in one of its text fields, playing media, an open
+ * modal/drawer/lightbox, or an open Live Design pane).
  */
 export function isUnsafeToReload(): boolean {
   if (queuedFiles > 0) return true;
   if (typeof document !== 'undefined') {
     const players = document.querySelectorAll<HTMLMediaElement>('void-player > :is(audio, video)');
     if ([...players].some((m) => !m.paused && !m.ended)) return true;
-    if (document.querySelector('void-dialog[open], void-drawer[open], dialog[open]')) {
+    if (document.querySelector('void-dialog[open], void-drawer[open], void-lightbox[open], dialog[open]')) {
       return true;
     }
     // A Live Design loses its state (camera, inputs, scroll position) on reload.
@@ -145,7 +195,7 @@ export function isUnsafeToReload(): boolean {
         return true;
       }
     }
-    if (hasUnsentCardAnswer(document)) return true;
+    if (isComposing() || isCardFieldFocused() || hasUnsentCardAnswer(document)) return true;
     const activeEl = document.activeElement as HTMLElement | null;
     if (
       activeEl &&
@@ -249,8 +299,9 @@ const BUSY_FALLBACK_MS = 1_000;
 
 /**
  * Mirrors `isUnsafeToReload()` onto `el` as `data-wf-busy="true"` (removed when safe), so a
- * host shell such as Scope can defer auto-reload while the user has unsent text, an open
- * dialog/drawer or an open Live Design pane. Re-evaluates on input/focus/submit events, on dialog `open` and
+ * host shell such as Scope can defer auto-reload while the user has unsent text, the focus in a card's text
+ * field, an open dialog/drawer/lightbox or an open Live Design pane. Re-evaluates on
+ * input/composition/focus/submit events, on dialog `open` and
  * DOM mutations anywhere in the document (sidebar dialogs included), and on a slow fallback
  * timer for state the events can't see (programmatic composer clears). Returns a cleanup function that
  * removes every listener/observer/timer and the attribute.
@@ -278,9 +329,16 @@ export function syncMfeBusyAttribute(
     queueMicrotask(apply);
   };
 
-  const events = ['input', 'change', 'submit', 'keyup', 'focusin', 'focusout', 'close', 'cancel'];
+  // Nothing has the focus until it arrives in the next field, so wait for that: moving between two
+  // empty card fields must not look idle in between.
+  const onFocusOut = () => setTimeout(schedule);
+
+  const events = [
+    'input', 'change', 'submit', 'keyup', 'focusin', 'compositionstart', 'compositionend', 'close', 'cancel',
+  ];
   const doc = typeof document !== 'undefined' ? document : null;
   for (const name of events) doc?.addEventListener(name, schedule, true);
+  doc?.addEventListener('focusout', onFocusOut, true);
 
   let observer: MutationObserver | null = null;
   if (doc && typeof MutationObserver !== 'undefined') {
@@ -302,6 +360,7 @@ export function syncMfeBusyAttribute(
     clearInterval(timer);
     observer?.disconnect();
     for (const name of events) doc?.removeEventListener(name, schedule, true);
+    doc?.removeEventListener('focusout', onFocusOut, true);
     el.removeAttribute(BUSY_ATTR);
   };
 }
