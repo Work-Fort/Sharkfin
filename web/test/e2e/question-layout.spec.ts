@@ -54,6 +54,11 @@ async function picture(page: Page, channel: string, accent: string): Promise<str
 }
 
 const ask = (channel: string, d: object): Promise<{ id: number }> => request('ask', { channel, for: [answerer()], other: true, ...d }, tokens().asker);
+/** Scrolls to the picture first: WebKit does not load lazy pictures below the fold. */
+const shown = async (img: Locator) => {
+  await img.scrollIntoViewIfNeeded();
+  await imageLoaded(img);
+};
 const box = async (l: Locator) => (await l.boundingBox())!;
 const card = (page: Page, text: string) => page.locator('.sf-question', { hasText: text });
 
@@ -100,7 +105,7 @@ test('one picture: sender, picture, question, own answer, then equal buttons in 
   await ask(channel, { question: q, media, attachment_ids: [media], options: [{ label: 'Send back' }, { label: 'Approve' }] });
   await openDecisions(page, channel);
   const c = card(page, q);
-  await imageLoaded(c.locator('.sf-question__picture img').first());
+  await shown(c.locator('.sf-question__picture img').first());
   await expect(c.locator('.sf-card-sender')).toContainText(`#${channel}`);
   for (const size of [DESKTOP, PHONE]) {
     await page.setViewportSize(size);
@@ -137,7 +142,7 @@ test('two pictures to compare: side by side, each over its button; one over the 
   await openDecisions(page, channel);
   const c = card(page, q);
   const pictures = c.locator('.sf-question__picture');
-  for (const img of await c.locator('.sf-question__picture img').all()) await imageLoaded(img);
+  for (const img of await c.locator('.sf-question__picture img').all()) await shown(img);
   const buttons = ['A: All three light', 'B: Solid red'].map((name) => c.getByRole('button', { name }));
   const at = async () => [await box(pictures.nth(0)), await box(pictures.nth(1)), await box(buttons[0]!), await box(buttons[1]!)] as const;
   const [p1, p2, b1, b2] = await at();
@@ -222,7 +227,7 @@ test('Send back and Approve: one note for both, above them, and how each ended',
   await openDecisions(page, channel);
   const six = card(page, '(six)');
   await expect(six.locator('.sf-decision__gallery img')).toHaveCount(6);
-  for (const img of await six.locator('.sf-decision__gallery img').all()) await imageLoaded(img);
+  for (const img of await six.locator('.sf-decision__gallery img').all()) await shown(img);
   // The small ones: four in a row as wide as the card, the fifth below.
   const small = await Promise.all((await six.locator('.sf-decision__thumbs > *').all()).map(box));
   expect(new Set(small.slice(0, 4).map((b) => Math.round(b.y))).size).toBe(1);
@@ -237,7 +242,7 @@ test('Send back and Approve: one note for both, above them, and how each ended',
   await expect(one.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0);
   await expect(one.locator('.sf-card-sender')).toContainText(`#${channel}`);
   expect((await box(field)).y).toBeLessThan((await box(one.getByRole('button', { name: 'Approve' }))).y);
-  await imageLoaded(one.locator('.sf-decision__gallery img').first());
+  await shown(one.locator('.sf-decision__gallery img').first());
   await shots(page, '6-note', one);
   // Send back without a note asks for one.
   await one.getByRole('button', { name: 'Send back' }).click();
