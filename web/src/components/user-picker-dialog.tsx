@@ -2,6 +2,7 @@
 import { createSignal, For, Show } from 'solid-js';
 import type { User } from '@workfort/sharkfin-client';
 import { initialsFor } from '../lib/date';
+import { userPresenceStatus } from '../lib/dm';
 import { IdentityBadge } from './identity-badge';
 import { voidEvents } from '../lib/void-events';
 
@@ -12,11 +13,6 @@ interface UserPickerDialogProps {
   exclude?: string;
   onSelect: (username: string) => void;
   onClose: () => void;
-}
-
-function presenceStatus(user: User): 'online' | 'away' | 'offline' {
-  if (!user.online) return 'offline';
-  return user.state === 'idle' ? 'away' : 'online';
 }
 
 export function UserPickerDialog(props: UserPickerDialogProps) {
@@ -77,7 +73,7 @@ export function UserPickerDialog(props: UserPickerDialogProps) {
                     />
                     <span class="sf-picker__name">{u.username}</span>
                     <IdentityBadge type={u.type} />
-                    <void-status-dot status={presenceStatus(u)} />
+                    <void-status-dot status={userPresenceStatus(u)} />
                   </void-list-item>
                 )}
               </For>

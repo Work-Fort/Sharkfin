@@ -209,6 +209,22 @@ describe('filterMentionCandidates', () => {
   });
 });
 
+describe('@mention presence dots', () => {
+  it('gives a user and the handle it holds the same dot, by type and state', () => {
+    const dots = (user: Partial<User>) => {
+      const holder = { username: 'desk-holder', online: true, type: 'agent', ...user } as User;
+      const handles: Handle[] = [{ slug: 'desk', mode: 'exclusive', holder: 'desk-holder', holderOnline: holder.online }];
+      return filterMentionCandidates({ users: [holder], handles, query: 'desk' }).map((c) => 'status' in c && c.status);
+    };
+    expect(dots({})).toEqual(['away', 'away']);
+    expect(dots({ state: 'working' })).toEqual(['online', 'online']);
+    expect(dots({ state: 'waking' })).toEqual(['offline', 'offline']);
+    expect(dots({ type: 'user' })).toEqual(['online', 'online']);
+    expect(dots({ type: 'user', state: 'idle' })).toEqual(['away', 'away']);
+    expect(dots({ online: false })).toEqual(['offline', 'offline']);
+  });
+});
+
 describe('@mention order', () => {
   type Presence = 'working' | 'idle' | 'offline';
   const presence = (p: Presence) => ({ online: p !== 'offline', state: p === 'idle' ? 'idle' : 'working' }) as const;

@@ -32,6 +32,16 @@ describe('DMDialog', () => {
     expect(dots.some((d) => (d.status ?? d.getAttribute('status')) === 'offline')).toBe(true);
   });
 
+  it('shows an online agent without a state as away, and a working one as online', () => {
+    const agents: User[] = [
+      { username: 'quiet', online: true, type: 'agent' },
+      { username: 'busy', online: true, type: 'agent', state: 'working' },
+    ];
+    const el = renderInto(() => <DMDialog users={agents} currentUsername="me" open={true} onSelect={() => {}} onClose={() => {}} />);
+    const dots = Array.from(el.querySelectorAll('void-status-dot')) as any[];
+    expect(dots.map((d) => d.status ?? d.getAttribute('status'))).toEqual(['away', 'online']);
+  });
+
   it('calls onSelect when user item fires void-click', () => {
     const onSelect = vi.fn();
     const el = renderInto(() => (

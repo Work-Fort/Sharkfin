@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { describe, it, expect } from 'vitest';
 import type { User } from '@workfort/sharkfin-client';
+import { userPresenceStatus } from '../../src/lib/dm';
 import { presenceLabel, runtimeDetails } from '../../src/lib/user-card';
 
 const full = {
@@ -130,14 +131,36 @@ describe('runtimeDetails', () => {
   });
 });
 
-describe('presenceLabel', () => {
-  const user = (u: Partial<User>): User => ({ username: 'a', type: 'agent', online: true, ...u });
-  it('names each state', () => {
-    expect(presenceLabel(user({}))).toBe('Online');
-    for (const [state, label] of [['active', 'Active'], ['working', 'Working'], ['idle', 'Idle']]) {
-      expect(presenceLabel(user({ state }))).toBe(label);
-    }
-    expect(presenceLabel(user({ online: false }))).toBe('Offline');
-    expect(presenceLabel(user({ online: false, state: 'waking' }))).toBe('Waking');
+describe('presence of agents and people', () => {
+  const ROWS: [type: string, online: boolean, state: string | undefined, dot: string, label: string][] = [
+    ['agent', true, 'working', 'online', 'Working'],
+    ['agent', true, 'active', 'online', 'Working'],
+    ['agent', true, 'idle', 'away', 'Idle'],
+    ['agent', true, '', 'away', 'Idle'],
+    ['agent', true, undefined, 'away', 'Idle'],
+    ['agent', true, 'waking', 'offline', 'Waking'],
+    ['agent', false, 'waking', 'offline', 'Waking'],
+    ['agent', false, undefined, 'offline', 'Offline'],
+    ['agent', false, 'working', 'offline', 'Offline'],
+    ['user', true, 'active', 'online', 'Online'],
+    ['user', true, 'working', 'online', 'Online'],
+    ['user', true, '', 'online', 'Online'],
+    ['user', true, undefined, 'online', 'Online'],
+    ['user', true, 'idle', 'away', 'Away'],
+    ['user', true, 'away', 'away', 'Away'],
+    ['user', false, undefined, 'offline', 'Offline'],
+    ['user', false, 'idle', 'offline', 'Offline'],
+    ['user', false, 'waking', 'offline', 'Offline'],
+    ...['service', 'bot'].flatMap((type): typeof ROWS => [
+      ...['active', 'working', 'idle', 'away', 'waking', '', undefined].map(
+        (state): (typeof ROWS)[number] => [type, true, state, 'online', 'Online'],
+      ),
+      ...['idle', 'waking', undefined].map((state): (typeof ROWS)[number] => [type, false, state, 'offline', 'Offline']),
+    ]),
+  ];
+  it.each(ROWS)('%s, online %s, state %s: %s dot, "%s"', (type, online, state, dot, label) => {
+    const user: User = { username: 'a', type, online, state };
+    expect(userPresenceStatus(user)).toBe(dot);
+    expect(presenceLabel(user)).toBe(label);
   });
 });
