@@ -55,10 +55,18 @@ class FakeXHR {
 const wire = { id: "a1", filename: "a.png", content_type: "image/png", size_bytes: 4, inline: true, url: "/media/a1?sig=x" };
 const ok = JSON.stringify({ attachment: wire });
 
+/** Lets an upload get as far as its XMLHttpRequest: the client first asks how the server takes files. */
+const started = () => new Promise((resolve) => setTimeout(resolve));
+
+/** `fetchImpl` gets everything but the first request for the media settings. */
 function setup(fetchImpl = vi.fn(async () => new Response(ok, { status: 201 }))) {
   FakeXHR.created = 0;
   vi.stubGlobal("XMLHttpRequest", FakeXHR);
-  const client = new SharkfinClient("wss://h/forts/x/api/sharkfin/ws", { token: "t", fetch: fetchImpl as typeof fetch });
+  const fetch = async (url: string, init?: RequestInit) =>
+    url.endsWith("/api/v1/media/config")
+      ? new Response(JSON.stringify({ enabled: true }))
+      : (fetchImpl as unknown as (url: string, init?: RequestInit) => Promise<Response>)(url, init);
+  const client = new SharkfinClient("wss://h/forts/x/api/sharkfin/ws", { token: "t", fetch: fetch as typeof globalThis.fetch });
   return { client, fetchImpl };
 }
 
@@ -72,6 +80,7 @@ describe("uploadAttachment with onProgress", () => {
     const onProgress = vi.fn();
     const body = file();
     const viaXHR = client.uploadAttachment("dm/x", body, { width: 2, onProgress });
+    await started();
     const xhr = FakeXHR.last;
     xhr.upload.onprogress!({ loaded: 1, total: 4, lengthComputable: true });
     xhr.upload.onprogress!({ loaded: 4, total: 0, lengthComputable: false });
@@ -109,6 +118,7 @@ describe("uploadAttachment with onProgress", () => {
     const { client } = setup(vi.fn(async () => new Response("slow down\n", { status: 429, headers })));
     const viaFetch = await client.uploadAttachment("general", file()).catch((e) => e);
     const p = client.uploadAttachment("general", file(), { onProgress: () => {} }).catch((e) => e);
+    await started();
     FakeXHR.last.reply(429, "slow down\n", headers);
     const viaXHR = await p;
     for (const err of [viaFetch, viaXHR]) {
@@ -117,6 +127,7 @@ describe("uploadAttachment with onProgress", () => {
     }
 
     const date = client.uploadAttachment("general", file(), { onProgress: () => {} }).catch((e) => e);
+    await started();
     FakeXHR.last.reply(503, "", { "Retry-After": new Date(Date.now() + 30_000).toUTCString() });
     const { retryAfter } = await date;
     expect(retryAfter).toBeGreaterThanOrEqual(28);
@@ -126,9 +137,11 @@ describe("uploadAttachment with onProgress", () => {
   it("rejects with a TypeError on network failure and on bad JSON rejects instead of hanging", async () => {
     const { client } = setup();
     const p = client.uploadAttachment("general", file(), { onProgress: () => {} }).catch((e) => e);
+    await started();
     FakeXHR.last.onerror!();
     expect(await p).toBeInstanceOf(TypeError);
     const bad = client.uploadAttachment("general", file(), { onProgress: () => {} }).catch((e) => e);
+    await started();
     FakeXHR.last.reply(200, "<html>");
     expect(await bad).toBeInstanceOf(SyntaxError);
   });
@@ -137,6 +150,7 @@ describe("uploadAttachment with onProgress", () => {
     const { client } = setup();
     const ctl = new AbortController();
     const p = client.uploadAttachment("general", file(), { onProgress: () => {}, signal: ctl.signal }).catch((e) => e);
+    await started();
     ctl.abort();
     expect((await p).name).toBe("AbortError");
     expect(FakeXHR.last.aborted).toBe(true);
@@ -163,6 +177,7 @@ describe("mediaBaseUrl and uploadHeaders", () => {
     const f = reply();
     const client = make({ mediaBaseUrl: MEDIA + "/", uploadHeaders: secret }, f);
     const viaXHR = client.uploadAttachment("general", file(), { onProgress: () => {} });
+    await started();
     const xhr = FakeXHR.last;
     xhr.reply(201, ok);
     expect(xhr.url.startsWith(`${MEDIA}/api/v1/channels/general/attachments?`)).toBe(true);
@@ -175,6 +190,7 @@ describe("mediaBaseUrl and uploadHeaders", () => {
     await client.mediaConfig();
     await client.getMessageBySeq("general", 1);
     expect(sentTo(f)).toEqual([
+      ["https://h/forts/x/api/sharkfin", null],
       [MEDIA, "s3cret"],
       [MEDIA, "s3cret"],
       [MEDIA, "s3cret"],
@@ -182,7 +198,7 @@ describe("mediaBaseUrl and uploadHeaders", () => {
       ["https://h/forts/x/api/sharkfin", null],
     ]);
     // A redirect would carry the headers to another address.
-    expect(f.mock.calls.map(([, init]) => init?.redirect)).toEqual(["error", "error", "error", undefined, undefined]);
+    expect(f.mock.calls.map(([, init]) => init?.redirect)).toEqual([undefined, "error", "error", "error", undefined, undefined]);
     expect(f.mock.calls.some(([url]) => url.includes("s3cret"))).toBe(false);
     expect(client.resolveUrl("https://s3.example/a")).toBe("https://s3.example/a");
   });
@@ -193,6 +209,7 @@ describe("mediaBaseUrl and uploadHeaders", () => {
     await client.uploadAttachment("general", file());
     await client.deletePendingAttachment("general", "a1");
     expect(sentTo(f)).toEqual([
+      ["https://h/forts/x/api/sharkfin", null],
       ["https://h/forts/x/api/sharkfin", null],
       ["https://h/forts/x/api/sharkfin", null],
     ]);

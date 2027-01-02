@@ -919,6 +919,8 @@ export interface MediaConfig {
   avUrlTtlSeconds?: number;
   uploadRatePerMinute?: number;
   supportsRangeRequests?: boolean;
+  /** Files go straight to the object store. uploadAttachment does that by itself. */
+  directUpload?: boolean;
 }
 
 /** Payload of a channel.renamed broadcast. */

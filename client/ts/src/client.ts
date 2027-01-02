@@ -288,6 +288,46 @@ const CARD_FUNCTION_TIMEOUT_MS = 30000;
 /** How long a send with an idempotency key waits for its answer. Others wait on: a retry could send them twice. */
 const KEYED_SEND_TIMEOUT_MS = 15000;
 
+/** How often a direct upload is committed before giving up, and the wait before the second try, which then doubles. */
+const COMMIT_ATTEMPTS = 4;
+const COMMIT_RETRY_MS = 1000;
+const MAX_COMMIT_RETRY_MS = 10_000;
+
+/** A signed request to upload one file, as the server sends it. Whoever has the URL can upload with it. */
+interface SignedUpload {
+  upload_id: string;
+  upload_url: string;
+  method: string;
+  headers?: Record<string, string>;
+}
+
+/** The file never reached the object store, such as when its CORS rules don't allow this page. */
+class StorageUnreachable extends TypeError {}
+
+/** The signed headers a request can set: the size of the body becomes its Content-Length. */
+function signedHeaders(upload: SignedUpload): [string, string][] {
+  return Object.entries(upload.headers ?? {}).filter(([name]) => !/^(content-length|host)$/i.test(name));
+}
+
+function abortReason(signal?: AbortSignal): unknown {
+  return signal?.reason ?? new DOMException("The operation was aborted.", "AbortError");
+}
+
+function wait(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(abortReason(signal));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    if (signal?.aborted) onAbort();
+    else signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+
 /** The custom media of a message. */
 type CustomContent = Pick<Message, "customEmojiSpans" | "customEmojis" | "sticker">;
 
@@ -361,6 +401,8 @@ export class SharkfinClient extends Emitter {
   private opts: ClientOptions;
   private _closed = false;
   private cardFunctionHandler?: CardFunctionHandler;
+  /** MediaConfig.directUpload of the last settings; undefined before the first. */
+  private directUpload?: boolean;
 
   constructor(url: string, opts: ClientOptions = {}) {
     super();
@@ -818,36 +860,43 @@ export class SharkfinClient extends Emitter {
    * progress. Auth, errors and aborts behave as in http(): XHR sends cookies to
    * the same origin only, as fetch does with credentials "same-origin".
    */
-  private xhrUpload(
+  private async xhrUpload(
     path: string,
     body: Blob,
     contentType: string,
     onProgress: (progress: UploadProgress) => void,
     signal?: AbortSignal,
   ): Promise<unknown> {
+    const headers = this.httpHeaders({ "Content-Type": contentType, ...this.uploadHeaders() });
+    const xhr = await this.xhrSend("POST", this.mediaBaseUrl + path, headers, body, onProgress, signal);
+    return parseHttpReply(xhr.status, xhr.responseText, xhr.getResponseHeader("Retry-After"));
+  }
+
+  /** Resolves with the answer, whatever its status. */
+  private xhrSend(
+    method: string,
+    url: string,
+    headers: Iterable<[string, string]>,
+    body: Blob,
+    onProgress: (progress: UploadProgress) => void,
+    signal?: AbortSignal,
+  ): Promise<XMLHttpRequest> {
     return new Promise((resolve, reject) => {
-      const abortError = () => signal?.reason ?? new DOMException("The operation was aborted.", "AbortError");
       if (signal?.aborted) {
-        reject(abortError());
+        reject(abortReason(signal));
         return;
       }
       const xhr = new XMLHttpRequest();
       const onAbort = () => xhr.abort();
-      xhr.open("POST", this.mediaBaseUrl + path);
-      this.httpHeaders({ "Content-Type": contentType, ...this.uploadHeaders() }).forEach((value, name) => xhr.setRequestHeader(name, value));
+      xhr.open(method, url);
+      for (const [name, value] of headers) xhr.setRequestHeader(name, value);
       xhr.upload.onprogress = (e) => {
         onProgress({ loaded: e.loaded, total: e.lengthComputable ? e.total : body.size });
       };
-      xhr.onload = () => {
-        try {
-          resolve(parseHttpReply(xhr.status, xhr.responseText, xhr.getResponseHeader("Retry-After")));
-        } catch (err) {
-          reject(err);
-        }
-      };
+      xhr.onload = () => resolve(xhr);
       // Same error type as a failed fetch.
       xhr.onerror = () => reject(new TypeError("Failed to upload: network error"));
-      xhr.onabort = () => reject(abortError());
+      xhr.onabort = () => reject(abortReason(signal));
       xhr.onloadend = () => signal?.removeEventListener("abort", onAbort);
       signal?.addEventListener("abort", onAbort, { once: true });
       xhr.send(body);
@@ -1333,20 +1382,150 @@ export class SharkfinClient extends Emitter {
   // --- Attachments ---
 
   /**
-   * Upload a file to a channel as a pending attachment (HTTP POST
-   * /api/v1/channels/{channel}/attachments). Blobs/Files and ReadableStreams
-   * are streamed by fetch rather than buffered. Pass the returned id in
+   * Upload a file to a channel as a pending attachment: straight to the server's
+   * object store when MediaConfig.directUpload is set, otherwise through the server
+   * (HTTP POST /api/v1/channels/{channel}/attachments). Blobs/Files are streamed
+   * rather than buffered, and so are ReadableStreams sent through the server; a
+   * direct upload reads them first to know their size. Pass the returned id in
    * SendOptions.attachmentIds to attach it to a message. Set
    * UploadOptions.onProgress to follow a Blob/File upload in browsers.
    */
   async uploadAttachment(channel: string, data: AttachmentBody, opts: UploadOptions = {}): Promise<Attachment> {
     const blob = typeof Blob !== "undefined" && data instanceof Blob ? data : undefined;
     const filename = opts.filename ?? (blob as { name?: string } | undefined)?.name ?? "";
+    const contentType = opts.contentType || blob?.type || "application/octet-stream";
+    if (await this.offersDirectUpload(opts.signal)) {
+      const file = blob ?? (await new Response(data as BodyInit).blob());
+      // Only a Blob/File given by the caller reports progress, as documented.
+      const onProgress = blob ? opts.onProgress : undefined;
+      let unreachable: unknown;
+      try {
+        const attachment = await this.uploadDirect(channel, file, filename, contentType, { ...opts, onProgress });
+        if (attachment) return attachment;
+      } catch (err) {
+        if (!(err instanceof StorageUnreachable)) throw err;
+        unreachable = err;
+      }
+      try {
+        return await this.uploadAttachmentThroughServer(channel, file, filename, contentType, { ...opts, onProgress });
+      } catch (err) {
+        // A server that leaves files to the object store answers 409 here, which says nothing about what went wrong.
+        throw unreachable && err instanceof SharkfinError && err.status === 409 ? unreachable : err;
+      }
+    }
+    return this.uploadAttachmentThroughServer(channel, data, filename, contentType, opts);
+  }
+
+  /** MediaConfig.directUpload, asking for the settings once when nobody has yet. */
+  private async offersDirectUpload(signal?: AbortSignal): Promise<boolean> {
+    if (signal?.aborted) throw abortReason(signal);
+    if (this.directUpload === undefined) {
+      // Without an answer, the upload itself reports what is wrong.
+      await this.mediaConfig().catch(() => {});
+      if (signal?.aborted) throw abortReason(signal);
+    }
+    return this.directUpload === true;
+  }
+
+  /** Init, upload, commit. Undefined when the server no longer offers it. */
+  private async uploadDirect(
+    channel: string,
+    file: Blob,
+    filename: string,
+    contentType: string,
+    opts: UploadOptions,
+  ): Promise<Attachment | undefined> {
+    const path = `/api/v1/channels/${encodeURIComponent(channel)}/attachments/direct-uploads`;
+    const post = (to: string, body: object) =>
+      this.http(to, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: opts.signal,
+      });
+    const hints = {
+      ...(opts.width != null ? { width: opts.width } : {}),
+      ...(opts.height != null ? { height: opts.height } : {}),
+      ...(opts.durationMs != null ? { duration_ms: opts.durationMs } : {}),
+    };
+    let upload: SignedUpload;
+    try {
+      upload = (await post(path, {
+        filename,
+        declared_content_type: contentType,
+        size_bytes: file.size,
+        ...hints,
+      })) as SignedUpload;
+    } catch (err) {
+      if (err instanceof SharkfinError && err.status === 501) return undefined;
+      throw err;
+    }
+    await this.putSigned(upload, file, opts);
+
+    // A commit can be repeated: the server answers with the same attachment.
+    for (let attempt = 1, delay = COMMIT_RETRY_MS; ; attempt++, delay *= 2) {
+      try {
+        const res = (await post(`${path}/${encodeURIComponent(upload.upload_id)}/commit`, hints)) as { attachment: unknown };
+        return this.toAttachment(res.attachment);
+      } catch (err) {
+        const refused = err instanceof SharkfinError && (err.status ?? 0) < 500;
+        if (refused || attempt === COMMIT_ATTEMPTS || opts.signal?.aborted) throw err;
+        const asked = err instanceof SharkfinError && err.retryAfter != null ? err.retryAfter * 1000 : delay;
+        await wait(Math.min(asked, MAX_COMMIT_RETRY_MS), opts.signal);
+      }
+    }
+  }
+
+  /** Send the file with exactly the signed headers: no cookies, token or upload headers leave for the object store. */
+  private async putSigned(upload: SignedUpload, file: Blob, opts: UploadOptions): Promise<void> {
+    // The signature covers the Content-Type, which a typed Blob would otherwise set.
+    const headers = signedHeaders(upload);
+    let sent = false;
+    let status: number;
+    try {
+      if (opts.onProgress && typeof XMLHttpRequest !== "undefined") {
+        const onProgress = (p: UploadProgress) => {
+          sent ||= p.loaded > 0;
+          opts.onProgress!(p);
+        };
+        status = (await this.xhrSend(upload.method, upload.upload_url, headers, file, onProgress, opts.signal)).status;
+      } else {
+        const fetchImpl = this.opts.fetch ?? globalThis.fetch;
+        if (!fetchImpl) throw new Error("client: fetch is not available; pass opts.fetch");
+        const res = await fetchImpl(upload.upload_url, {
+          method: upload.method,
+          headers,
+          body: file,
+          credentials: "omit",
+          redirect: "error",
+          signal: opts.signal,
+        });
+        status = res.status;
+      }
+    } catch (err) {
+      if (err instanceof TypeError && !sent && !opts.signal?.aborted) {
+        throw new StorageUnreachable("Failed to upload: the storage could not be reached", { cause: err });
+      }
+      throw err;
+    }
+    // 412: a repeat of this request already stored the file. The commit checks it.
+    if ((status < 200 || status > 299) && status !== 412) {
+      throw new SharkfinError(`HTTP ${status}: the storage refused the upload`, status);
+    }
+  }
+
+  private async uploadAttachmentThroughServer(
+    channel: string,
+    data: AttachmentBody,
+    filename: string,
+    contentType: string,
+    opts: UploadOptions,
+  ): Promise<Attachment> {
+    const blob = typeof Blob !== "undefined" && data instanceof Blob ? data : undefined;
     const q = new URLSearchParams({ filename });
     if (opts.width != null) q.set("width", String(opts.width));
     if (opts.height != null) q.set("height", String(opts.height));
     if (opts.durationMs != null) q.set("duration_ms", String(opts.durationMs));
-    const contentType = opts.contentType || blob?.type || "application/octet-stream";
     const path = `/api/v1/channels/${encodeURIComponent(channel)}/attachments?${q.toString()}`;
     if (opts.onProgress && blob && typeof XMLHttpRequest !== "undefined") {
       const res = (await this.xhrUpload(path, blob, contentType, opts.onProgress, opts.signal)) as { attachment: unknown };
@@ -1579,7 +1758,9 @@ export class SharkfinClient extends Emitter {
 
   /** Server media settings (HTTP GET /api/v1/media/config). */
   async mediaConfig(): Promise<MediaConfig> {
-    return toCamel<MediaConfig>(await this.http("/api/v1/media/config"));
+    const config = toCamel<MediaConfig>(await this.http("/api/v1/media/config"));
+    this.directUpload = config?.directUpload === true;
+    return config;
   }
 
   async unreadCounts(): Promise<UnreadCount[]> {
