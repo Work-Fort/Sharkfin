@@ -21,6 +21,7 @@
     "@voidable/theme": "0.95.0",
     "@voidable/ui": "0.95.0",
     "@workfort/sharkfin-client": "workspace:*",
+    "@workfort/ui": "0.82.1",
     "dompurify": "^3.5.3",
     "lit": "^3.3.3",
     "mammoth": "^1.13.1",

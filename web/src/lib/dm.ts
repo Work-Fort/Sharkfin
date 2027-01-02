@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { DM, User } from '@workfort/sharkfin-client';
-import { isBotType } from './identity-type';
+import { formatPresence } from '@workfort/ui/profile';
+import type { PresenceDisplay } from '@workfort/ui/profile';
+import { sharedIdentityType } from './identity-type';
 
 /** Returns the other participant's username for a DM channel. */
 export function dmPeerName(
@@ -16,19 +18,7 @@ export function dmPeerName(
   return dm.channel;
 }
 
-/**
- * Maps a User record to a Voidable status-dot value; `presenceLabel` names it in words.
- * Agents are green only while working, and gray while waking. People are green unless
- * they stepped away. Services and bots are green whenever connected, because the server
- * starts every connection as idle.
- */
-export function userPresenceStatus(user?: User): 'online' | 'away' | 'offline' {
-  if (!user?.online) return 'offline';
-  if (isBotType(user.type)) return 'online';
-  const state = user.state?.trim();
-  if (user.type === 'agent') {
-    if (state === 'waking') return 'offline';
-    return state === 'working' || state === 'active' ? 'online' : 'away';
-  }
-  return state === 'idle' || state === 'away' ? 'away' : 'online';
+/** The dot of a user's presence, by the rules that every WorkFort app shares. */
+export function userPresenceStatus(user?: User): PresenceDisplay['tone'] {
+  return (user && formatPresence({ type: sharedIdentityType(user.type), online: user.online, state: user.state })?.tone) ?? 'offline';
 }

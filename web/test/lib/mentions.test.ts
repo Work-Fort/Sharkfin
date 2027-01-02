@@ -218,7 +218,9 @@ describe('@mention presence dots', () => {
     };
     expect(dots({})).toEqual(['away', 'away']);
     expect(dots({ state: 'working' })).toEqual(['online', 'online']);
-    expect(dots({ state: 'waking' })).toEqual(['offline', 'offline']);
+    // Connected, so it is awake.
+    expect(dots({ state: 'waking' })).toEqual(['away', 'away']);
+    expect(dots({ online: false, state: 'waking' })).toEqual(['offline', 'offline']);
     expect(dots({ type: 'user' })).toEqual(['online', 'online']);
     expect(dots({ type: 'user', state: 'idle' })).toEqual(['away', 'away']);
     expect(dots({ online: false })).toEqual(['offline', 'offline']);

@@ -6,25 +6,11 @@ export const PERM_RELEASE = 'agent_control:release';
 
 const HOLD_TARGET_RE = /^(agent|worker):[A-Za-z0-9._-]{1,128}$/;
 
-const STATE_LABELS: ReadonlyMap<string, string> = new Map([
-  ['accepted', 'Hold requested'],
-  ['holding', 'Holding'],
-  ['quiesced', 'Stopped'],
-  ['partial', 'Partly stopped'],
-  ['paused_unconfirmed', 'Paused, not confirmed'],
-  ['released', 'Released'],
-]);
-
 /** What to hold to pause a message's sender: `sender_metadata.hold_target`, when it is well-formed. */
 export function holdTargetOf(senderMetadata: unknown): string | undefined {
   if (typeof senderMetadata !== 'object' || senderMetadata === null) return undefined;
   const target = (senderMetadata as Record<string, unknown>).hold_target;
   return typeof target === 'string' && HOLD_TARGET_RE.test(target) ? target : undefined;
-}
-
-/** The state in words. A state this version does not know shows as it is. */
-export function holdStateLabel(state: string): string {
-  return STATE_LABELS.get(state) ?? state;
 }
 
 export function isOpenHold(hold: Hold): boolean {

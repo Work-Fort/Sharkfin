@@ -2215,7 +2215,7 @@ void-drawer .sf-sidebar__order-error {
   margin-top: var(--void-space-1);
 }
 /* A service's own icon. Without one, or when it doesn't load, src is empty: initials in the theme's circle. */
-.sf-sender-avatar[src]:not([src='']) {
+:is(.sf-sender-avatar, .sf-user-card void-avatar)[src]:not([src='']) {
   border-radius: var(--void-radius-md);
   background: color-mix(in srgb, var(--void-color-accent) 18%, transparent);
 }
@@ -2223,7 +2223,7 @@ void-drawer .sf-sidebar__order-error {
   width: 2.25rem;
   height: 2.25rem;
 }
-.sf-sender-avatar > img {
+:is(.sf-sender-avatar, .sf-user-card void-avatar) > img {
   width: 66%;
   height: 66%;
   object-fit: contain;
@@ -2268,22 +2268,6 @@ void-drawer .sf-sidebar__order-error {
 .sf-msg__text void-hover-card-content {
   -webkit-user-select: none;
   user-select: none;
-}
-.sf-user-card__head,
-.sf-user-card__status {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--void-space-sm);
-}
-.sf-user-card__name {
-  min-width: 0;
-  font-weight: 600;
-}
-.sf-user-card__work-item {
-  min-width: 0;
-  font-family: var(--void-font-mono);
-  font-size: var(--void-text-xs);
 }
 .sf-user-card__runtime {
   padding-top: var(--void-space-sm);
@@ -3808,10 +3792,9 @@ void-compose-input-suggestions > void-option > void-status-dot {
   flex-shrink: 1;
 }
 
-/* Inline mentions and channel references.
+/* Channel references. A mention is the shared pill (see MENTION_CLASS).
    Their tints, and those of the entity pills below, are the subtle ones laid on the page color instead of on what is
    behind them: on a tinted or highlighted row (see .sf-msg) the text would lose too much contrast. */
-.sf-mention,
 .sf-channel-ref {
   display: inline-flex;
   align-items: center;
@@ -3819,16 +3802,6 @@ void-compose-input-suggestions > void-option > void-status-dot {
   border-radius: var(--void-radius-sm, 4px);
   font-weight: 600;
   line-height: 1.35;
-}
-.sf-mention {
-  background: color-mix(in srgb, var(--void-color-highlight, var(--void-color-accent)) var(--void-tone-tint, 8%), var(--void-color-page, var(--void-color-bg)));
-  color: var(--void-color-highlight, var(--void-color-accent));
-  border: 1px solid color-mix(in srgb, var(--void-color-highlight, var(--void-color-accent)) 45%, transparent);
-}
-.sf-mention--self {
-  background: var(--void-color-warning, var(--void-color-highlight, var(--void-color-accent)));
-  color: var(--void-color-text-on-accent, #fff);
-  border-color: var(--void-color-warning, var(--void-color-highlight, var(--void-color-accent)));
 }
 .sf-channel-ref {
   background: color-mix(in srgb, var(--void-color-info, var(--void-color-accent)) var(--void-tone-tint, 8%), var(--void-color-page, var(--void-color-bg)));

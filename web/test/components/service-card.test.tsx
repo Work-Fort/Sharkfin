@@ -100,7 +100,7 @@ describe('service card', () => {
     expect(text(el, '.sf-msg__text strong')).toBe('Bold');
     const chips = [...el.querySelectorAll('.sf-mention')];
     expect(chips.map((c) => c.textContent)).toEqual(['@kaz', '@adjutant']); // @all calls nobody
-    expect(chips.map((c) => c.classList.contains('sf-mention--self'))).toEqual([true, false]);
+    expect(chips.map((c) => c.hasAttribute('data-self'))).toEqual([true, false]);
     expect(el.querySelector('img, script')).toBeNull();
     expect(el.querySelector('a[href^="javascript"]')).toBeNull();
     expect(el.textContent).toContain('<img src=x');
@@ -108,7 +108,7 @@ describe('service card', () => {
 
   it('does not show the reader as called when only the card names them', () => {
     const el = show({ layout: 'comment', actor: { username: 'sam' }, markdown: '@kaz hello' });
-    expect(el.querySelector('.sf-mention--self')).toBeNull();
+    expect(el.querySelector('.sf-mention[data-self]')).toBeNull();
   });
 
   it('keeps all other texts as text, and drops unsafe links', () => {

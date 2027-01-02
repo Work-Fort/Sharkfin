@@ -150,7 +150,7 @@ describe('Latest feed view', () => {
     expect(highlighted.length).toBe(2);
     expect(highlighted[0]).toContain('loaded parsed');
     expect(highlighted[1]).toContain('live parsed');
-    expect(container.querySelectorAll('.sf-mention--self').length).toBe(2);
+    expect(container.querySelectorAll('.sf-mention[data-self]').length).toBe(2);
   });
 
   it('chimes once per live message while the feed is open, without marking anything read', async () => {

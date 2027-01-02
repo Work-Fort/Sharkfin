@@ -110,8 +110,8 @@ for (const theme of ['dark', 'light'] as const) {
     await row.locator('.sf-msg__avatar').hover();
     await expect(card).toBeVisible();
     await expect(card.locator('void-badge')).toHaveText('agent');
-    await expect(card.locator('.sf-user-card__status')).toContainText('Working');
-    await expect(card.locator('.sf-user-card__work-item')).toHaveText('wi_card');
+    await expect(card.locator('.wf-profile-status')).toContainText('Working');
+    await expect(card.locator('.wf-profile-status > code')).toHaveText('wi_card');
     await expect(card.locator('dd')).toHaveText([
       'model-a', 'provider-a', 'harness-a 2.1.0', 'adjutant-acp (Adjutant 0.9.0)',
     ]);
@@ -373,7 +373,7 @@ test.describe('mention cards', () => {
       const before = await layout(page);
 
       await mentionIn(page, 'please ask', 'card-viewer').hover();
-      await expect(card(page).locator('.sf-user-card__name')).toHaveText('card-viewer');
+      await expect(card(page).locator('.wf-profile-name')).toHaveText('card-viewer');
       await expect(card(page).locator('void-badge')).toHaveText('user');
       await expect(card(page).locator('dl')).toHaveCount(0);
       expect(await layout(page)).toEqual(before);
@@ -382,14 +382,14 @@ test.describe('mention cards', () => {
       await expect(card(page)).toHaveCount(0);
 
       await mentionIn(page, 'please ask', ONE).hover();
-      await expect(card(page).locator('.sf-user-card__runtime > .sf-muted')).toHaveText('Current');
+      await expect(card(page).locator('.wf-profile-runtime > .wf-profile-text')).toHaveText('Current');
       await expect(card(page).locator('dd')).toHaveText(['model-one']);
-      await expect(card(page).locator('.sf-user-card__handle')).toHaveCount(0);
+      await expect(card(page).getByText('Holds @')).toHaveCount(0);
       await page.mouse.move(0, 0);
       await expect(card(page)).toHaveCount(0);
 
       await mentionIn(page, 'over to', 'mcard-idle').hover();
-      await expect(card(page)).toContainText('@mcard-idle');
+      await expect(card(page)).toContainText('mcard-idle');
       await expect(card(page)).toContainText('Nobody holds this role right now');
       await page.mouse.move(0, 0);
       await expect(card(page)).toHaveCount(0);
@@ -398,12 +398,12 @@ test.describe('mention cards', () => {
       const role = mentionIn(page, 'over to', 'mcard');
       await expect(role).not.toHaveAttribute('title');
       await role.hover();
-      await expect(card(page).locator('.sf-user-card__handle')).toHaveText('Holds @mcard');
-      await expect(card(page).locator('.sf-user-card__name')).toHaveText(ONE);
+      await expect(card(page).getByText('Holds @')).toHaveText('Holds @mcard');
+      await expect(card(page).locator('.wf-profile-name')).toHaveText(ONE);
       await oneRequest('set_state', { state: 'idle' });
-      await expect(card(page).locator('.sf-user-card__status')).toContainText('Idle');
+      await expect(card(page).locator('.wf-profile-status')).toContainText('Idle');
       await claim('two');
-      await expect(card(page).locator('.sf-user-card__name')).toHaveText(TWO);
+      await expect(card(page).locator('.wf-profile-name')).toHaveText(TWO);
       await expect(card(page).locator('dd')).toHaveText(['model-two']);
       await page.mouse.move(0, 0);
       await expect(card(page)).toHaveCount(0);
@@ -413,11 +413,11 @@ test.describe('mention cards', () => {
       await openRoom(page, host);
       const first = mentionIn(page, 'please ask', 'card-viewer');
       await first.focus();
-      await expect(card(page).locator('.sf-user-card__name')).toHaveText('card-viewer');
+      await expect(card(page).locator('.wf-profile-name')).toHaveText('card-viewer');
       await page.keyboard.press('Tab');
       await expect(mentionIn(page, 'please ask', ONE)).toBeFocused();
       await expect(card(page)).toHaveCount(1);
-      await expect(card(page).locator('.sf-user-card__name')).toHaveText(ONE);
+      await expect(card(page).locator('.wf-profile-name')).toHaveText(ONE);
       await page.keyboard.press('Escape');
       await expect(card(page)).toHaveCount(0);
       await expect(mentionIn(page, 'please ask', ONE)).toBeFocused();
@@ -500,7 +500,7 @@ test.describe('mention cards', () => {
     await openRoom(page, 'standalone');
     const look = async (mention: Locator) => {
       await mention.hover();
-      const value = card(page).locator('.sf-muted').first();
+      const value = card(page).locator('.wf-profile-text').first();
       await expect(value).toBeVisible();
       const style = await value.evaluate((el) => {
         const s = getComputedStyle(el);
@@ -520,7 +520,7 @@ test.describe('mention cards', () => {
   test('works in a DM and in the Latest feed', async ({ page }) => {
     await hosts.standalone(page, dm);
     await mentionIn(page, `${ROOM} just us`, 'mcard').hover();
-    await expect(card(page).locator('.sf-user-card__handle')).toHaveText('Holds @mcard');
+    await expect(card(page).getByText('Holds @')).toHaveText('Holds @mcard');
     await page.mouse.move(0, 0);
     await expect(card(page)).toHaveCount(0);
 
@@ -529,7 +529,7 @@ test.describe('mention cards', () => {
     const row = rowWith(page, 'please ask').last();
     await expect(row.locator('.sf-msg__channel-tag')).toBeVisible();
     await row.locator('.sf-mention', { hasText: ONE }).hover();
-    await expect(card(page).locator('.sf-user-card__name')).toHaveText(ONE);
+    await expect(card(page).locator('.wf-profile-name')).toHaveText(ONE);
   });
 
   /**
@@ -574,7 +574,7 @@ test.describe('mention cards', () => {
       ['author', row.locator('.sf-msg__author'), TWO],
     ] as const) {
       await trigger.hover();
-      await expect(card(page).locator('.sf-user-card__name')).toHaveText(who);
+      await expect(card(page).locator('.wf-profile-name')).toHaveText(who);
       const stop = await watchCard(trigger);
       await viewerRequest('reaction_add', { message_id: target.id, emoji: ['🎉', '👀'][reactions++] });
       await expect(row.locator('void-reaction')).toHaveCount(reactions);

@@ -215,7 +215,7 @@ test.describe('Scope module-federation mount', () => {
     const errors = await openScopeHost(page);
 
     // admin's "Welcome @alice" mentions the viewer; alice's "Thanks @admin" does not.
-    const selfChip = page.locator('.sf-mention--self');
+    const selfChip = page.locator('.sf-mention[data-self]');
     await expect(selfChip).toHaveCount(1);
     await expect(selfChip).toHaveText('@alice');
     await expect(page.locator('.sf-msg--mentioned')).toHaveCount(1);
@@ -251,7 +251,7 @@ test.describe('Scope module-federation mount', () => {
     await row.locator('.sf-msg__avatar').hover();
     await expect(card).toBeVisible();
     await expect(card).toContainText('admin');
-    await expect(card.locator('.sf-user-card__status')).toBeVisible();
+    await expect(card.locator('.wf-profile-status')).toBeVisible();
     await page.mouse.move(0, 0);
     await expect(card).toHaveCount(0);
 

@@ -158,3 +158,8 @@ export function chooseChannelAction(root: HTMLElement, label: string): void {
   menu!.dispatchEvent(new CustomEvent('void-select', { detail: { value: item.getAttribute('value') } }));
   flush();
 }
+
+/** Makes `@workfort/ui/time` read the host's settings from the page again, as an event without details does. */
+export function syncHostTime(): void {
+  for (const name of ['workfort:hour-cycle', 'workfort:time-zone']) window.dispatchEvent(new CustomEvent(name, { detail: {} }));
+}
