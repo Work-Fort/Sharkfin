@@ -82,13 +82,17 @@ func (s *Store) storePromptResponse(a domain.NewPromptAnswer, reply *domain.NewM
 // insertPromptResponseTx inserts a response row; a conflict on the
 // single-answer index returns domain.ErrPromptAnswered.
 func insertPromptResponseTx(tx *sql.Tx, a domain.NewPromptAnswer, choices string) (int64, error) {
+	outcome, err := encodePromptOutcome(a.Outcome)
+	if err != nil {
+		return 0, err
+	}
 	var respID int64
-	err := tx.QueryRow(
-		`INSERT INTO message_prompt_responses (message_id, kind, responder_identity_id, choices, other_text, withdrawn, withdraw_reason)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7)
+	err = tx.QueryRow(
+		`INSERT INTO message_prompt_responses (message_id, kind, responder_identity_id, choices, other_text, withdrawn, withdraw_reason, note, outcome)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		 ON CONFLICT DO NOTHING
 		 RETURNING id`,
-		a.MessageID, a.Kind, a.ResponderIdentityID, choices, a.OtherText, a.Withdrawn, a.Reason,
+		a.MessageID, a.Kind, a.ResponderIdentityID, choices, a.OtherText, a.Withdrawn, a.Reason, a.Note, outcome,
 	).Scan(&respID)
 	if err == sql.ErrNoRows {
 		return 0, domain.ErrPromptAnswered
@@ -97,6 +101,50 @@ func insertPromptResponseTx(tx *sql.Tx, a domain.NewPromptAnswer, choices string
 		return 0, fmt.Errorf("insert answer: %w", err)
 	}
 	return respID, nil
+}
+
+// encodePromptOutcome is the stored form of an outcome; nil stores NULL.
+func encodePromptOutcome(o *domain.PromptOutcome) (*string, error) {
+	if o == nil {
+		return nil, nil
+	}
+	b, err := json.Marshal(o)
+	if err != nil {
+		return nil, fmt.Errorf("encode outcome: %w", err)
+	}
+	s := string(b)
+	return &s, nil
+}
+
+// UpdatePromptOutcome replaces the outcome of a question's answer. See
+// domain.MessageStore.
+func (s *Store) UpdatePromptOutcome(messageID, responseID int64, o domain.PromptOutcome) (domain.PromptResponse, bool, error) {
+	outcome, err := encodePromptOutcome(&o)
+	if err != nil {
+		return domain.PromptResponse{}, false, err
+	}
+	rs, err := queryPromptResponses(s.db, "r.message_id = $1", messageID)
+	if err != nil {
+		return domain.PromptResponse{}, false, err
+	}
+	if len(rs) == 0 || rs[0].Withdrawn {
+		return domain.PromptResponse{}, false, domain.ErrPromptNotAnswered
+	}
+	if responseID != 0 && rs[0].ID != responseID {
+		return domain.PromptResponse{}, false, domain.ErrPromptResponseChanged
+	}
+	// The comparison is in the statement, so of two equal requests at once only
+	// one counts as a change.
+	res, err := s.db.Exec("UPDATE message_prompt_responses SET outcome = $1 WHERE id = $2 AND (outcome IS NULL OR outcome <> $3)", *outcome, rs[0].ID, *outcome)
+	if err != nil {
+		return domain.PromptResponse{}, false, fmt.Errorf("set outcome: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return domain.PromptResponse{}, false, fmt.Errorf("set outcome: %w", err)
+	}
+	rs[0].Outcome = &o
+	return rs[0], n > 0, nil
 }
 
 // ListPromptResponses returns the answers to a message, oldest first.
@@ -137,7 +185,7 @@ func loadPromptResponses(q promptQuerier, messages []domain.Message) error {
 // message then insertion.
 func queryPromptResponses(q promptQuerier, where string, args ...any) ([]domain.PromptResponse, error) {
 	rows, err := q.Query(`
-		SELECT r.message_id, i.username, r.choices, r.other_text, r.reply_message_id, rm.seq, r.responded_at, r.withdrawn, r.withdraw_reason
+		SELECT r.id, r.message_id, i.username, r.choices, r.other_text, r.reply_message_id, rm.seq, r.responded_at, r.withdrawn, r.withdraw_reason, r.note, r.outcome
 		FROM message_prompt_responses r
 		JOIN identities i ON i.id = r.responder_identity_id
 		LEFT JOIN messages rm ON rm.id = r.reply_message_id
@@ -151,13 +199,19 @@ func queryPromptResponses(q promptQuerier, where string, args ...any) ([]domain.
 	for rows.Next() {
 		var r domain.PromptResponse
 		var choices string
+		var outcome *string
 		var at time.Time
-		if err := rows.Scan(&r.MessageID, &r.Responder, &choices, &r.OtherText, &r.ReplyMessageID, &r.ReplySeq, &at, &r.Withdrawn, &r.Reason); err != nil {
+		if err := rows.Scan(&r.ID, &r.MessageID, &r.Responder, &choices, &r.OtherText, &r.ReplyMessageID, &r.ReplySeq, &at, &r.Withdrawn, &r.Reason, &r.Note, &outcome); err != nil {
 			return nil, fmt.Errorf("scan answer: %w", err)
 		}
 		r.RespondedAt = at.UTC()
 		if err := json.Unmarshal([]byte(choices), &r.Choices); err != nil || r.Choices == nil {
 			r.Choices = []string{}
+		}
+		if outcome != nil {
+			if err := json.Unmarshal([]byte(*outcome), &r.Outcome); err != nil {
+				return nil, fmt.Errorf("read outcome of answer %d: %w", r.ID, err)
+			}
 		}
 		out = append(out, r)
 	}

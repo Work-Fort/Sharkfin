@@ -6,10 +6,14 @@ import type {
   ChecklistUpdate,
   MessageMetadata,
   Prompt,
+  PromptHeader,
   PromptOption,
+  PromptStep,
   PromptResponse,
 } from '@workfort/sharkfin-client';
+import { safeLinkUrl } from './agent-card';
 import { attachmentKind } from './attachments';
+import { isSafeEntityRoute } from './entities';
 
 /** The basic catalog Voidable's surface renders (v0.9). */
 export const QUESTION_CATALOG_ID = 'https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json';
@@ -26,6 +30,64 @@ export const PROMPT_STRIP_ID = 'prompt-strip';
 /** The free text answer's name when the question gives none. */
 export const DEFAULT_OTHER_LABEL = 'Other';
 export const ATTACHMENT_SCHEME = 'sharkfin-attachment:';
+
+/** An answer to send. */
+export interface AnswerInput {
+  choices?: string[];
+  otherText?: string;
+  /** Goes with the chosen option; never the free text answer. */
+  note?: string;
+}
+
+/** Where a decision card's link goes: an https address, or a path in the Fort. Anything else is null. */
+export function safeActionUrl(value: unknown): string | null {
+  if (!isSafeEntityRoute(value)) return null;
+  if (value.startsWith('/')) return value;
+  const url = safeLinkUrl(value);
+  return url?.startsWith('https:') ? url : null;
+}
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '');
+
+/** The stored header (snake_case, or a client-built one in camelCase). */
+function parseHeader(raw: unknown): PromptHeader | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const h = raw as Record<string, unknown>;
+  const title = str(h.title);
+  if (!title) return undefined;
+  const actionUrl = str(h.action_url ?? h.actionUrl);
+  return {
+    title,
+    subtitle: str(h.subtitle),
+    icon: str(h.icon),
+    ...(actionUrl ? { actionUrl, actionLabel: str(h.action_label ?? h.actionLabel) } : {}),
+  };
+}
+
+function parseSteps(raw: unknown): PromptStep[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (s): s is PromptStep => Boolean(s) && typeof s.label === 'string' && (s.state === 'done' || s.state === 'current' || s.state === 'upcoming'),
+  );
+}
+
+/** Whether an option's choice may come with a note. */
+export const takesNote = (o: PromptOption): boolean => Boolean(o.allowNote || o.requiresNote);
+
+/** Whether a question is drawn as the structured decision card. */
+export function isDecisionCard(prompt: Prompt): boolean {
+  return prompt.kind === 'question' && Boolean(prompt.header || prompt.steps?.length || prompt.options.some(takesNote));
+}
+
+/**
+ * The pictures and videos of a decision card, the large one first: the question's own, the options', then every
+ * other picture of the message.
+ */
+export function decisionMediaIds(prompt: Prompt, attachments: readonly Attachment[] | undefined): string[] {
+  const all = attachments ?? [];
+  const named = [prompt.media, ...prompt.options.map(optionMediaId)].filter((id) => all.some((a) => a.id === id));
+  return [...new Set([...named, ...all.filter((a) => !a.removal && attachmentKind(a) === 'image').map((a) => a.id)])] as string[];
+}
 
 /** The question of a message with a card (`metadata.a2ui` and a valid `metadata.a2ui_prompt`), or null. */
 export function parseQuestion(metadata: MessageMetadata | undefined | null): Prompt | null {
@@ -50,7 +112,17 @@ export function parseQuestion(metadata: MessageMetadata | undefined | null): Pro
     if (image !== undefined && typeof image !== 'string') return null;
     if (media !== undefined && typeof media !== 'string') return null;
     ids.add(id);
-    options.push({ id, label, ...(image ? { image } : {}), ...(media ? { media } : {}) });
+    const wire = o as { allow_note?: unknown; requires_note?: unknown; allowNote?: unknown; requiresNote?: unknown };
+    const requiresNote = (wire.requires_note ?? wire.requiresNote) === true;
+    const allowNote = requiresNote || (wire.allow_note ?? wire.allowNote) === true;
+    options.push({
+      id,
+      label,
+      ...(image ? { image } : {}),
+      ...(media ? { media } : {}),
+      ...(allowNote ? { allowNote } : {}),
+      ...(requiresNote ? { requiresNote } : {}),
+    });
   }
   const forUsers = Array.isArray(p.for) ? p.for.filter((u): u is string => typeof u === 'string') : [];
   // The server stores snake_case (`other_label`); a client-built prompt has camelCase.
@@ -58,6 +130,8 @@ export function parseQuestion(metadata: MessageMetadata | undefined | null): Pro
   const media = raw.media;
   if (media !== undefined && typeof media !== 'string') return null;
   const otherLabel = typeof raw.other_label === 'string' ? raw.other_label : typeof raw.otherLabel === 'string' ? raw.otherLabel : '';
+  const header = parseHeader(raw.header);
+  const steps = parseSteps(raw.steps);
   return {
     kind: p.kind,
     mode: p.mode,
@@ -67,6 +141,8 @@ export function parseQuestion(metadata: MessageMetadata | undefined | null): Pro
     other: p.other === true,
     ...(media ? { media } : {}),
     ...(otherLabel.trim() ? { otherLabel: otherLabel.trim() } : {}),
+    ...(header ? { header } : {}),
+    ...(steps.length > 0 ? { steps } : {}),
   };
 }
 
@@ -105,10 +181,11 @@ export function promptMedia(prompt: Prompt, attachments: readonly Attachment[] |
 
 /**
  * Attachment IDs a question shows on its card (its own media, the message's other pictures, the options' pictures and
- * videos), which the message's file list doesn't show again.
+ * videos), which the message's file list doesn't show again. A decision card has a gallery of its own.
  */
 export function questionMediaIds(prompt: Prompt | null, attachments?: readonly Attachment[]): Set<string> {
   if (!prompt) return new Set();
+  if (isDecisionCard(prompt)) return new Set(decisionMediaIds(prompt, attachments));
   const { primary, strip } = promptMedia(prompt, attachments);
   return new Set([primary, ...strip, ...prompt.options.map(optionMediaId)].filter((id): id is string => Boolean(id)));
 }
@@ -308,7 +385,7 @@ export function answerFromAction(
   prompt: Prompt,
   name: string,
   context: Record<string, unknown>,
-): { choices?: string[]; otherText?: string } | { error: string } {
+): AnswerInput | { error: string } {
   if (name === 'choose') {
     const choice = context.choice;
     if (typeof choice !== 'string' || !prompt.options.some((o) => o.id === choice)) return { error: 'Unknown option.' };
@@ -337,7 +414,7 @@ export interface AnswerOutcome {
 }
 
 interface AnswerClient {
-  a2uiRespond(target: number, answer: { choices?: string[]; otherText?: string }): Promise<{ response?: PromptResponse }>;
+  a2uiRespond(target: number, answer: AnswerInput): Promise<{ response?: PromptResponse }>;
   history(channel: string, opts?: { before?: number; limit?: number }): Promise<{ id?: number; promptResponses?: PromptResponse[] }[]>;
 }
 
@@ -349,7 +426,7 @@ export async function sendAnswer(
   client: AnswerClient,
   channel: string | undefined,
   messageId: number,
-  answer: { choices?: string[]; otherText?: string },
+  answer: AnswerInput,
   apply: (messageId: number, response: PromptResponse) => void,
 ): Promise<AnswerOutcome> {
   try {
@@ -382,7 +459,10 @@ export function withPromptResponse<T extends { id?: number; promptResponses?: Pr
   const idx = list.findIndex((m) => m.id === messageId);
   if (idx === -1) return list;
   const next = list.slice();
-  next[idx] = { ...list[idx], promptResponses: [response] };
+  // The reply to an answer can arrive after the push that says what it led to.
+  const known = list[idx]!.promptResponses?.[0];
+  const outcome = response.outcome ?? (known?.id !== undefined && known.id === response.id ? known.outcome : undefined);
+  next[idx] = { ...list[idx], promptResponses: [outcome ? { ...response, outcome } : response] };
   return next;
 }
 

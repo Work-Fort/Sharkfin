@@ -168,6 +168,7 @@ export function DecisionsPage(props: DecisionsPageProps) {
                 group={`decision-${message().id}`}
                 sender={sender()}
                 onNavigateDeepLink={props.onNavigateDeepLink}
+                displayNameOf={(u) => props.usersByName?.get(u)?.displayName}
                 fallback={<div class="sf-msg__text">{message().body}</div>}
               />
             )}

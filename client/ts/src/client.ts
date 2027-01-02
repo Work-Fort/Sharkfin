@@ -61,6 +61,9 @@ import type {
   ChecklistItemState,
   ChecklistUpdate,
   Prompt,
+  PromptHeader,
+  PromptOption,
+  PromptOutcome,
   PromptResponse,
   Message,
   MessageMetadata,
@@ -469,6 +472,9 @@ export class SharkfinClient extends Emitter {
             break;
           case "a2ui.withdrawn":
             this.emit("a2ui.withdrawn", toAnswerResult(env.d));
+            break;
+          case "a2ui.outcome_updated":
+            this.emit("a2ui.outcome_updated", toAnswerResult(env.d));
             break;
           case "a2ui.checklist_updated":
             this.emit("a2ui.checklist_updated", toChecklistUpdate(env.d));
@@ -2018,7 +2024,11 @@ export class SharkfinClient extends Emitter {
     const data = (await this.request("ask", {
       channel,
       question,
-      options: opts.options,
+      options: opts.options.map(({ allowNote, requiresNote, ...o }) => ({
+        ...o,
+        ...(allowNote ? { allow_note: true } : {}),
+        ...(requiresNote ? { requires_note: true } : {}),
+      })),
       multi: opts.multi ?? false,
       ...(opts.checklist ? { checklist: true } : {}),
       other: opts.other ?? false,
@@ -2026,9 +2036,15 @@ export class SharkfinClient extends Emitter {
       attachment_ids: opts.attachmentIds ?? [],
       ...(opts.media ? { media: opts.media } : {}),
       ...(opts.otherLabel ? { other_label: opts.otherLabel } : {}),
+      ...(opts.header ? { header: toWireHeader(opts.header) } : {}),
+      ...(opts.steps?.length ? { steps: opts.steps } : {}),
     })) as unknown;
     const res = toCamel<AskResult>(data);
-    if (res && typeof res.prompt === "object" && res.prompt !== null) res.prompt = toCamel<Prompt>(res.prompt);
+    if (res && typeof res.prompt === "object" && res.prompt !== null) {
+      res.prompt = toCamel<Prompt>(res.prompt);
+      res.prompt.options = toCamelArray<PromptOption>(res.prompt.options);
+      if (res.prompt.header) res.prompt.header = toCamel<PromptHeader>(res.prompt.header);
+    }
     return res;
   }
 
@@ -2038,12 +2054,27 @@ export class SharkfinClient extends Emitter {
    */
   async a2uiRespond(
     target: MessageTarget,
-    answer: { choices?: string[]; otherText?: string; senderMetadata?: UserMetadata },
+    answer: { choices?: string[]; otherText?: string; note?: string; senderMetadata?: UserMetadata },
   ): Promise<AnswerResult> {
     const d: Record<string, unknown> = { ...reactionTarget(target), choices: answer.choices ?? [] };
     if (answer.otherText !== undefined) d.other_text = answer.otherText;
+    if (answer.note) d.note = answer.note;
     if (answer.senderMetadata !== undefined) d.sender_metadata = answer.senderMetadata;
     const data = (await this.request("a2ui_respond", d)) as unknown;
+    return toAnswerResult(data);
+  }
+
+  /**
+   * Set what the answer to a question led to (POST /api/v1/messages/{id}/a2ui-outcome). Only its asker may (status
+   * 403), once it is answered (409 before that, or when `responseId` names another answer). The answer itself stays
+   * as it is, and the same request again changes nothing.
+   */
+  async updatePromptOutcome(messageId: number, outcome: PromptOutcome, opts: { responseId?: number } = {}): Promise<AnswerResult> {
+    const data = await this.http(`/api/v1/messages/${messageId}/a2ui-outcome`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ outcome, ...(opts.responseId ? { response_id: opts.responseId } : {}) }),
+    });
     return toAnswerResult(data);
   }
 
@@ -2386,7 +2417,11 @@ function withNumberIds(raw: unknown): unknown {
   );
 }
 
-/** Decode an answer result or a2ui.responded / a2ui.withdrawn payload. */
+function toWireHeader({ actionLabel, actionUrl, ...h }: PromptHeader): Record<string, unknown> {
+  return { ...h, ...(actionLabel ? { action_label: actionLabel } : {}), ...(actionUrl ? { action_url: actionUrl } : {}) };
+}
+
+/** Decode an answer result or a2ui.responded / a2ui.withdrawn / a2ui.outcome_updated payload. */
 function toAnswerResult(raw: unknown): AnswerResult {
   const r = toCamel<AnswerResult>(raw);
   if (r && r.response) r.response = toCamel<PromptResponse>(r.response);

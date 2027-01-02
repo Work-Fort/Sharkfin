@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled, untrack } from 'solid-js';
-import type { AnswerOutcome } from '../lib/question';
+import type { AnswerInput, AnswerOutcome } from '../lib/question';
 import type { CustomEmojiSpan, Handle, Message as Msg, ReactionSelector, ReadCursor, User } from '@workfort/sharkfin-client';
 import { formatDateLabel, isSameDay } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
@@ -61,7 +61,7 @@ interface MessageAreaProps {
   /** The custom emojis to react with. */
   customMedia?: CustomMediaStore;
   /** Answers a question card; missing makes cards read-only. */
-  onAnswer?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome>;
+  onAnswer?: (messageId: number, answer: AnswerInput) => Promise<AnswerOutcome>;
   /** Ticks or unticks a checklist item; missing makes checklists read-only. */
   onToggleChecklist?: (messageId: number, itemId: string, checked: boolean) => Promise<unknown>;
   currentUserType?: string;

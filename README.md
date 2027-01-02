@@ -216,10 +216,10 @@ Services register webhooks with `POST /api/v1/webhooks`. Besides `message.new`, 
 ```json
 {"event":"a2ui.responded","channel_id":12,"channel_uuid":"…","channel_name":"design","channel_type":"public",
  "question_message_id":123,"question_seq":45,"reply_message_id":124,"reply_seq":46,
- "responder":"kazw","responder_type":"user","selected_ids":["A"],"other_text":"…","responded_at":"2026-12-18T09:00:00Z"}
+ "responder":"kazw","responder_type":"user","selected_ids":["A"],"other_text":"…","response_id":7,"responded_at":"2026-12-18T09:00:00Z"}
 ```
 
-`selected_ids` is always an array (`[]` for a free-text-only answer); `other_text` is left out when unset; `channel_type` is `public`, `private` or `dm`. Services may post question cards themselves with `POST /api/v1/channels/{channel}/ask`.
+`selected_ids` is always an array (`[]` for a free-text-only answer); `other_text` is left out when unset, and so is `note`, the note that came with a choice (see [Decision cards](#decision-cards)); `response_id` is the stored answer, as `a2ui-outcome` takes it; `channel_type` is `public`, `private` or `dm`. Services may post question cards themselves with `POST /api/v1/channels/{channel}/ask`.
 
 A withdrawn question never sends `a2ui.responded`. The same webhooks (except those of whoever withdrew it) get an event of its own, with no answer fields:
 
@@ -811,6 +811,40 @@ Finds messages by their words in every channel and direct message the caller can
 
 `sharkfin search <words>...` takes `--channel`, `--from`, `--after`, `--before`, `--limit`, `--cursor` and `--json`.
 
+## Decision Cards
+
+A question (`POST /api/v1/channels/{channel}/ask`, or `ask` on `/ws`) can say what it is about, how far the work is, and which choices take a note. The web app then shows it as a decision card, the same in the channel and in Decisions. Any service can send one.
+
+```json
+{"question":"Should every wrong field say what is wrong?","for":["kazw"],
+ "options":[{"label":"Approve","allow_note":true},{"label":"Send back","requires_note":true}],
+ "header":{"title":"Show what is wrong below each field","subtitle":"Workflows · Design review","icon":"workflow","action_label":"Open","action_url":"/flow/items/42"},
+ "steps":[{"label":"Drawing","state":"done"},{"label":"Your decision","state":"current"},{"label":"Build","state":"upcoming"}]}
+```
+
+- **`header`:** `title` (required, up to 500 bytes), `subtitle` (300), `icon` (`calendar`, `chat`, `code`, `document`, `image`, `mail`, `package`, `server`, `task` or `workflow`), `action_url` (an `https` URL, or a path in the Fort that starts with one `/`) and `action_label` (40, default `Open`). All of it is plain text on one line.
+- **`steps`:** up to 10, each with a `label` (80 bytes) and a `state`: `done`, `current` or `upcoming`.
+- **Notes:** an answer's `note` is separate from `other_text`. With `requires_note` the choice is refused without one (`400`, also from older clients); with `allow_note` it is optional; an option with neither refuses it. `choices` together with `other_text` stay refused, as before. The note is stored, and is in `a2ui.responded` on `/ws` and in webhooks.
+- **The reply in the channel** of a question with a header or steps leaves out the option's ID: `Approve`, `Approve, with a note: <note>`, or `Send back: <note>` when the option needs its note. Other questions keep `A - Approve`.
+- Checklists take none of these.
+
+### What an answer led to (`a2ui-outcome`)
+
+Once a question is answered, the identity that asked it can say what came of it:
+
+`POST /api/v1/messages/{id}/a2ui-outcome`
+
+```json
+{"response_id":7,"outcome":{"verb":"approved","detail":"The work moved to Build.","steps":[{"label":"Your decision","state":"done"},{"label":"Build","state":"current"}]}}
+```
+
+- **Shown as** "You approved this. The work moved to Build.", with the responder's name for everybody else. `steps` replace the question's. `verb` has up to 80 bytes, `detail` 500, and at least one of the three is needed.
+- **Only the asker** may set it: anyone else gets `403`, `prompts.resolvers` and administrators included. An open or withdrawn question gets `409`, and so does a `response_id` (optional; the `id` of the stored answer) that isn't the answer's.
+- **It is for display only.** The answer stays as it was, and `a2ui.responded` isn't sent again. Everyone who can read the channel gets `a2ui.outcome_updated` on `/ws`. The same request again changes and sends nothing. There is no webhook for it.
+- **Clients:** `RESTClient.UpdatePromptOutcome` in Go, `updatePromptOutcome` in TypeScript.
+
+A service that resolves the card itself sends the `outcome` with [`a2ui-resolve`](#resolving-questions-elsewhere-a2ui-resolve-policy-prompts) instead.
+
 ## Resolving Questions Elsewhere (`a2ui-resolve`, policy `prompts`)
 
 When a `sharkfin ask` card is acted upon outside Sharkfin (for example a gate approved in Flow), the asker or an authorized resolver locks it with `POST /api/v1/channels/{channel}/messages/{seq}/a2ui-resolve` (or `POST /api/v1/messages/{id}/a2ui-resolve`):
@@ -824,7 +858,7 @@ When a `sharkfin ask` card is acted upon outside Sharkfin (for example a gate ap
   ```hujson
   "prompts": {"resolvers": ["service-flow", "group:service-orchestrators"]}
   ```
-- **Fields:** `resolved_by` (required, an existing username, shown as the responder), `summary` (required without `choices`, up to 2000 bytes, stored as the free text), `choices` (option IDs; one for single-choice questions), `source` (up to 64 letters, digits, `.`, `_` or `-`) and `silent` (default `true`: no chat reply; `false` posts `@<asker> Resolved #channel#seq by @<resolved_by>: <summary>`, which needs `send_message`).
+- **Fields:** `resolved_by` (required, an existing username, shown as the responder), `summary` (required without `choices`, up to 2000 bytes, stored as the free text), `choices` (option IDs; one for single-choice questions), `source` (up to 64 letters, digits, `.`, `_` or `-`), `note` (what was written with the choice; needs `choices`, and the options' note rules don't apply), `outcome` (what it led to, see [above](#what-an-answer-led-to-a2ui-outcome)) and `silent` (default `true`: no chat reply; `false` posts `@<asker> Resolved #channel#seq by @<resolved_by>: <summary>`, which needs `send_message`).
 - **Effects:** open cards lock at once (`a2ui.responded`, with `source`), later answers and resolves get `409`, and webhooks get `a2ui.responded` with `source`, except the resolver's own webhooks. Go client: `RESTClient.ResolveBySeq` / `ResolveByID`; policy test action `resolve_prompt`.
 
 ### Withdrawing a question

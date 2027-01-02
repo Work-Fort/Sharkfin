@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Show, createEffect, createMemo, createSignal, onCleanup, onFlush, onSettled, untrack } from 'solid-js';
-import type { AnswerOutcome } from '../lib/question';
+import type { AnswerInput, AnswerOutcome } from '../lib/question';
 import type { Channel, CustomMediaAsset, DM, Handle, NotifyLevel, ReactionSelector, SearchHit } from '@workfort/sharkfin-client';
 import '../styles/chat.css';
 import { deepLinkKey, isDeepLinkConsumed, markDeepLinkConsumed } from '../lib/deeplink-guard';
@@ -1301,7 +1301,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                   onToggleReaction={(messageId, emoji) =>
                     void (messages as { toggleReaction?: (id: number, emoji: ReactionSelector) => Promise<void> }).toggleReaction?.(messageId, emoji)
                   }
-                  onAnswer={(messages as { answerQuestion?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome> }).answerQuestion}
+                  onAnswer={(messages as { answerQuestion?: (messageId: number, answer: AnswerInput) => Promise<AnswerOutcome> }).answerQuestion}
                   onToggleChecklist={(messages as { toggleChecklist?: (messageId: number, itemId: string, checked: boolean) => Promise<unknown> }).toggleChecklist}
                   currentUserType={usersByName().get(activeUsername())?.type}
                   refreshLink={stores.attachmentLinks?.refresh}

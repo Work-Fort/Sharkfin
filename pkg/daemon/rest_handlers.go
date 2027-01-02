@@ -1863,6 +1863,34 @@ func (h *RESTHandler) handleResolvePrompt(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, res)
 }
 
+// --- POST /api/v1/messages/{id}/a2ui-outcome ---
+
+func (h *RESTHandler) handleUpdatePromptOutcome(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	caller, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	msgID, ok := h.parseReactionMessageID(w, r)
+	if !ok {
+		return
+	}
+	var req sharkfinv1.UpdatePromptOutcomeRequest
+	if _, err := decodeRequest(r.Body, &req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	res, status, err := h.prompts().UpdateOutcome(caller, identity, msgID, req.GetResponseId(), outcomeFromProto(req.GetOutcome()))
+	if err != nil {
+		if status >= 500 {
+			log.Error("rest: update prompt outcome", "message_id", msgID, "err", err)
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 // --- POST /api/v1/messages/{id}/a2ui-respond (or channels/{channel}/messages/{seq}/a2ui-respond) ---
 
 func (h *RESTHandler) handleAnswer(w http.ResponseWriter, r *http.Request) {

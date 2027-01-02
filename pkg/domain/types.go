@@ -853,6 +853,7 @@ const (
 	EventReactionRemoved   = "reaction.removed"
 	EventPromptResponded   = "a2ui.responded"
 	EventPromptWithdrawn   = "a2ui.withdrawn"
+	EventPromptOutcome     = "a2ui.outcome_updated"
 	EventDecisionsChanged  = "decisions.changed"
 	EventHandleChanged     = "handle.changed"
 )
@@ -885,6 +886,19 @@ type PromptRespondedEvent struct {
 // withdrawn. It is a type and an event of its own so that no subscriber of
 // a2ui.responded takes a withdrawal for an answer.
 type PromptWithdrawnEvent PromptRespondedEvent
+
+// PromptOutcomeEvent says that the asker set what an answer led to. Only
+// connected clients get it; it is never published on the EventBus.
+type PromptOutcomeEvent struct {
+	ChannelID     int64
+	ChannelUUID   string
+	ChannelName   string
+	ChannelType   string
+	ChannelAccess ChannelAccess
+	MessageID     int64
+	MessageSeq    int64
+	Response      PromptResponse
+}
 
 // ReactionEvent is the EventBus payload emitted when a reaction is added or removed.
 type ReactionEvent struct {

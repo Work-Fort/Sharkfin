@@ -1160,6 +1160,21 @@ func (h *Hub) broadcastPrompt(event string, ev domain.PromptRespondedEvent, payl
 	}
 }
 
+// BroadcastPromptOutcome sends a2ui.outcome_updated to every connected client
+// that may read the question's channel. Nothing goes to the bus: an outcome is
+// no answer, so webhooks and other subscribers don't hear of it.
+func (h *Hub) BroadcastPromptOutcome(ev domain.PromptOutcomeEvent, store domain.Store) {
+	data := marshalEvent(domain.EventPromptOutcome, &sharkfinv1.PromptOutcomeUpdated{
+		Channel:     ev.ChannelName,
+		ChannelUuid: ev.ChannelUUID,
+		ChannelType: ev.ChannelType,
+		MessageId:   ev.MessageID,
+		Seq:         ev.MessageSeq,
+		Response:    protoAnswer(ev.Response),
+	})
+	h.sendToChannelReaders(data, ev.ChannelID, ev.ChannelUUID, ev.ChannelName, ev.ChannelType, ev.ChannelAccess, store)
+}
+
 // sendToChannelReaders sends data to every connected client that may read
 // the channel.
 func (h *Hub) sendToChannelReaders(data []byte, channelID int64, channelUUID, channelName, channelType string, access domain.ChannelAccess, store domain.Store) {

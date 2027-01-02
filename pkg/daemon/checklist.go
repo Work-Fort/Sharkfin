@@ -226,6 +226,9 @@ func (p *promptService) ToggleChecklist(caller auth.Identity, identity *domain.I
 // noteOnChecklist posts a note on an open checklist without locking it.
 // sender is the note's senderSnapshot.
 func (p *promptService) noteOnChecklist(caller auth.Identity, identity *domain.Identity, msg *domain.Message, ch *domain.Channel, prompt domain.Prompt, req answerRequest, sender *string) (*sharkfinv1.AnswerQuestionResponse, int, error) {
+	if strings.TrimSpace(req.Note) != "" {
+		return nil, http.StatusBadRequest, fmt.Errorf("%w: a note on a checklist is other_text", domain.ErrInvalidAnswer)
+	}
 	note, err := domain.ValidateChecklistNote(prompt, req.Choices, req.OtherText)
 	if err != nil {
 		return nil, http.StatusBadRequest, err

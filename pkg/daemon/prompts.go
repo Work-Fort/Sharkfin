@@ -54,6 +54,9 @@ type askRequest struct {
 	// ReplyTo names who the answers mention instead of the asker (users,
 	// mention groups or project handles).
 	ReplyTo []string
+	// Header and Steps make the question a decision card.
+	Header *domain.PromptHeader
+	Steps  []domain.PromptStep
 }
 
 // answerRequest is an answer to a question.
@@ -63,6 +66,8 @@ type answerRequest struct {
 	Seq       int64
 	Choices   []string
 	OtherText *string
+	// Note goes with the chosen option; it is never the free text answer.
+	Note string
 	// SenderMetadata, when set, replaces the responder's identity metadata
 	// in the answer message's sender_metadata snapshot.
 	SenderMetadata json.RawMessage
@@ -123,7 +128,7 @@ func (p *promptService) Ask(caller auth.Identity, identity *domain.Identity, req
 	}
 	prompt, err := domain.NormalizePrompt(domain.Prompt{
 		Kind: kind, Mode: mode, Question: req.Question, Options: req.Options, For: req.For, Other: req.Other,
-		Media: req.Media, OtherLabel: req.OtherLabel,
+		Media: req.Media, OtherLabel: req.OtherLabel, Header: req.Header, Steps: req.Steps,
 	}, req.AttachmentIDs)
 	if err != nil {
 		return nil, http.StatusBadRequest, err
@@ -234,10 +239,14 @@ func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, 
 	if err != nil {
 		return nil, http.StatusBadRequest, err
 	}
+	note, err := domain.ValidateAnswerNote(prompt, choices, req.Note)
+	if err != nil {
+		return nil, http.StatusBadRequest, err
+	}
 
-	summary := domain.AnswerSummary(prompt, choices, other)
-	body := domain.AnswerBody(domain.FormatReplyMentionPrefix(msg.From, domain.ParseReplyToPtr(msg.Metadata)), ch.Name, msg.Seq, domain.AnswerText(prompt, choices, other))
-	metadata, err := answerMetadata(sender, msg, choices, other)
+	summary := domain.WithNote(prompt, choices, domain.AnswerSummary(prompt, choices, other), strings.ReplaceAll(note, "\n", " "))
+	body := domain.AnswerBody(domain.FormatReplyMentionPrefix(msg.From, domain.ParseReplyToPtr(msg.Metadata)), ch.Name, msg.Seq, domain.WithNote(prompt, choices, domain.AnswerText(prompt, choices, other), note))
+	metadata, err := answerMetadata(sender, msg, choices, other, note)
 	if err != nil {
 		return nil, http.StatusInternalServerError, err
 	}
@@ -252,6 +261,7 @@ func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, 
 		ResponderIdentityID: identity.ID,
 		Choices:             choices,
 		OtherText:           other,
+		Note:                note,
 	}, domain.NewMessage{
 		ChannelID:          ch.ID,
 		IdentityID:         identity.ID,
@@ -327,7 +337,7 @@ func senderSnapshot(raw json.RawMessage, identity *domain.Identity) (*string, er
 }
 
 // answerMetadata adds the answer to base, a senderSnapshot.
-func answerMetadata(base *string, question *domain.Message, choices []string, other *string) (*string, error) {
+func answerMetadata(base *string, question *domain.Message, choices []string, other *string, note string) (*string, error) {
 	obj := map[string]any{}
 	if base != nil {
 		if err := json.Unmarshal([]byte(*base), &obj); err != nil {
@@ -337,6 +347,9 @@ func answerMetadata(base *string, question *domain.Message, choices []string, ot
 	answer := map[string]any{"message_id": question.ID, "seq": question.Seq, "choices": choices}
 	if other != nil {
 		answer["other_text"] = *other
+	}
+	if note != "" {
+		answer["note"] = note
 	}
 	obj[domain.PromptAnswerKey] = answer
 	b, err := json.Marshal(obj)
@@ -396,6 +409,10 @@ type resolveRequest struct {
 	Choices []string
 	// Source names the system that resolved the question (e.g. "flow").
 	Source string
+	// Note came with the choice in the other system.
+	Note string
+	// Outcome says what the answer led to.
+	Outcome *domain.PromptOutcome
 }
 
 const maxResolveSourceLen = 64
@@ -499,6 +516,14 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 	if summary == "" && len(choices) == 0 && !req.Withdrawn {
 		return bad("summary is required without choices")
 	}
+	note, err := domain.ValidateResolveNote(choices, req.Note)
+	if err != nil {
+		return nil, http.StatusBadRequest, err
+	}
+	outcome, err := domain.NormalizePromptOutcome(req.Outcome)
+	if err != nil {
+		return nil, http.StatusBadRequest, err
+	}
 	if len(msg.PromptResponses) > 0 {
 		return nil, http.StatusConflict, domain.ErrPromptAnswered
 	}
@@ -512,7 +537,7 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 	case summary != "":
 		other = &summary
 	default:
-		summary = domain.AnswerSummary(prompt, choices, nil)
+		summary = domain.WithNote(prompt, choices, domain.AnswerSummary(prompt, choices, nil), strings.ReplaceAll(note, "\n", " "))
 	}
 	answer := domain.NewPromptAnswer{
 		MessageID:           msg.ID,
@@ -522,6 +547,8 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 		OtherText:           other,
 		Withdrawn:           req.Withdrawn,
 		Reason:              reason,
+		Note:                note,
+		Outcome:             outcome,
 	}
 
 	var reply *domain.NewMessage
@@ -532,7 +559,7 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 		if source != "" {
 			body += " (via " + source + ")"
 		}
-		metadata, err := resolveMetadata(identity, msg, choices, other, actor.Username, source)
+		metadata, err := resolveMetadata(identity, msg, choices, other, note, actor.Username, source)
 		if err != nil {
 			return nil, http.StatusInternalServerError, err
 		}
@@ -600,12 +627,60 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 	}, 0, nil
 }
 
-func resolveMetadata(identity *domain.Identity, question *domain.Message, choices []string, other *string, resolvedBy, source string) (*string, error) {
+// UpdateOutcome sets what the answer to a question led to. Only the asker may,
+// not even a prompt resolver, and only once the question is answered. The
+// answer stays as it is: no message is posted and a2ui.responded is not sent
+// again. A request that changes nothing sends no event.
+func (p *promptService) UpdateOutcome(caller auth.Identity, identity *domain.Identity, messageID, responseID int64, outcome *domain.PromptOutcome) (*sharkfinv1.UpdatePromptOutcomeResponse, int, error) {
+	msg, ch, status, err := resolveReactionTarget(p.store, p.policy, caller, identity, messageID, "write")
+	if err != nil {
+		return nil, status, err
+	}
+	if msg.IdentityID != identity.ID {
+		return nil, http.StatusForbidden, errors.New("permission denied: only the asker may set the outcome of this question")
+	}
+	if ch.IsArchived() {
+		return nil, http.StatusConflict, domain.ErrChannelArchived
+	}
+	if _, ok := domain.ParsePrompt(msg.Metadata); !ok {
+		return nil, http.StatusBadRequest, domain.ErrNotAPrompt
+	}
+	if outcome == nil {
+		return nil, http.StatusBadRequest, fmt.Errorf("%w: outcome is required", domain.ErrInvalidOutcome)
+	}
+	if outcome, err = domain.NormalizePromptOutcome(outcome); err != nil {
+		return nil, http.StatusBadRequest, err
+	}
+	resp, changed, err := p.store.UpdatePromptOutcome(msg.ID, responseID, *outcome)
+	if err != nil {
+		if errors.Is(err, domain.ErrPromptNotAnswered) || errors.Is(err, domain.ErrPromptResponseChanged) {
+			return nil, http.StatusConflict, err
+		}
+		return nil, http.StatusInternalServerError, fmt.Errorf("save outcome: %w", err)
+	}
+	if changed && p.hub != nil {
+		p.hub.BroadcastPromptOutcome(domain.PromptOutcomeEvent{
+			ChannelID:     ch.ID,
+			ChannelUUID:   ch.UUID,
+			ChannelName:   ch.Name,
+			ChannelType:   ch.Type,
+			ChannelAccess: ch.Access(),
+			MessageID:     msg.ID,
+			MessageSeq:    msg.Seq,
+			Response:      resp,
+		}, p.store)
+	}
+	return &sharkfinv1.UpdatePromptOutcomeResponse{
+		MessageId: msg.ID, Seq: msg.Seq, Channel: ch.Name, ChannelUuid: ch.UUID, Response: protoAnswer(resp),
+	}, 0, nil
+}
+
+func resolveMetadata(identity *domain.Identity, question *domain.Message, choices []string, other *string, note, resolvedBy, source string) (*string, error) {
 	sender, err := senderSnapshot(nil, identity)
 	if err != nil {
 		return nil, err
 	}
-	base, err := answerMetadata(sender, question, choices, other)
+	base, err := answerMetadata(sender, question, choices, other, note)
 	if err != nil {
 		return nil, err
 	}

@@ -46,7 +46,7 @@ import { CardRevision } from './card-revision';
 import { agentCardMediaIds, parseAgentCard } from '../lib/agent-card';
 import { CommandCard, CommandCardTile } from './command-card';
 import { commandTitle, parseCommandCard, resultFromCard } from '../lib/commands';
-import { parseQuestion, questionMediaIds, type AnswerOutcome } from '../lib/question';
+import { parseQuestion, questionMediaIds, type AnswerInput, type AnswerOutcome } from '../lib/question';
 import { IdentityBadge } from './identity-badge';
 import { MarkdownContent } from './markdown-content';
 import { renderEntityCode, renderEntityText } from './entity-pill';
@@ -167,7 +167,7 @@ interface MessageProps {
   promptResponses?: PromptResponse[];
   /** The viewer's identity type, to decide who may answer. */
   currentUserType?: string;
-  onAnswer?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome>;
+  onAnswer?: (messageId: number, answer: AnswerInput) => Promise<AnswerOutcome>;
   /** Per-item state of a checklist card (history or the a2ui.checklist_updated push). */
   checklistState?: ChecklistItemState[];
   onToggleChecklist?: (messageId: number, itemId: string, checked: boolean) => Promise<unknown>;
@@ -706,6 +706,7 @@ export function Message(props: MessageProps) {
                   renderText={renderRichText}
                   renderCode={renderEntityCode}
                   onNavigateDeepLink={props.onNavigateDeepLink}
+                  displayNameOf={(u) => props.usersByName?.get(u)?.displayName}
                   fallback={renderText()}
                 />
               )}

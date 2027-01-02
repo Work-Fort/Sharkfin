@@ -4653,6 +4653,300 @@ void-compose-input-suggestions > void-option[active] {
   font: inherit;
   font-size: var(--void-text-sm);
 }
+/* The structured decision card: a question with a header, steps or option notes. */
+.sf-decision {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-md);
+  box-sizing: border-box;
+  container: sf-decision / inline-size;
+  padding: var(--void-space-lg);
+  border: 1px solid var(--void-color-border);
+  border-radius: var(--void-radius-lg);
+  background: var(--void-color-surface);
+  color: var(--void-color-text);
+}
+.sf-decision:focus {
+  outline: none;
+}
+.sf-decision p {
+  margin: 0;
+}
+.sf-decision__header {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-sm);
+}
+.sf-decision__toggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--void-space-sm);
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--void-radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+button.sf-decision__toggle {
+  cursor: pointer;
+}
+button.sf-decision__toggle:focus-visible {
+  outline: 2px solid var(--void-color-border-focus);
+  outline-offset: 2px;
+}
+.sf-decision__icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  border-radius: var(--void-radius-md);
+  background: color-mix(in oklab, var(--void-color-accent) 18%, var(--void-color-surface));
+  color: var(--void-color-accent);
+}
+.sf-decision__heading {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+.sf-decision__title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sf-decision__subtitle {
+  font-size: var(--void-text-sm);
+  color: var(--void-color-text-muted);
+  overflow-wrap: anywhere;
+}
+/* Each part has its dot in front, in a margin that is cut off: a part that starts a line shows none. */
+.sf-decision__subtitle {
+  overflow: hidden;
+}
+.sf-decision__parts {
+  display: flex;
+  flex-wrap: wrap;
+  margin-inline-start: -1em;
+}
+.sf-decision__part {
+  position: relative;
+  min-inline-size: 0;
+  padding-inline-start: 1em;
+}
+.sf-decision__part-dot {
+  position: absolute;
+  inset-inline-start: 0;
+  inline-size: 1em;
+  text-align: center;
+}
+.sf-decision__open {
+  flex: none;
+}
+.sf-decision__open a {
+  color: inherit;
+  text-decoration: none;
+}
+.sf-decision__gallery {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-sm);
+}
+.sf-decision__gallery void-image,
+.sf-decision__gallery void-image > img {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 100%;
+}
+.sf-decision__large void-image > img {
+  block-size: auto;
+  max-block-size: 24rem;
+  object-fit: contain;
+}
+.sf-decision__thumbs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
+  gap: var(--void-space-sm);
+}
+.sf-decision__thumbs void-image > img {
+  block-size: auto;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+.sf-decision__question {
+  overflow-wrap: anywhere;
+}
+.sf-decision__given {
+  padding-inline-start: var(--void-space-sm);
+  border-inline-start: 2px solid var(--void-color-border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sf-decision__given[data-clamped] {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.sf-decision__steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--void-space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--void-text-sm);
+}
+.sf-decision__step {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-xs);
+  min-inline-size: 0;
+}
+/* The line to the next step fills what the labels leave. */
+.sf-decision__step:not(:last-child) {
+  flex: 1 1 auto;
+}
+.sf-decision__step:not(:last-child)::after {
+  flex: 1;
+  min-inline-size: 0.75rem;
+  block-size: 1px;
+  margin-inline-start: var(--void-space-xs);
+  background: var(--void-color-border);
+  content: '';
+}
+.sf-decision__step-label {
+  overflow-wrap: anywhere;
+}
+.sf-decision__step[data-state='upcoming'] {
+  color: var(--void-color-text-muted);
+}
+.sf-decision__dot {
+  display: grid;
+  flex: none;
+  place-items: center;
+  box-sizing: border-box;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  border: 2px solid var(--void-color-text-muted);
+  border-radius: 50%;
+}
+.sf-decision__step[data-state='done'] > .sf-decision__dot {
+  border-color: var(--void-color-accent);
+  background: var(--void-color-accent);
+  color: var(--void-color-text-on-accent);
+}
+.sf-decision__step[data-state='done'] > .sf-decision__dot > svg {
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+}
+.sf-decision__step[data-state='current'] > .sf-decision__dot {
+  border-color: var(--void-color-accent);
+}
+.sf-decision__step[data-state='current'] > .sf-decision__dot::after {
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+  background: var(--void-color-accent);
+  content: '';
+}
+/* On a phone in Chat, three short steps still fit in one row, with room to spare for a wide system font. */
+@container sf-decision (max-width: 20rem) {
+  .sf-decision__steps {
+    gap: var(--void-space-sm) var(--void-space-xs);
+    font-size: var(--void-text-xs);
+  }
+  .sf-decision__step {
+    gap: 0.1875rem;
+  }
+  .sf-decision__step:not(:last-child)::after {
+    min-inline-size: 0.25rem;
+    margin-inline-start: 0;
+  }
+  .sf-decision__dot {
+    inline-size: 1rem;
+    block-size: 1rem;
+  }
+}
+.sf-decision__controls,
+.sf-decision__picks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-sm);
+}
+.sf-decision__controls {
+  gap: var(--void-space-md);
+}
+.sf-decision__buttons {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--void-space-sm);
+}
+/* More than three don't fit a phone side by side. */
+.sf-decision__buttons:has(> :nth-child(4)) {
+  grid-auto-flow: row;
+}
+.sf-decision__buttons > void-button {
+  inline-size: 100%;
+}
+.sf-decision__controls > .sf-question__waiting {
+  margin: 0;
+}
+.sf-decision__other {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--void-space-sm);
+}
+.sf-decision__other > void-textarea {
+  flex: 1;
+}
+.sf-decision__waiting-for {
+  color: var(--void-color-text-muted);
+}
+.sf-decision__outcome {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--void-space-sm);
+  color: var(--void-color-text-secondary);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.sf-decision__outcome[data-tone='success'] {
+  color: var(--void-color-success);
+}
+.sf-decision__outcome > svg {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin-block-start: 0.125rem;
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .sf-decision__controls {
+    --void-button-height: max(2.75rem, 44px);
+  }
+  .sf-decision__controls :is(void-button, textarea) {
+    min-block-size: max(2.75rem, 44px);
+  }
+}
+@media (max-width: 640px) {
+  .sf-decision__header,
+  .sf-decision__toggle {
+    align-items: flex-start;
+  }
+  .sf-decision__title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+}
+
 /* An answer of several paragraphs or lists, as written: its line breaks show. */
 .sf-question__plain {
   white-space: pre-wrap;

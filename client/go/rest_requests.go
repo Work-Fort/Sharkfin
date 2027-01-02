@@ -441,6 +441,12 @@ func (c *RESTClient) Ask(ctx context.Context, channel, question string, opts Ask
 	if len(opts.ReplyTo) > 0 {
 		body["reply_to"] = opts.ReplyTo
 	}
+	if opts.Header != nil {
+		body["header"] = opts.Header
+	}
+	if len(opts.Steps) > 0 {
+		body["steps"] = opts.Steps
+	}
 	var out AskResult
 	if _, err := c.transport.do(ctx, http.MethodPost, "/api/v1/channels/"+url.PathEscape(channel)+"/ask", body, &out); err != nil {
 		return nil, err
@@ -464,6 +470,19 @@ func (c *RESTClient) ResolveByID(ctx context.Context, messageID int64, req Resol
 
 func (c *RESTClient) resolve(ctx context.Context, path string, req ResolvePromptRequest) (*ResolveResult, error) {
 	var out ResolveResult
+	if _, err := c.transport.do(ctx, http.MethodPost, path, req, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// UpdatePromptOutcome sets what the answer to the question with global message
+// ID messageID led to. Only the asker may, once the question is answered (an
+// error wrapping ErrConflict before that). The answer itself stays as it is,
+// and the same request again changes nothing.
+func (c *RESTClient) UpdatePromptOutcome(ctx context.Context, messageID int64, req UpdatePromptOutcomeRequest) (*AnswerResult, error) {
+	var out AnswerResult
+	path := "/api/v1/messages/" + strconv.FormatInt(messageID, 10) + "/a2ui-outcome"
 	if _, err := c.transport.do(ctx, http.MethodPost, path, req, &out); err != nil {
 		return nil, err
 	}

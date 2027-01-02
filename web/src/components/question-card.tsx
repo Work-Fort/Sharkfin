@@ -32,12 +32,14 @@ import {
   describeAnswer,
   describeChecklistLock,
   isChecklist,
+  isDecisionCard,
   optionMediaId,
   promptMedia,
-  type AnswerOutcome,
+  type AnswerInput, type AnswerOutcome,
   type QuestionMediaKind,
 } from '../lib/question';
 import { MessageAttachments, QuestionImage, QuestionVideo, createQuestionGallery, type CaptionFold, type RefreshLink, type ViewerSender } from './attachments';
+import { DecisionCard } from './decision-card';
 import { inertRichText } from './inert-rich-text';
 import { InlineNodes, MarkdownContent, type RenderCode, type RenderText } from './markdown-content';
 
@@ -86,7 +88,7 @@ export interface QuestionCardProps {
   /** Lightbox group: the message's, so the card's pictures and videos open with its other images. */
   group: string;
   sender?: ViewerSender;
-  onAnswer?: (messageId: number, answer: { choices?: string[]; otherText?: string }) => Promise<AnswerOutcome>;
+  onAnswer?: (messageId: number, answer: AnswerInput) => Promise<AnswerOutcome>;
   /** Per-item state of a checklist card. */
   checklistState?: ChecklistItemState[];
   /** Ticks or unticks a checklist item; missing makes a checklist read-only. */
@@ -97,6 +99,8 @@ export interface QuestionCardProps {
   renderText?: RenderText;
   renderCode?: RenderCode;
   onNavigateDeepLink?: (target: DeepLinkTarget) => void;
+  /** A user's display name, where the app knows one. */
+  displayNameOf?: (username: string) => string | undefined;
 }
 
 /** The answer in the card's note, its options' Markdown formatted as on the card. */
@@ -161,7 +165,16 @@ export const UNDO_MS = 5000;
 /** The controls that answer; Undo is not one, so it always works. */
 const ANSWER_CONTROLS = 'void-button:not([data-undo]), void-checkbox';
 
+/** A question's card: the structured decision card when it has a header, steps or option notes, else the A2UI surface. */
 export function QuestionCard(props: QuestionCardProps) {
+  return (
+    <Show when={isDecisionCard(props.prompt)} fallback={<SurfaceCard {...props} />}>
+      <DecisionCard {...props} />
+    </Show>
+  );
+}
+
+function SurfaceCard(props: QuestionCardProps) {
   let root!: HTMLDivElement;
   let host!: HTMLDivElement;
   const [ready, setReady] = createSignal(false);
