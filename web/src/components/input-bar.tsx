@@ -1254,7 +1254,7 @@ export function InputBar(props: InputBarProps) {
                           <Match when={userItem(item())}>
                             {(uItem) => (
                               <>
-                                <void-avatar initials={initialsFor(uItem().user.username)} alt={uItem().user.username} size="sm" />
+                                <void-avatar color="auto" color-key={uItem().user.username} initials={initialsFor(uItem().user.username)} alt={uItem().user.username} size="sm" />
                                 <span class="sf-autocomplete__name">{uItem().user.username}</span>
                                 <IdentityBadge type={uItem().user.type} />
                                 <void-spacer />

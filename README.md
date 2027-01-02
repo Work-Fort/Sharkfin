@@ -447,6 +447,7 @@ With the `s3` backend, unless `--media-s3-proxy` is on, `GET /api/v1/media/confi
 - **Bucket CORS:** for the web app, allow `GET`, `HEAD` and `PUT` with the headers `Content-Type` and `If-None-Match` from the origins it is opened at. Where the browser can't reach the bucket, the web app uploads through the daemon.
 - **Cleaning up:** uploads wait under `pending/` and move to `blobs/` when they are committed. The daemon deletes the ones that aren't, and deletes files again later when the bucket didn't answer. A lifecycle rule that expires `pending/` after a few days is a sensible addition; never set one on `blobs/`.
 - **Embedding:** with `DirectOnly` in `embed.Config.Media`, files never pass through the program: uploads through it answer `409`, `/media/` links redirect to the bucket, and HTML files have no preview. `embed.Config.UploadQuota` is then asked to reserve the size of each upload before it starts.
+- **Embedding without a disk:** `embed.Config.Stateless` keeps Sharkfin from writing any file on the host. It needs a `postgres://` database, implies `DirectOnly`, refuses `DataDir` and `OIDC.CacheFile`, and keeps sign-in keys in memory only. After a restart nobody can sign in with a token until the OIDC issuer has answered once.
 
 ### Storage use
 

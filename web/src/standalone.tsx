@@ -277,7 +277,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           </void-button>
         </Show>
         <div class="sf-standalone__user">
-          <void-avatar initials={initialsFor(label())} alt={label()} size="sm" />
+          <void-avatar color="auto" color-key={props.identity.username} initials={initialsFor(label())} alt={label()} size="sm" />
           <span class="sf-standalone__username">{label()}</span>
         </div>
         <void-button
