@@ -12,6 +12,9 @@ import type {
   UserMetadata,
   UserUpdated,
   UserProfileUpdated,
+  UserStatus,
+  MyStatus,
+  SetMyStatusOptions,
   Channel,
   ChannelNotify,
   NotifyLevel,
@@ -523,8 +526,12 @@ export class SharkfinClient extends Emitter {
             this.emit("user.updated", toCamel<UserUpdated>(env.d));
             break;
           case "user_profile.updated": {
-            const { username, avatar_ref } = env.d as { username: string; avatar_ref?: string };
-            this.emit("user_profile.updated", { username, ...this.avatar(avatar_ref) } satisfies UserProfileUpdated);
+            const { username, avatar_ref, status } = env.d as { username: string; avatar_ref?: string; status?: unknown };
+            this.emit("user_profile.updated", {
+              username,
+              ...this.avatar(avatar_ref),
+              ...(status ? { status: this.toStatus(status) } : {}),
+            } satisfies UserProfileUpdated);
             break;
           }
           case "reaction.added":
@@ -682,6 +689,21 @@ export class SharkfinClient extends Emitter {
 
   private avatar(ref?: string): Pick<User, "avatarRef" | "avatarUrl"> {
     return ref ? { avatarRef: ref, avatarUrl: resolveUrl(this.baseUrl, `/api/v1/avatars/${encodeURIComponent(ref)}`) } : {};
+  }
+
+  private toStatus(raw: any): UserStatus {
+    const id: string | undefined = raw.custom_emoji_id || undefined;
+    const file = (part: string) => resolveUrl(this.baseUrl, `/api/v1/custom-media/${encodeURIComponent(id!)}/${part}`);
+    return {
+      text: raw.text ?? "",
+      ...(raw.emoji ? { emoji: raw.emoji } : {}),
+      ...(id ? { customEmojiId: id, customEmojiUrl: file("content"), customEmojiStillUrl: file("still") } : {}),
+      ...(raw.expires_at ? { expiresAt: raw.expires_at } : {}),
+    };
+  }
+
+  private toMyStatus(raw: any): MyStatus {
+    return { ...(raw?.status ? { status: this.toStatus(raw.status) } : {}), appearOffline: Boolean(raw?.appear_offline) };
   }
 
   private toCustomRef(raw: any): CustomMediaRef {
@@ -945,7 +967,52 @@ export class SharkfinClient extends Emitter {
 
   async users(): Promise<User[]> {
     const data = (await this.request("user_list")) as { users: unknown[] };
-    return toCamelArray<User>(data.users).map((u) => ({ ...u, ...this.avatar(u.avatarRef) }));
+    return toCamelArray<User>(data.users).map((u) => ({
+      ...u,
+      ...this.avatar(u.avatarRef),
+      ...(u.status ? { status: this.toStatus(u.status) } : {}),
+    }));
+  }
+
+  /** Set the caller's avatar: a PNG, JPEG, WebP or GIF image of up to 10 MiB. */
+  async setMyAvatar(image: Blob): Promise<Pick<User, "avatarRef" | "avatarUrl">> {
+    const form = new FormData();
+    form.append("file", image, "avatar");
+    const data = (await this.http("/api/v1/me/avatar", { method: "PUT", body: form })) as { avatar_ref?: string };
+    return this.avatar(data.avatar_ref);
+  }
+
+  /** Remove the caller's avatar. */
+  async removeMyAvatar(): Promise<void> {
+    await this.http("/api/v1/me/avatar", { method: "DELETE" });
+  }
+
+  /** The caller's own status. */
+  async myStatus(): Promise<MyStatus> {
+    return this.toMyStatus(await this.http("/api/v1/me/status"));
+  }
+
+  /** Replace the caller's status; without a text and an emoji they have none. */
+  async setMyStatus(opts: SetMyStatusOptions): Promise<MyStatus> {
+    const body = {
+      ...(opts.text ? { text: opts.text } : {}),
+      ...(opts.emoji ? { emoji: opts.emoji } : {}),
+      ...(opts.customEmojiId ? { custom_emoji_id: opts.customEmojiId } : {}),
+      ...(opts.expiresAt ? { expires_at: opts.expiresAt.toISOString() } : {}),
+      ...(opts.appearOffline != null ? { appear_offline: opts.appearOffline } : {}),
+    };
+    return this.toMyStatus(
+      await this.http("/api/v1/me/status", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    );
+  }
+
+  /** Clear the caller's status. They keep appearing offline if they do. */
+  async clearMyStatus(): Promise<MyStatus> {
+    return this.toMyStatus(await this.http("/api/v1/me/status", { method: "DELETE" }));
   }
 
   // --- Channels ---

@@ -4,6 +4,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import WebSocket from 'ws';
 import { getConfig } from './scope-host';
+import { openSettings } from './profile-menu';
 
 const run = Date.now().toString(36);
 const FIRST = `md-first-${run}`;
@@ -247,7 +248,7 @@ test('closing overlays never goes back a channel; Back afterwards still does', a
 
   // A dialog opened from the drawer (Settings) replaces it in the stack and closes the same way.
   await openDrawer(page);
-  await drawer(page).locator('void-button[aria-label="Settings"]').click();
+  await openSettings(drawer(page));
   const settings = page.locator('void-dialog[open]');
   await expect(settings).toBeVisible();
   await expect(drawer(page)).not.toHaveAttribute('open');

@@ -9,6 +9,7 @@ import { build } from 'vite';
 import WebSocket from 'ws';
 import { getConfig } from './scope-host';
 import { request } from './files';
+import { openSettings } from './profile-menu';
 
 const SHOTS = process.env.AGENT_CARD_SHOTS_DIR;
 const tokens = () => getConfig().askTokens[test.info().project.name]!;
@@ -132,7 +133,7 @@ const mark = (page: Page) => surface(page).evaluate((el) => void ((el as unknown
 const quiet = (page: Page) => page.waitForTimeout(QUIET_MS);
 
 async function setSetting(page: Page, on: boolean): Promise<void> {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openSettings(page);
   const s = settingSwitch(page);
   await expect(s).toBeChecked({ checked: !on });
   await s.click();
@@ -381,7 +382,7 @@ test('a link on a card with lookups is still shown before it opens', async ({ pa
 
 test('the live search setting is off at first and says what it does', async ({ page }) => {
   await openCard(page);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openSettings(page);
   await expect(settingSwitch(page)).not.toBeChecked();
   await expect(page.getByText("Sends text you type in card search fields to the card's agent before you press Enter or Submit.")).toBeVisible();
   await shots(page, 'setting');

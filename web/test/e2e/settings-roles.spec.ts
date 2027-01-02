@@ -3,6 +3,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { openSettings } from './profile-menu';
 
 interface Config {
   daemonAddr: string;
@@ -15,7 +16,7 @@ function getConfig(): Config {
 }
 
 async function openUsersTab(page: Page) {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openSettings(page);
   await page.locator('void-tabs-trigger[value="users"]').click();
   await expect(page.locator('.sf-users__row').first()).toBeVisible();
 }

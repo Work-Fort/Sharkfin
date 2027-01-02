@@ -1,6 +1,7 @@
 // When people are marked as away: the ui_activity signal, and the settings for people and for admins.
 import { test, expect, type Page } from '@playwright/test';
 import { getConfig, openScopeHost } from './scope-host';
+import { openSettings as openSettingsDialog, profileMenuButton } from './profile-menu';
 
 const SHOTS = process.env.AUTO_AWAY_SHOTS_DIR;
 const user = () => getConfig().notifTokens[test.info().project.name]!;
@@ -33,11 +34,11 @@ function signals(page: Page): string[] {
 async function open(page: Page, token: string) {
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token}` });
   await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=lounge`);
-  await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
+  await expect(profileMenuButton(page)).toBeVisible();
 }
 
 async function openSettings(page: Page, tab = 'Preferences') {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openSettingsDialog(page);
   await page.getByRole('tab', { name: tab, exact: true }).click();
 }
 
@@ -226,11 +227,11 @@ test.describe('AutoAwaySettingsAndForegroundActivitySignal', () => {
       const show = async (token: string, tab: string) => {
         await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token}` });
         await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=lounge`);
-        const settings = page.getByRole('button', { name: 'Settings', exact: true });
+        const profile = profileMenuButton(page);
         const menu = page.getByRole('button', { name: 'Toggle conversations' });
-        await expect(settings.or(menu).first()).toBeVisible();
-        if (!(await settings.isVisible())) await menu.click();
-        await settings.click();
+        await expect(profile.or(menu).first()).toBeVisible();
+        if (!(await profile.isVisible())) await menu.click();
+        await openSettingsDialog(page);
         await page.getByRole('tab', { name: tab, exact: true }).click();
       };
       await show(user(), 'Preferences');

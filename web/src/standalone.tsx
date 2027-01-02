@@ -12,13 +12,14 @@ import { OfflineStart } from './components/pending-messages';
 import { CreateChannelDialog, type NewChannelOptions } from './components/create-channel-dialog';
 import { DMDialog } from './components/dm-dialog';
 import { addActivityArea } from './lib/ui-activity';
+import { ProfileDialogs, type ProfileDialog } from './components/profile-menu';
+import { PersonAvatar } from './components/sender-avatar';
 import { SettingsDialog } from './components/settings-dialog';
 import { SoundToggleButton } from './components/sound-toggle';
 import { getClient } from './client';
 import { availableTeams } from './lib/team-sections';
 import { connectionState, getStores, initApp, loading, setCurrentUsername } from './stores';
 import type { BroadcastMessage, Channel, ChannelTeam } from '@workfort/sharkfin-client';
-import { initialsFor } from './lib/date';
 import { attachmentSummary } from './lib/attachments';
 import { dmPeerName } from './lib/dm';
 import { channelLabelOf } from './lib/channel-tree';
@@ -88,6 +89,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
   /** Where the channel being created goes; null while the dialog is closed. */
   const [newChannel, setNewChannel] = createSignal<{ parent?: Channel; team?: ChannelTeam } | null>(null);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
+  const [profileDialog, setProfileDialog] = createSignal<ProfileDialog>(null);
   const [mobileNavOpen, setMobileNavOpen] = createSignal(false);
   // Only the width to start from: void-sidebar keeps the one the user resizes to.
   const startWidth = loadSidebarWidth();
@@ -277,7 +279,7 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           </void-button>
         </Show>
         <div class="sf-standalone__user">
-          <void-avatar color="auto" color-key={props.identity.username} initials={initialsFor(label())} alt={label()} size="sm" />
+          <PersonAvatar size="sm" username={label()} user={users.users().find((u) => u.username === props.identity.username)} />
           <span class="sf-standalone__username">{label()}</span>
         </div>
         <void-button
@@ -352,6 +354,11 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
             storageActive={channels.activeView?.() === 'storage'}
             onOpenStorage={canHistory() ? () => channels.openStorage?.() : undefined}
             currentUsername={props.identity.username}
+            currentDisplayName={props.identity.display_name}
+            onSetStatus={() => setProfileDialog('status')}
+            onProfilePicture={() => setProfileDialog('picture')}
+            soundEnabled={soundEnabled()}
+            onToggleSound={isAndroidShell() ? undefined : () => toggleSound()}
             onNewDM={() => setDmDialogOpen(true)}
             onNewChannel={() => setNewChannel({})}
             onNewSubChannel={(parent) => setNewChannel({ parent })}
@@ -360,7 +367,6 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
             onOpenSettings={() => setSettingsOpen(true)}
             onMarkAllRead={() => void unread.markAllRead()}
             can={(p) => permissions.can(p)}
-            hideTitle={true}
           />
           <void-sidebar-separator
             title="Drag to resize sidebar (double-click to reset)"
@@ -448,6 +454,17 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
                   : undefined
               }
               currentUsername={props.identity.username}
+              currentDisplayName={props.identity.display_name}
+              onSetStatus={() => {
+                setMobileNavOpen(false);
+                setProfileDialog('status');
+              }}
+              onProfilePicture={() => {
+                setMobileNavOpen(false);
+                setProfileDialog('picture');
+              }}
+              soundEnabled={soundEnabled()}
+              onToggleSound={isAndroidShell() ? undefined : () => toggleSound()}
               onNewDM={() => {
                 setMobileNavOpen(false);
                 setDmDialogOpen(true);
@@ -471,7 +488,6 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
               }}
               onMarkAllRead={() => void unread.markAllRead()}
               can={(p) => permissions.can(p)}
-              hideTitle={true}
             />
           </void-drawer-body>
         </void-drawer>
@@ -490,6 +506,15 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           teams={permissions.can('set_channel_team') ? availableTeams(channels.channels(), channels.myTeams?.()) : []}
           onCreate={handleCreateChannel}
           onClose={() => setNewChannel(null)}
+        />
+        <ProfileDialogs
+          open={profileDialog()}
+          client={getClient()}
+          users={users}
+          username={props.identity.username}
+          displayName={props.identity.display_name}
+          customMedia={customMedia}
+          onClose={() => setProfileDialog(null)}
         />
         <SettingsDialog
           open={settingsOpen()}

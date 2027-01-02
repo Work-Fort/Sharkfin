@@ -387,7 +387,7 @@ export function StoragePage(props: StoragePageProps) {
                       <div class="sf-storage__row" role="row">
                         <span class="sf-storage__name" role="cell">
                           <Show when={row().dm} fallback={<span class="sf-storage__hash" aria-hidden="true">#</span>}>
-                            <void-avatar color="auto" color-key={row().name} initials={initialsFor(row().name)} alt={row().name} size="sm" aria-hidden="true" />
+                            <void-avatar color="auto" initials={initialsFor(row().name)} alt={row().name} size="sm" aria-hidden="true" />
                           </Show>
                           <a
                             title={row().name}

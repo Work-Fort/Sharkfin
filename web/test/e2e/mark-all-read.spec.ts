@@ -1,9 +1,10 @@
 // Shift+Escape marks every channel and DM read (#sharkfin#4366).
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import WebSocket from 'ws';
+import { chooseFromProfileMenu, profileMenuButton } from './profile-menu';
 
 interface Config {
   daemonAddr: string;
@@ -166,12 +167,9 @@ async function serverUnreads(): Promise<number> {
   }
 }
 
-const markButton = (page: import('@playwright/test').Page) =>
-  page.locator('void-button.sf-mark-all-read').filter({ visible: true });
-const tooltipText = (page: import('@playwright/test').Page) =>
-  page.locator('void-tooltip-content').filter({ hasText: 'Mark all as read (Shift+Escape)', visible: true });
+const markItem = (root: Page | Locator) => root.getByRole('menuitem', { name: 'Mark all as read' }).filter({ visible: true });
 
-test('Mark all as read button shows its shortcut, clears badges and then rests caught up', async ({ page }) => {
+test('Mark all as read in the menu shows its shortcut, clears badges and then rests caught up', async ({ page }) => {
   const { daemonAddr, aliceToken } = getConfig();
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
@@ -186,35 +184,20 @@ test('Mark all as read button shows its shortcut, clears badges and then rests c
   await expect(badges(ONE)).toHaveText('2');
   await expect(badges(TWO)).toHaveText('@1');
 
-  const button = markButton(page);
-  await expect(button).toHaveCount(1);
-  await expect(button).not.toHaveAttribute('aria-disabled', 'true');
-  await expect(button).not.toHaveAttribute('title', /.*/);
-
-  await button.hover();
-  const tip = tooltipText(page);
-  await expect(tip).toBeVisible();
-  // Not clipped by the viewport's top or left edge.
-  const box = (await tip.boundingBox())!;
-  expect(box.y).toBeGreaterThanOrEqual(0);
-  expect(box.x).toBeGreaterThanOrEqual(0);
-
-  await button.click();
+  await profileMenuButton(page).click();
+  await expect(markItem(page)).toContainText('Shift+Esc');
+  await expect(markItem(page)).not.toHaveAttribute('disabled', /.*/);
+  await markItem(page).click();
   await expect(badges(ONE)).toHaveCount(0);
   await expect(badges(TWO)).toHaveCount(0);
-  await expect(button).toHaveAttribute('aria-disabled', 'true');
   await expect.poll(serverUnreads).toBe(0);
 
   await page.reload();
   await expect(row(ONE)).toBeVisible();
   await expect(badges(ONE)).toHaveCount(0);
   await expect(badges(TWO)).toHaveCount(0);
-  await expect(markButton(page)).toHaveAttribute('aria-disabled', 'true');
-
-  // Caught up, the hint still shows on hover.
-  await page.mouse.move(0, 400);
-  await markButton(page).hover();
-  await expect(tooltipText(page)).toBeVisible();
+  await profileMenuButton(page).click();
+  await expect(markItem(page)).toHaveAttribute('disabled', /.*/);
   expect(errors).toEqual([]);
 });
 
@@ -234,13 +217,10 @@ test('Mark all as read in the mobile drawer clears badges and keeps the drawer o
   await expect(row(ONE).locator('void-badge')).toHaveText('2');
   await expect(row(TWO).locator('void-badge')).toHaveText('@1');
 
-  const button = drawer.locator('void-button.sf-mark-all-read');
-  await expect(button).toBeVisible();
-  await button.click();
+  await chooseFromProfileMenu(drawer, 'Mark all as read');
 
   await expect(row(ONE).locator('void-badge')).toHaveCount(0);
   await expect(row(TWO).locator('void-badge')).toHaveCount(0);
-  await expect(button).toHaveAttribute('aria-disabled', 'true');
   await expect(row(ONE)).toBeVisible();
   await expect(drawer).toHaveAttribute('open', /.*/);
   await expect.poll(serverUnreads).toBe(0);

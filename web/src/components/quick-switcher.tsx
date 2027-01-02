@@ -245,6 +245,7 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
                       fallback={<span class="sf-channel__hash">#</span>}
                     >
                       <void-avatar
+                        color="auto"
                         class="sf-dm__avatar"
                         color="auto"
                         color-key={item.label}

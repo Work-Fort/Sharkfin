@@ -5,6 +5,7 @@ import { join } from 'path';
 import type { Channel, DM } from '@workfort/sharkfin-client';
 import { installColorHelpers } from './color';
 import { getConfig, openScopeHost } from './scope-host';
+import { profileMenuButton } from './profile-menu';
 
 const COUNT = 200;
 const pad = (i: number) => String(i).padStart(3, '0');
@@ -164,7 +165,7 @@ async function wheelTo(page: Page, over: Locator, target: Locator) {
 /** Where the parts above the list are. */
 const headBoxes = async (sidebar: Locator) =>
   Promise.all(
-    ['void-input', '.sf-mark-all-read', '.sf-sidebar__feed', 'void-tabs-list'].map((s) => shown(sidebar, s).boundingBox()),
+    ['void-input', '.sf-profile__menu', '.sf-sidebar__feed', 'void-tabs-list'].map((s) => shown(sidebar, s).boundingBox()),
   );
 
 async function shoot(page: Page, file: string) {
@@ -386,18 +387,18 @@ test('the phone drawer keeps its one scrollbar', async ({ page }) => {
   expect(await scrollers(row(sidebar, LAST))).toEqual(['void-drawer-body']);
 });
 
-/** How far the Settings button ends from the right edge of the sidebar, where an overlay scrollbar is drawn. */
-const settingsInset = async (sidebar: Locator) => {
+/** How far the menu button ends from the right edge of the sidebar, where an overlay scrollbar is drawn. */
+const menuInset = async (sidebar: Locator) => {
   const [frame, gear] = await Promise.all([
     sidebar.boundingBox(),
-    sidebar.locator('.sf-sidebar__head').getByRole('button', { name: 'Settings', exact: true }).boundingBox(),
+    profileMenuButton(sidebar).boundingBox(),
   ]);
   return frame!.x + frame!.width - (gear!.x + gear!.width);
 };
 /** Wider than WebKitGTK's overlay scrollbar, 12 to 14 px. */
 const SCROLLBAR_CLEARANCE = 18;
 
-test('in Scope the Settings button is clear of an overlay scrollbar', async ({ page }) => {
+test('in Scope the menu button is clear of an overlay scrollbar', async ({ page }) => {
   await addLongLists(page);
   await openScopeHost(page);
   const sidebar = shown(page, '#sidebar .sf-sidebar');
@@ -405,14 +406,14 @@ test('in Scope the Settings button is clear of an overlay scrollbar', async ({ p
   // The list opened at the current channel; back up to the buttons.
   await page.locator('#sidebar').evaluate((el) => (el.scrollTop = 0));
   await shoot(page, 'scope-head');
-  expect(await settingsInset(sidebar)).toBeGreaterThanOrEqual(SCROLLBAR_CLEARANCE);
+  expect(await menuInset(sidebar)).toBeGreaterThanOrEqual(SCROLLBAR_CLEARANCE);
 });
 
-test('standalone the Settings button is clear of an overlay scrollbar', async ({ page }) => {
+test('standalone the menu button is clear of an overlay scrollbar', async ({ page }) => {
   await addLongLists(page);
   await openStandalone(page);
   await shoot(page, 'standalone-head');
-  expect(await settingsInset(sidebarOf(page))).toBeGreaterThanOrEqual(SCROLLBAR_CLEARANCE);
+  expect(await menuInset(sidebarOf(page))).toBeGreaterThanOrEqual(SCROLLBAR_CLEARANCE);
 });
 
 /** The Stats and Storage items cover the rows scrolled below them, in the color of what the sidebar lies on. */

@@ -4,6 +4,7 @@ import { readFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import WebSocket from 'ws';
+import { chooseFromProfileMenu } from './profile-menu';
 
 interface Config {
   daemonAddr: string;
@@ -104,7 +105,7 @@ test('Mark all as read in one session clears every badge and the title count in 
       await expect(page).toHaveTitle(/^\(@1\) /);
     }
 
-    await a.page.locator('void-button.sf-mark-all-read').filter({ visible: true }).click();
+    await chooseFromProfileMenu(a.page, 'Mark all as read');
     await expect(badge(a.page, ONE)).toHaveCount(0);
 
     // No reload, focus or visibility change in B.

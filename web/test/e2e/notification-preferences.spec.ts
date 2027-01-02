@@ -3,11 +3,12 @@ import { test, expect, type Page } from '@playwright/test';
 import { getConfig, openScopeHost } from './scope-host';
 import { chimes, installChimeCounter } from './chime-counter';
 import { archiveChannel, channelWith, request } from './image-viewer';
+import { openSettings } from './profile-menu';
 
 const token = () => getConfig().notifTokens[test.info().project.name]!;
 
 async function openNotifications(page: Page) {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openSettings(page);
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   // The parts are slotted into the dialog, so they are found from its host.

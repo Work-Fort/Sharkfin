@@ -5,6 +5,7 @@ import { ChannelSidebar } from './components/sidebar';
 import { SidebarShapes } from './components/loading-shapes';
 import { CreateChannelDialog, type NewChannelOptions } from './components/create-channel-dialog';
 import { DMDialog } from './components/dm-dialog';
+import { ProfileDialogs, type ProfileDialog } from './components/profile-menu';
 import { SettingsDialog } from './components/settings-dialog';
 import { connectionState, getStores, loading, setCurrentUsername } from './stores';
 import type { Channel, ChannelTeam, UnreadCount } from '@workfort/sharkfin-client';
@@ -129,6 +130,8 @@ function SidebarLoaded() {
   const [newChannel, setNewChannel] = createSignal<{ parent?: Channel; team?: ChannelTeam } | null>(null);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
 
+  const [profileDialog, setProfileDialog] = createSignal<ProfileDialog>(null);
+
   const newChannelMounted = onceOpen(() => newChannel() !== null);
   const dmDialogMounted = onceOpen(dmDialogOpen);
   const settingsMounted = onceOpen(settingsOpen);
@@ -169,6 +172,8 @@ function SidebarLoaded() {
         storageActive={channels.activeView?.() === 'storage'}
         onOpenStorage={canHistory() ? () => channels.openStorage?.() : undefined}
         currentUsername={username()}
+        onSetStatus={() => setProfileDialog('status')}
+        onProfilePicture={() => setProfileDialog('picture')}
         onNewDM={() => setDmDialogOpen(true)}
         onNewChannel={() => setNewChannel({})}
         onNewSubChannel={(parent) => setNewChannel({ parent })}
@@ -200,6 +205,14 @@ function SidebarLoaded() {
           onClose={() => setDmDialogOpen(false)}
         />
       </Show>
+      <ProfileDialogs
+        open={profileDialog()}
+        client={getClient()}
+        users={users}
+        username={username()}
+        customMedia={customMedia}
+        onClose={() => setProfileDialog(null)}
+      />
       <Show when={settingsMounted()}>
         <SettingsDialog
           open={settingsOpen()}

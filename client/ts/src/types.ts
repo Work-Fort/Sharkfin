@@ -169,6 +169,37 @@ export interface User {
   avatarRef?: string;
   /** Where the avatar is, which needs the caller's session with the daemon. Set by the client from `avatarRef`. */
   avatarUrl?: string;
+  /** What the user says they are doing; unset when they say nothing, or it has expired. */
+  status?: UserStatus;
+}
+
+/** A status a user set. It has a text, an emoji, or both. */
+export interface UserStatus {
+  text: string;
+  /** A Unicode emoji. Not together with `customEmojiId`. */
+  emoji?: string;
+  /** ID of a custom emoji. Unset when it was retired or the caller may not see it. */
+  customEmojiId?: string;
+  /** Where the picture of `customEmojiId` is, and its first frame. Set by the client. */
+  customEmojiUrl?: string;
+  customEmojiStillUrl?: string;
+  /** When the status goes away by itself, RFC 3339. */
+  expiresAt?: string;
+}
+
+/** The caller's own status, and whether others see them as offline. */
+export interface MyStatus {
+  status?: UserStatus;
+  appearOffline: boolean;
+}
+
+/** What to set the caller's status to. Without `appearOffline`, that stays as it is. */
+export interface SetMyStatusOptions {
+  text?: string;
+  emoji?: string;
+  customEmojiId?: string;
+  expiresAt?: Date;
+  appearOffline?: boolean;
 }
 
 /** An agent that people's posts in a channel wake while it is offline. */
@@ -1066,8 +1097,8 @@ export interface UserUpdated {
   metadata: UserMetadata | null;
 }
 
-/** Payload of a user_profile.updated broadcast. Without an avatar, the user has none now. */
-export type UserProfileUpdated = Pick<User, "username" | "avatarRef" | "avatarUrl">;
+/** Payload of a user_profile.updated broadcast. Without an avatar or a status, the user has none now. */
+export type UserProfileUpdated = Pick<User, "username" | "avatarRef" | "avatarUrl" | "status">;
 
 /** Alias of PresenceUpdate. */
 export type PresenceEvent = PresenceUpdate;

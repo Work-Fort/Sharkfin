@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Show, createMemo, createSignal } from 'solid-js';
-import type { NotifyLevel } from '@workfort/sharkfin-client';
-import { initialsFor } from '../lib/date';
+import type { NotifyLevel, User } from '@workfort/sharkfin-client';
 import { NotifyMenu } from './notify-menu';
+import { PersonAvatar } from './sender-avatar';
+import { StatusGlyph } from './status-emoji';
+import { UserHoverCard } from './user-card';
 import { StarButton } from './star-button';
 import { voidEvents } from '../lib/void-events';
 
@@ -17,6 +19,8 @@ interface ChannelHeaderProps {
   isDM?: boolean;
   archived?: boolean;
   presenceStatus?: 'online' | 'away' | 'offline';
+  /** The other person in a DM. */
+  dmUser?: User;
   notifyLevel?: NotifyLevel;
   notifyCritical?: boolean;
   starred?: boolean;
@@ -156,18 +160,38 @@ export function ChannelHeader(props: ChannelHeaderProps) {
             </>
           }
         >
-          <void-avatar
-            class="sf-dm__avatar"
-            size="sm"
-            color="auto"
-            color-key={titleLabel()}
-            initials={initialsFor(titleLabel())}
-            alt={titleLabel()}
+          <UserHoverCard
+            username={titleLabel()}
+            user={props.dmUser}
+            trigger={(describedBy) => (
+              <PersonAvatar
+                class="sf-dm__avatar"
+                size="sm"
+                username={titleLabel()}
+                user={props.dmUser}
+                status={props.presenceStatus}
+                tabindex={0}
+                aria-describedby={describedBy()}
+              />
+            )}
           />
-          <span class="sf-main__channel-name" title={titleLabel()}>{titleLabel()}</span>
-          <Show when={props.presenceStatus}>
-            {(status) => <void-status-dot status={status()} />}
-          </Show>
+          <div class="sf-main__who">
+            <UserHoverCard
+              username={titleLabel()}
+              user={props.dmUser}
+              trigger={() => <span class="sf-main__channel-name">{titleLabel()}</span>}
+            />
+            <Show when={props.dmUser?.status}>
+              {(status) => (
+                <span class="sf-main__status" title={status().text}>
+                  <span class="sf-status-emoji">
+                    <StatusGlyph status={status()} />
+                  </span>{' '}
+                  {status().text}
+                </span>
+              )}
+            </Show>
+          </div>
         </Show>
         {/* Archived conversations can only be unstarred. */}
         <Show when={props.onToggleStar && (!props.archived || props.starred)}>

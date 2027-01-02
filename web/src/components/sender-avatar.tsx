@@ -8,36 +8,58 @@ export function senderName(username: string, type?: string, user?: User): string
   return (isBotType(type) && user?.displayName) || username;
 }
 
-interface SenderAvatarProps {
+/** The name a person's picture stands for: their display name, which also gives the color behind their initials. */
+export function personName(username: string, user?: User): string {
+  return user?.displayName || username;
+}
+
+interface PersonAvatarProps {
   username: string;
-  type?: string;
-  /** Live record from the users store; undefined when the sender is not listed. */
   user?: User;
   size: 'sm' | 'md' | 'lg';
-  /** '' where the name is beside it. Default: the username. */
-  alt?: string;
+  /** Draws the presence dot. */
+  status?: 'online' | 'away' | 'offline';
   class?: string;
   tabindex?: number;
   'aria-describedby'?: string;
   'aria-hidden'?: 'true';
 }
 
+/** Someone's picture, or their initials on the color of their name, which is the same in every app. */
+export function PersonAvatar(props: PersonAvatarProps) {
+  const name = () => personName(props.username, props.user);
+  return (
+    <void-avatar
+      class={props.class}
+      color="auto"
+      src={props.user?.avatarUrl ?? ''}
+      initials={initialsFor(name())}
+      alt={name()}
+      status={props.status}
+      size={props.size}
+      tabindex={props.tabindex}
+      aria-describedby={props['aria-describedby']}
+      aria-hidden={props['aria-hidden']}
+    />
+  );
+}
+
+interface SenderAvatarProps extends PersonAvatarProps {
+  type?: string;
+}
+
 /**
- * Who sent something: the initials of the name shown, in a circle, or the icon a service uploaded as its avatar, in a rounded square.
- * The colour comes from the username, never from the name shown: it is the same with and without `alt`, in every app, and
- * stays when somebody changes their display name.
+ * Who sent something: as PersonAvatar, but the icon a service uploaded is in a rounded square.
  * When the icon doesn't load, void-avatar drops `src`, which brings the circle and the initials back.
  */
 export function SenderAvatar(props: SenderAvatarProps) {
   return (
-    <void-avatar
-      class={`sf-sender-avatar${props.class ? ` ${props.class}` : ''}`}
-      src={(isBotType(props.type) && props.user?.avatarUrl) || ''}
-      color="auto"
-      color-key={props.username}
-      initials={initialsFor(senderName(props.username, props.type, props.user))}
-      alt={props.alt ?? props.username}
+    <PersonAvatar
+      class={`sf-sender-avatar${isBotType(props.type) ? ' sf-sender-avatar--service' : ''}${props.class ? ` ${props.class}` : ''}`}
+      username={props.username}
+      user={props.user}
       size={props.size}
+      status={props.status}
       tabindex={props.tabindex}
       aria-describedby={props['aria-describedby']}
       aria-hidden={props['aria-hidden']}

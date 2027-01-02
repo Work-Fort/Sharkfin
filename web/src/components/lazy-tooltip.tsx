@@ -8,6 +8,8 @@ interface LazyTooltipProps {
   ready: boolean;
   /** Empty: no tooltip. */
   text: string;
+  /** A second line. */
+  detail?: string;
   class?: string;
   /** The one element the tooltip is for. */
   children: JSX.Element;
@@ -22,7 +24,12 @@ export function LazyTooltip(props: LazyTooltipProps) {
     <Show when={props.ready && props.text} fallback={<span class="sf-lazy-trigger" ref={hover.bare}>{trigger}</span>}>
       <void-tooltip side="top" align="center" class={props.class} ref={hover.mounted}>
         <void-tooltip-trigger>{trigger}</void-tooltip-trigger>
-        <void-tooltip-content>{props.text}</void-tooltip-content>
+        <void-tooltip-content>
+          {props.text}
+          <Show when={props.detail}>
+            <div class="sf-tooltip__detail">{props.detail}</div>
+          </Show>
+        </void-tooltip-content>
       </void-tooltip>
     </Show>
   );

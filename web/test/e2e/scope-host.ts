@@ -37,6 +37,7 @@ interface Config {
   /** Per browser, one agent for each attempt of the spec, none of whom has connected before. */
   newcomerTokens: Record<string, string[]>;
   serviceTokens: Record<string, { icon: string; plain: string; reader: string }>;
+  profileTokens: Record<string, { me: string; peer: string }>;
 }
 
 const FORT = 'home';

@@ -7,6 +7,7 @@ import { join } from 'path';
 import { archiveChannel, channelWith } from './image-viewer';
 import { routeUntilClosed } from './route';
 import { getConfig } from './scope-host';
+import { profileMenuButton } from './profile-menu';
 
 /** Set to a directory to save a picture of the sidebar with a hovered row, in both color schemes. */
 const SHOTS = process.env.SIDEBAR_SHOTS;
@@ -23,7 +24,7 @@ test.afterAll(async () => {
 const sidebar = (page: Page) => page.locator('.sf-standalone__sidebar');
 const separator = (page: Page) => page.getByRole('separator', { name: 'Resize sidebar' });
 const row = (page: Page) => sidebar(page).locator(`[data-channel="${channel}"]`).filter({ visible: true }).first();
-const settings = (page: Page) => sidebar(page).getByRole('button', { name: 'Settings', exact: true });
+const settings = (page: Page) => profileMenuButton(sidebar(page));
 
 const COARSE = /\(\s*any-pointer\s*:\s*coarse\s*\)/g;
 

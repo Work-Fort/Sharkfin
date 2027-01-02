@@ -2,12 +2,13 @@
 import { test, expect, type Page } from '@playwright/test';
 import { getConfig, openScopeHost } from './scope-host';
 import { archiveChannel, request } from './image-viewer';
+import { openSettings } from './profile-menu';
 
 const SHOTS = process.env.NOTIFY_SHOTS_DIR;
 const token = () => getConfig().notifTokens[test.info().project.name]!;
 
 async function openNotifications(page: Page) {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openSettings(page);
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   await page.locator('void-dialog[aria-label="Settings"]').getByRole('tab', { name: 'Notifications' }).click();

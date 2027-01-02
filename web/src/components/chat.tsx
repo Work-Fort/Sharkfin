@@ -912,10 +912,11 @@ function ChatContent(props: { route?: string; username?: string }) {
     const dm = activeDMObj();
     return dm ? dmPeerName(dm, activeUsername()) : '';
   });
+  const usersByName = createMemo(() => new Map(users.users().map((u) => [u.username, u])));
   const activeDMPresence = createMemo(() => {
     const peer = activeDMPeer();
     if (!peer) return undefined;
-    return userPresenceStatus(users.users().find((u) => u.username === peer));
+    return userPresenceStatus(usersByName().get(peer));
   });
   // Role handles (@sharkfin etc.) for autocomplete and mention highlighting.
   // Use the first-class handle store when available (refreshed on handle.changed,
@@ -951,7 +952,6 @@ function ChatContent(props: { route?: string; username?: string }) {
   const knownUsers = createMemo(
     () => new Set([...users.users().map((u) => u.username), ...handles().map((h) => h.slug)]),
   );
-  const usersByName = createMemo(() => new Map(users.users().map((u) => [u.username, u])));
   const knownChannels = createMemo(() => new Set(channels.channels().map((c) => c.name)));
   const channelLabels = createMemo(() => new Map(channels.channels().map((c) => [c.name, channelLabel(c)])));
   const activeLabel = () => {
@@ -1249,6 +1249,7 @@ function ChatContent(props: { route?: string; username?: string }) {
               name={channels.activeChannel()}
               displayName={isActiveDM() ? activeDMPeer() : activeLabel()}
               presenceStatus={isActiveDM() ? activeDMPresence() : undefined}
+              dmUser={isActiveDM() ? usersByName().get(activeDMPeer()) : undefined}
               isPublic={activeChannelObj()?.public ?? true}
               isDM={isActiveDM()}
               archived={isArchivedChannel()}

@@ -193,8 +193,7 @@ describe('ChannelHeader', () => {
     const avatar = el.querySelector('void-avatar') as any;
     expect(avatar).toBeTruthy();
     expect(avatar.alt ?? avatar.getAttribute('alt')).toBe('bob');
-    const dot = el.querySelector('void-status-dot') as any;
-    expect(dot?.status ?? dot?.getAttribute('status')).toBe('online');
+    expect(avatar.status ?? avatar.getAttribute('status')).toBe('online');
   });
 
   it('offers the notification levels and critical alerts of a channel', () => {
