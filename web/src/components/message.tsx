@@ -20,7 +20,6 @@ import {
   formatLocalizedTimestamp,
   formatTime,
   formatTimestampTooltip,
-  initialsFor,
 } from '../lib/date';
 import { buildMessagePermalink, formatReplyReference, parseReplyTo, repliesGoElsewhere, type DeepLinkTarget } from '../lib/deeplink';
 import { BROADCAST_MENTIONS, bodyMentionsUser, parseMessageSegments, sameSegments } from '../lib/mentions';
@@ -40,6 +39,7 @@ import type { LiveDesignStore } from '../stores/live-designs';
 import { announcedDesign } from '../lib/live-design';
 import { LiveDesignCard } from './live-design-card';
 import { QuestionCard } from './question-card';
+import { SenderAvatar, senderName } from './sender-avatar';
 import { AgentCard } from './agent-card';
 import { cardActionMark, cardClosed, cardFor, cardMarkLabel, cardReaders, cardUpdatedAt, stripCardRef } from '../lib/card-action';
 import { CardRevision } from './card-revision';
@@ -291,6 +291,7 @@ export function Message(props: MessageProps) {
       />
     </>
   );
+  const viewerSender = () => ({ name: props.from, type: props.fromType, user: props.sender, sentAt: props.sentAt });
   const marked = createMemo(() => markEmojis(props.body, emojiSpans()));
   const question = createMemo(() => parseQuestion(props.metadata));
   const commandCard = createMemo(() => parseCommandCard(props.metadata));
@@ -539,10 +540,11 @@ export function Message(props: MessageProps) {
                 agentControl={props.agentControl}
                 messageId={props.messageId}
                 trigger={(describedBy) => (
-                  <void-avatar
+                  <SenderAvatar
                     class="sf-msg__avatar"
-                    initials={initialsFor(props.from)}
-                    alt={props.from}
+                    username={props.from}
+                    type={props.fromType}
+                    user={props.sender}
                     size="md"
                     tabindex={0}
                     aria-describedby={describedBy()}
@@ -567,7 +569,7 @@ export function Message(props: MessageProps) {
               recordedMetadata={props.senderMetadata}
               agentControl={props.agentControl}
               messageId={props.messageId}
-              trigger={() => <span class="sf-msg__author">{props.from}</span>}
+              trigger={() => <span class="sf-msg__author">{senderName(props.from, props.fromType, props.sender)}</span>}
             />
             <IdentityBadge type={props.fromType} />
             {renderChannelTag()}
@@ -638,7 +640,7 @@ export function Message(props: MessageProps) {
                       attachments={props.attachments}
                       refreshLink={props.refreshLink}
                       group={`message-${props.messageId ?? fallbackKey}`}
-                      sender={{ name: props.from, type: props.fromType, sentAt: props.sentAt }}
+                      sender={viewerSender()}
                       channel={props.channel}
                       seq={props.messageSeq ?? props.messageId}
                       senderName={props.from}
@@ -699,7 +701,7 @@ export function Message(props: MessageProps) {
                   attachments={props.attachments}
                   refreshLink={props.refreshLink}
                   group={`message-${props.messageId ?? fallbackKey}`}
-                  sender={{ name: props.from, type: props.fromType, sentAt: props.sentAt }}
+                  sender={viewerSender()}
                   onAnswer={props.onAnswer}
                   renderText={renderRichText}
                   renderCode={renderEntityCode}
@@ -736,7 +738,7 @@ export function Message(props: MessageProps) {
             group={`message-${props.messageId ?? fallbackKey}`}
             refreshLink={props.refreshLink}
             shares={props.shares}
-            sender={{ name: props.from, type: props.fromType, sentAt: props.sentAt }}
+            sender={viewerSender()}
             caption={alert() ? undefined : props.body}
             renderText={renderRichText}
             renderCode={renderEntityCode}

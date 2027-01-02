@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Show, createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
-import type { Message } from '@workfort/sharkfin-client';
-import { formatFullTimestamp, initialsFor } from '../lib/date';
+import type { Message, User } from '@workfort/sharkfin-client';
+import { formatFullTimestamp } from '../lib/date';
 import { buildMessagePermalink, formatMessageReference } from '../lib/deeplink';
 import { IdentityBadge } from './identity-badge';
+import { SenderAvatar } from './sender-avatar';
 import { CustomEmoji } from './custom-emoji';
 import { voidEvents } from '../lib/void-events';
 
@@ -11,6 +12,8 @@ interface MessageInfoPanelProps {
   channel: string;
   /** Live message from the store; undefined once it is no longer loaded. */
   message?: Message;
+  /** Live record of who sent it, if listed. */
+  sender?: User;
   currentUsername?: string;
   onClose: () => void;
 }
@@ -51,7 +54,7 @@ export function MessageInfoPanel(props: MessageInfoPanelProps) {
         fallback={<div class="sf-msg-info__empty sf-muted">This message is no longer loaded.</div>}
       >
         {(msg) => (
-          <MessageInfoDetails channel={props.channel} message={msg()} currentUsername={props.currentUsername} />
+          <MessageInfoDetails channel={props.channel} message={msg()} sender={props.sender} currentUsername={props.currentUsername} />
         )}
       </Show>
     </aside>
@@ -61,6 +64,7 @@ export function MessageInfoPanel(props: MessageInfoPanelProps) {
 interface MessageInfoDetailsProps {
   channel: string;
   message: Message;
+  sender?: User;
   currentUsername?: string;
 }
 
@@ -100,7 +104,7 @@ export function MessageInfoDetails(props: MessageInfoDetailsProps) {
       <section class="sf-msg-info__section" aria-label="Sender">
         <h3 class="sf-msg-info__label">From</h3>
         <div class="sf-msg-info__sender">
-          <void-avatar size="sm" initials={initialsFor(props.message.from)} alt={props.message.from} />
+          <SenderAvatar size="sm" username={props.message.from} type={props.message.fromType} user={props.sender} />
           <span class="sf-msg-info__sender-name">{props.message.from}</span>
           <IdentityBadge type={props.message.fromType} showUsers />
         </div>

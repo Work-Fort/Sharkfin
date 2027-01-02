@@ -9,6 +9,7 @@ export type {
   User,
   UserMetadata,
   UserUpdated,
+  UserProfileUpdated,
   Channel,
   ChannelNotify,
   NotifyLevel,

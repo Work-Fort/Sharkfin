@@ -2,13 +2,14 @@
 import { For, Show, createMemo, createSignal, createUniqueId } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Handle, User, UserMetadata } from '@workfort/sharkfin-client';
-import { formatFullTimestamp, formatLocalizedTimestamp, initialsFor } from '../lib/date';
+import { formatFullTimestamp, formatLocalizedTimestamp } from '../lib/date';
 import { userPresenceStatus } from '../lib/dm';
 import { presenceLabel, runtimeDetails } from '../lib/user-card';
 import { holdStateLabel, holdTargetOf, isOpenHold } from '../lib/holds';
 import type { HoldStore } from '../stores/holds';
 import { AgentHold } from './agent-hold';
 import { IdentityBadge } from './identity-badge';
+import { SenderAvatar } from './sender-avatar';
 import { carryHover } from '../lib/carry-hover';
 import { domEvent, voidEvents } from '../lib/void-events';
 
@@ -47,7 +48,7 @@ export function UserCard(props: UserCardProps) {
   return (
     <div class="sf-user-card">
       <div class="sf-user-card__head">
-        <void-avatar size="sm" initials={initialsFor(props.username)} alt="" aria-hidden="true" />
+        <SenderAvatar size="sm" username={props.username} type={type()} user={props.user} alt="" aria-hidden="true" />
         <span class="sf-user-card__name">{props.username}</span>
         <IdentityBadge type={type()} showUsers />
       </div>

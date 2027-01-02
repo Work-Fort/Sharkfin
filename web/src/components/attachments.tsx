@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal, flush, onCleanup, onSettled, untrack, type Accessor } from 'solid-js';
 import { Dynamic, type JSX } from '@solidjs/web';
-import type { Attachment, AttachmentDisposition, AttachmentUrl } from '@workfort/sharkfin-client';
+import type { Attachment, AttachmentDisposition, AttachmentUrl, User } from '@workfort/sharkfin-client';
 import { REMOVED_TEXT, attachmentKind, isLinkExpired, needsFullPreload } from '../lib/attachments';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { viewableKind, type DocumentKind } from '../lib/documents';
-import { formatDateLabel, formatFullTimestamp, formatTime, initialsFor } from '../lib/date';
+import { formatDateLabel, formatFullTimestamp, formatTime } from '../lib/date';
 import { flattenBlocks, parseMarkdown } from '../lib/markdown';
 import { trackPlayer } from '../lib/media-remote';
 import { modelPicture } from '../lib/model-pictures';
@@ -15,6 +15,7 @@ import { prefersNativeVideoFullscreen, redirectVideoFullscreen, videoControlsLis
 import { domEvent, voidEvents } from '../lib/void-events';
 import type { AttachmentShares } from '../stores/attachment-shares';
 import { IdentityBadge } from './identity-badge';
+import { SenderAvatar, senderName } from './sender-avatar';
 import { inertRichText } from './inert-rich-text';
 import { InlineNodes, type RenderCode, type RenderText } from './markdown-content';
 
@@ -806,6 +807,8 @@ function MediaFailed(props: FileProps & { kind: keyof typeof FAILED_TEXT; onRetr
 export interface ViewerSender {
   name: string;
   type?: string;
+  /** Live record from the users store, if listed. */
+  user?: User;
   sentAt: string;
 }
 
@@ -838,10 +841,10 @@ export function ViewerHeader(props: {
   return (
     <Dynamic component={`void-${props.part ?? 'image'}-header`} class="sf-viewer-header">
       {/* The name beside it says who it is. */}
-      <void-avatar initials={initialsFor(props.sender.name)} size="lg" aria-hidden="true" />
+      <SenderAvatar username={props.sender.name} type={props.sender.type} user={props.sender.user} size="lg" aria-hidden="true" />
       <span class="sf-viewer-header__who">
         <span class="sf-viewer-header__name">
-          <span class="sf-viewer-header__author">{props.sender.name}</span>
+          <span class="sf-viewer-header__author">{senderName(props.sender.name, props.sender.type, props.sender.user)}</span>
           <IdentityBadge type={props.sender.type} />
         </span>
         <time class="sf-viewer-header__time" datetime={props.sender.sentAt}>

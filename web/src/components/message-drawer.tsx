@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Show, createEffect, createMemo, createSignal, flush, onCleanup } from 'solid-js';
-import type { Message, ReactionSelector } from '@workfort/sharkfin-client';
+import type { Message, ReactionSelector, User } from '@workfort/sharkfin-client';
 import { attachmentSummary } from '../lib/attachments';
-import { formatTime, initialsFor } from '../lib/date';
+import { formatTime } from '../lib/date';
 import { buildMessagePermalink, formatReplyReference, parseReplyTo, repliesGoElsewhere, type DeepLinkTarget } from '../lib/deeplink';
 import { flattenBlocks, flattenInlines, parseMarkdown } from '../lib/markdown';
 import { QUICK_REACTIONS } from '../lib/reactions';
@@ -10,12 +10,15 @@ import { voidEvents } from '../lib/void-events';
 import type { CustomMediaStore } from '../stores/custom-media';
 import { EmojiPicker, pickedSelector } from './custom-picker';
 import { MessageInfoDetails } from './message-info-panel';
+import { SenderAvatar, senderName } from './sender-avatar';
 import { TablerIcon, type TablerIconName } from './tabler-icon';
 
 interface MessageDrawerProps {
   open: boolean;
   /** The message pressed. Stays set while the drawer slides out. */
   message?: Message;
+  /** Live record of who sent it, if listed. */
+  sender?: User;
   /** The channel the message is in. */
   channel?: string;
   currentUsername?: string;
@@ -138,10 +141,10 @@ export function MessageDrawer(props: MessageDrawerProps) {
   const panel = (msg: () => Message) => (
     <>
       <div class="sf-msg-drawer__preview">
-        <void-avatar size="sm" initials={initialsFor(msg().from)} alt="" />
+        <SenderAvatar size="sm" username={msg().from} type={msg().fromType} user={props.sender} alt="" />
         <div class="sf-msg-drawer__preview-text">
           <div class="sf-msg-drawer__preview-head">
-            <span class="sf-msg-drawer__from">{msg().from}</span>
+            <span class="sf-msg-drawer__from">{senderName(msg().from, msg().fromType, props.sender)}</span>
             <time class="sf-msg-drawer__time" datetime={msg().sentAt}>
               {formatTime(msg().sentAt)}
             </time>
@@ -277,7 +280,7 @@ export function MessageDrawer(props: MessageDrawerProps) {
                 />
               </Show>
               <Show when={view() === 'info'}>
-                <MessageInfoDetails channel={props.channel ?? ''} message={msg()} currentUsername={props.currentUsername} />
+                <MessageInfoDetails channel={props.channel ?? ''} message={msg()} sender={props.sender} currentUsername={props.currentUsername} />
               </Show>
             </>
           )}

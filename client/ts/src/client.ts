@@ -11,6 +11,7 @@ import type {
   User,
   UserMetadata,
   UserUpdated,
+  UserProfileUpdated,
   Channel,
   ChannelNotify,
   NotifyLevel,
@@ -448,6 +449,11 @@ export class SharkfinClient extends Emitter {
           case "user.updated":
             this.emit("user.updated", toCamel<UserUpdated>(env.d));
             break;
+          case "user_profile.updated": {
+            const { username, avatar_ref } = env.d as { username: string; avatar_ref?: string };
+            this.emit("user_profile.updated", { username, ...this.avatar(avatar_ref) } satisfies UserProfileUpdated);
+            break;
+          }
           case "reaction.added":
           case "reaction.removed":
             this.emit(env.type, this.toReaction<ReactionEvent>(env.d));
@@ -591,6 +597,10 @@ export class SharkfinClient extends Emitter {
       ...(raw.media_url ? { mediaUrl: resolveUrl(this.baseUrl, raw.media_url) } : {}),
       ...(raw.still_url ? { stillUrl: resolveUrl(this.baseUrl, raw.still_url) } : {}),
     };
+  }
+
+  private avatar(ref?: string): Pick<User, "avatarRef" | "avatarUrl"> {
+    return ref ? { avatarRef: ref, avatarUrl: resolveUrl(this.baseUrl, `/api/v1/avatars/${encodeURIComponent(ref)}`) } : {};
   }
 
   private toCustomRef(raw: any): CustomMediaRef {
@@ -845,7 +855,7 @@ export class SharkfinClient extends Emitter {
 
   async users(): Promise<User[]> {
     const data = (await this.request("user_list")) as { users: unknown[] };
-    return toCamelArray<User>(data.users);
+    return toCamelArray<User>(data.users).map((u) => ({ ...u, ...this.avatar(u.avatarRef) }));
   }
 
   // --- Channels ---
