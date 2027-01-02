@@ -49,7 +49,22 @@ async function readAxes(page: Page, days: number): Promise<Axes[]> {
         const drawn = (axis: string) =>
           [...svg.querySelectorAll(`[class$="-${axis}-axis"] text`)]
             .filter((t) => getComputedStyle(t).display !== 'none')
-            .map((t) => ({ text: t.textContent!, box: t.getBoundingClientRect(), size: parseFloat(getComputedStyle(t).fontSize) }));
+            .map((t) => {
+              // Dates that don't fit side by side are slanted: then their boxes overlap where the labels don't.
+              const at = (t as SVGTextElement).getScreenCTM()!;
+              const own = (t as SVGTextElement).getBBox();
+              const end = new DOMPoint(own.x + own.width, own.y + own.height / 2).matrixTransform(at);
+              return {
+                text: t.textContent!,
+                box: t.getBoundingClientRect(),
+                size: parseFloat(getComputedStyle(t).fontSize),
+                slant: Math.abs(Math.sin(Math.atan2(at.b, at.a))),
+                end: end.x,
+                height: own.height,
+              };
+            });
+        type Label = ReturnType<typeof drawn>[number];
+        const touch = (a: Label, b: Label) => (b.slant > 0.01 ? (b.end - a.end) * b.slant < b.height : b.box.left < a.box.right);
         const x = drawn('x');
         const y = drawn('y');
         const left = Math.max(box.left, card.left) - 0.5;
@@ -61,7 +76,7 @@ async function readAxes(page: Page, days: number): Promise<Axes[]> {
           fontSize: Math.min(...[...x, ...y].map((l) => l.size * Math.min(scaleX, scaleY))),
           xLabels: x.map((l) => l.text),
           yLabels: y.map((l) => l.text),
-          overlaps: x.slice(1).flatMap((l, i) => (l.box.left < x[i]!.box.right ? [`${x[i]!.text} / ${l.text}`] : [])),
+          overlaps: x.slice(1).flatMap((l, i) => (touch(x[i]!, l) ? [`${x[i]!.text} / ${l.text}`] : [])),
           clipped: [...x, ...y].filter((l) => l.box.left < left || l.box.right > right).map((l) => l.text),
         };
       }),
@@ -82,11 +97,11 @@ async function showRange(page: Page, days: number) {
   await page.getByRole('radio', { name: `${days} days` }).click();
 }
 
-/** The caption size of the theme (`--void-text-xs`), in pixels. */
+/** The theme's size for the names along an axis (`--void-text-2xs`), in pixels. */
 const captionSize = (page: Page) =>
   page.evaluate(() => {
     const probe = document.createElement('span');
-    probe.style.fontSize = 'var(--void-text-xs)';
+    probe.style.fontSize = 'var(--void-text-2xs)';
     document.body.append(probe);
     const size = parseFloat(getComputedStyle(probe).fontSize);
     probe.remove();

@@ -2,10 +2,6 @@ packages:
   - 'client/ts'
   - 'web'
 
-peerDependencyRules:
-  allowedVersions:
-    '@voidable/a2ui@0.83.0>@voidable/ui': '0.82.1'
-
 # pnpm refuses versions published less than a day ago. Our own packages are used on the day of their release.
 minimumReleaseAgeExclude:
   - '@workfort/*'

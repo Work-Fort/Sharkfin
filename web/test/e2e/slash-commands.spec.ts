@@ -489,7 +489,8 @@ test.describe('/quotas window names and resets', () => {
           expect(b.x + b.width).toBeLessThanOrEqual(frame.x + frame.width);
         }
         for (const el of await card.locator('.sf-meters__label, .sf-meters__resets').all()) {
-          expect((await el.boundingBox())!.height).toBeLessThan(24);
+          const lines = await el.evaluate((node) => node.getBoundingClientRect().height / parseFloat(getComputedStyle(node).lineHeight));
+          expect(lines).toBeLessThan(1.5);
         }
       });
     }

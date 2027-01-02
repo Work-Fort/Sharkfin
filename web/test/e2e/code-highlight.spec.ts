@@ -249,3 +249,18 @@ test('code and diffs fit a phone', async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await shoot(page, 'highlight-phone');
 });
+
+test('ligatures are off in messages, and a switch turns them on', async ({ page }) => {
+  const { adminToken } = getConfig();
+  const body = 'Signs: a != b => c, and `a != b => c`\n\n' + fence('js', 'if (a !== b && b >= c) run(() => a);') + '\n\n' + fence('diff', '--- a/x.js\n+++ b/x.js\n@@ -1 +1 @@\n-a != b\n+a !== b');
+  await request('send_message', { channel, body }, adminToken);
+  await open(page, channel);
+  const msg = row(page, 'Signs:');
+  const texts = [msg.locator('p').first(), msg.locator('p code').first(), msg.locator('void-code pre > code'), msg.locator('void-diff-line[kind="add"]')];
+  const ligatures = (el: Locator) => el.evaluate((node) => getComputedStyle(node).fontVariantLigatures);
+  for (const text of texts) await expect.poll(() => ligatures(text)).toBe('none');
+  await shoot(page, 'ligatures-off');
+  await page.evaluate(() => document.documentElement.setAttribute('data-void-ligatures', 'on'));
+  for (const text of texts) await expect.poll(() => ligatures(text)).toBe('normal');
+  await shoot(page, 'ligatures-on');
+});

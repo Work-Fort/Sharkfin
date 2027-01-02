@@ -295,9 +295,14 @@ test('pictures: each option shows its image; opening it never chooses', async ({
   // As dark behind it as a message's gallery: the conversation doesn't read through.
   const scrim = await page.evaluate(() => {
     const el = document.querySelector('.sf-question__image dialog[open], .sf-question__image .void-lightbox-viewer');
-    return el ? getComputedStyle(el).getPropertyValue('--void-scrim-strength').trim() : 'none';
+    if (!el) return 0;
+    const probe = el.appendChild(document.createElement('span'));
+    probe.style.opacity = 'var(--void-scrim-alpha)';
+    const alpha = Number(getComputedStyle(probe).opacity);
+    probe.remove();
+    return alpha;
   });
-  expect(scrim).toBe('1');
+  expect(scrim).toBeGreaterThanOrEqual(0.94);
   await shot(page, 'picture-viewer', viewer);
   const tabs: Page[] = [];
   page.context().on('page', (p) => tabs.push(p));

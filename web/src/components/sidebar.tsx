@@ -701,7 +701,7 @@ export function ChannelSidebar(props: SidebarProps) {
                   <void-alert color="error">
                     <void-alert-description>Could not save channel order.</void-alert-description>
                     <void-alert-close>
-                      <button type="button" aria-label="Dismiss" onClick={() => props.order?.dismissFailure()}>×</button>
+                      <button type="button" aria-label="Dismiss" onClick={() => props.order?.dismissFailure()}></button>
                     </void-alert-close>
                   </void-alert>
                 </div>

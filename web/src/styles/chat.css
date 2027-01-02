@@ -742,13 +742,9 @@ void-drawer .sf-sidebar__order-error {
 .sf-design-view__model > void-model-viewer > [data-void-model-viewer='problem'] {
   display: none;
 }
-.sf-design-view__still {
-  position: absolute;
-  inset: 0;
-  inline-size: 100%;
-  block-size: 100%;
-  background: var(--void-color-bg);
-  pointer-events: none;
+/* "Show all" is where the hint is. */
+.sf-design-view__model > void-model-viewer[data-outside] ~ .sf-design-view__hint {
+  display: none;
 }
 .sf-design-view__hint {
   position: absolute;
@@ -1355,13 +1351,9 @@ void-drawer .sf-sidebar__order-error {
   border: 0;
   box-shadow: none;
 }
-.sf-storage__menu void-menu-content {
-  padding: 5px;
-}
 .sf-storage__menu void-menu-item {
   box-sizing: border-box;
   block-size: 44px;
-  border-radius: var(--void-radius-md);
   font-size: var(--void-text-base);
 }
 .sf-storage__menu void-menu-item:is(:hover, :focus) {
@@ -1769,7 +1761,7 @@ void-drawer .sf-sidebar__order-error {
   /* The action bar: the height of its buttons, padding and border, how far it reaches above the row (half of that) and
      how far it stays off the row's right edge. */
   --sf-msg-bar-height: calc(
-    var(--void-button-height, var(--void-control-height-sm, 1.75rem)) + 2 * (var(--void-space-1) + var(--void-float-border-width))
+    var(--void-button-height, calc(1.75rem * var(--void-density, 1))) + 2 * (var(--void-space-1) + var(--void-float-border-width))
   );
   --sf-msg-bar-rise: calc(var(--sf-msg-bar-height) / 2);
   --sf-msg-bar-inset: max(var(--void-space-sm), 8px);
@@ -1855,6 +1847,18 @@ void-drawer .sf-sidebar__order-error {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.12s ease;
+}
+/* The bar is for a mouse, on a phone too: 44px buttons there would cover the message under it. And it is a box of its own,
+   so a button with a word in it, which Voidable outlines, has none at rest. */
+.sf-msg__actions void-button:not(void-popover-content *) {
+  --void-control-height-sm: calc(1.75rem * var(--void-density, 1));
+}
+.sf-msg__actions void-button[variant='ghost']:not(void-popover-content *) {
+  border-color: transparent;
+  box-shadow: none;
+}
+.sf-msg__actions void-button[variant='ghost']:not(void-popover-content *, :hover, :active) {
+  background: none;
 }
 /* :has(:focus-visible) rather than :focus-within: a mouse click leaves focus behind, and that message's bar would stay up
    beside the hovered one's (#sharkfin#3396).
@@ -2914,11 +2918,9 @@ void-image > :is(void-image-header, void-image-caption) {
   .sf-viewer-header__who:has(> .sf-viewer-header__file) > .sf-viewer-header__time {
     display: none;
   }
-  /* Voidable's small size, so that a long name has room for its start and its ending. */
+  /* A long name needs the room for its start and its ending, and who sent the file is in words beside it. */
   .sf-viewer-header:has(.sf-viewer-header__file) > void-avatar {
-    inline-size: 1.75rem;
-    block-size: 1.75rem;
-    font-size: var(--void-text-xs);
+    display: none;
   }
 }
 
@@ -3390,6 +3392,10 @@ void-player.sf-media--unsized > video {
 .sf-input__row > void-compose-input > textarea:focus {
   outline: none;
 }
+/* A long channel name doesn't make an empty message box two lines high on a phone. */
+.sf-input__row > void-compose-input > textarea::placeholder {
+  white-space: nowrap;
+}
 .sf-attach-btn {
   flex-shrink: 0;
   width: var(--void-control-height-sm, 2rem);
@@ -3459,23 +3465,22 @@ void-player.sf-media--unsized > video {
   min-width: 0;
   padding: 0;
 }
-/* 8px above the message box, whose edge is 9px above the paperclip. */
+/* 8px above the message box, whose edge is 9px above the paperclip, and more where a line of text is higher than that. */
 .sf-attach-menu > void-popover-content[data-void-side='top'] {
-  margin-block-end: calc(var(--void-space-2) + 9px);
+  margin-block-end: calc(
+    var(--void-space-2) + 9px +
+      max(0px, round(up, var(--void-text-sm) * var(--void-leading-normal) + 2 * var(--void-space-1), 1px) - var(--void-control-height-sm))
+  );
 }
 .sf-attach-menu void-menu {
   min-width: 0;
   border: 0;
   box-shadow: none;
 }
-.sf-attach-menu void-menu-content {
-  padding: 5px;
-}
 .sf-attach-menu void-menu-item {
   box-sizing: border-box;
   height: 44px;
   gap: var(--void-space-3);
-  border-radius: var(--void-radius-md);
   font-size: var(--void-text-base);
 }
 .sf-attach-menu void-menu-item:is(:hover, :focus) {
@@ -3577,6 +3582,7 @@ void-player.sf-media--unsized > video {
 }
 .sf-camera__shutter {
   box-sizing: border-box;
+  flex: none;
   width: 64px;
   height: 64px;
   padding: 4px;
@@ -4568,9 +4574,7 @@ void-compose-input-suggestions {
 }
 
 void-compose-input-suggestions > void-option {
-  margin-inline: var(--void-space-1, 0.25rem);
   border: 1px solid transparent;
-  border-radius: var(--void-control-radius, var(--void-radius-md));
 }
 void-compose-input-suggestions > void-option[active] {
   background: color-mix(in srgb, var(--void-color-accent) 16%, var(--void-float-surface, var(--void-color-bg-elevated)));
@@ -4604,7 +4608,7 @@ void-compose-input-suggestions > void-option[active] {
   height: var(--sf-slash-row);
   min-height: var(--sf-slash-row);
   margin-inline: 0;
-  padding-block: 0;
+  padding: 0 var(--void-space-3);
   gap: var(--void-space-3);
   font-size: var(--void-text-base);
   transition: none;
@@ -4741,6 +4745,12 @@ void-compose-input-suggestions > void-option[active] {
 /* A question's pictures open in the same lightbox as a message's, which hides the conversation behind it. */
 .sf-question__image {
   --void-lightbox-scrim: 1;
+}
+/* "Insert timestamp" and "Send" fit on one line on a phone. */
+@media (max-width: 640px) {
+  .sf-question void-a2ui-surface .void-a2ui-row {
+    column-gap: var(--void-space-2);
+  }
 }
 /* Picture options in shared columns: two side by side in the card, one in a narrow window (#voidable#506). */
 .sf-question__options {

@@ -178,12 +178,14 @@ test('LiveDesignPaneOpensFromCardUpdatesLiveAndPreservesView', async ({ page }) 
     await rendered(page);
     expect(await sameViewer(page)).toBe(true);
     expect(await camera(page)).toBe(before);
-    // The good part again.
-    expect(await page.evaluate(() => (window as unknown as { loads: { triangles: number }[] }).loads.at(-1)!.triangles)).toBe(36);
+    // The good part was there all the time.
+    await expect(viewer(page)).toHaveAttribute('data-failed', /./);
+    expect(await loads(page)).toBe(1);
     await expect(pane(page).locator('[data-void-model-viewer=problem]')).toBeHidden();
     await expect(pane(page).getByRole('alert')).toHaveCount(0);
     await publish(cad, channel, id, stand(16));
-    await expect.poll(() => loads(page)).toBeGreaterThanOrEqual(3);
+    await expect.poll(() => loads(page)).toBe(2);
+    await expect(viewer(page)).not.toHaveAttribute('data-failed');
   });
 
   await test.step('another design does not take the pane, and the title becomes a sorted menu', async () => {
@@ -320,6 +322,73 @@ test('LiveDesignPaneOpensFromCardUpdatesLiveAndPreservesView', async ({ page }) 
     await expect(status(page)).toHaveText('Disconnected');
     await expect(page.locator('.sf-design-dot[data-live]')).toHaveCount(0);
     await expect(image).toBeVisible();
+  });
+});
+
+test('a part that outgrows the view stays in it until the reader moves it, and then "Show all" brings it back', async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  const { cad } = tokens();
+  const channel = await newChannel();
+  const id = await start(cad, channel, 'Phone stand', stand(12));
+  await page.setViewportSize(DESKTOP);
+  await open(page, channel);
+  await card(page, 'Phone stand').getByRole('button', { name: 'Open' }).click();
+  await rendered(page);
+  const hint = pane(page).getByText('Drag to turn, scroll to zoom');
+  const showAll = pane(page).getByRole('button', { name: 'Show all' });
+  // The 3D view looks a moment after it has drawn.
+  const settle = () => page.waitForTimeout(600);
+
+  await test.step('nobody moved it: it is fitted again, above the hint', async () => {
+    await watchViewer(page);
+    const before = await camera(page);
+    await publish(cad, channel, id, stand(240));
+    await expect.poll(() => loads(page)).toBe(1);
+    await settle();
+    expect(await camera(page)).not.toBe(before);
+    await expect(viewer(page)).not.toHaveAttribute('data-outside');
+    await expect(showAll).toBeHidden();
+    await expect(hint).toBeVisible();
+  });
+
+  await test.step('the reader moved it: the view stays, and the button fits the part', async () => {
+    const v = await box(viewer(page));
+    await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(v.x + v.width / 2 + 40, v.y + v.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await expect(hint).toHaveCount(0);
+    await settle();
+    const before = await camera(page);
+    await publish(cad, channel, id, stand(520));
+    await expect(showAll).toBeVisible();
+    expect(await camera(page)).toBe(before);
+    await shot(page, 'desktop-show-all');
+    await showAll.click();
+    await expect(showAll).toBeHidden();
+    expect(await camera(page)).not.toBe(before);
+    await shot(page, 'desktop-shown-all');
+  });
+
+  await test.step('on a phone the button is easy to hit', async () => {
+    const context = await browser.newContext({ viewport: PHONE, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+    const phone = await context.newPage();
+    await open(phone, channel);
+    await card(phone, 'Phone stand').getByRole('button', { name: 'Open' }).tap();
+    await rendered(phone);
+    await viewer(phone).tap();
+    await viewer(phone).evaluate((el) => {
+      const view = el as unknown as { camera: { position: Record<'x' | 'y' | 'z', number>; target: Record<'x' | 'y' | 'z', number> } };
+      const { position: p, target: t } = view.camera;
+      view.camera = { ...view.camera, position: { x: (p.x + t.x) / 2, y: (p.y + t.y) / 2, z: (p.z + t.z) / 2 } };
+    });
+    const button = pane(phone).getByRole('button', { name: 'Show all' });
+    await expect(button).toBeVisible();
+    if (await phone.evaluate(() => matchMedia('(pointer: coarse)').matches)) expect((await box(button)).height).toBeGreaterThanOrEqual(44);
+    await shot(phone, 'phone-show-all');
+    await button.tap();
+    await expect(button).toBeHidden();
+    await context.close();
   });
 });
 

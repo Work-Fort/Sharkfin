@@ -48,7 +48,7 @@ export function UserCard(props: UserCardProps) {
   return (
     <div class="sf-user-card">
       <div class="sf-user-card__head">
-        <SenderAvatar size="sm" username={props.username} type={type()} user={props.user} alt="" aria-hidden="true" />
+        <SenderAvatar size="sm" username={props.username} type={type()} user={props.user} aria-hidden="true" />
         <span class="sf-user-card__name">{props.username}</span>
         <IdentityBadge type={type()} showUsers />
       </div>
