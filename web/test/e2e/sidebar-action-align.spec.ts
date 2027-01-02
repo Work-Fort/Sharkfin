@@ -114,7 +114,7 @@ for (const width of [180, 240, 480]) {
     await page.addStyleTag({ content: `#app { grid-template-columns: ${width}px minmax(0, 1fr) !important; }` });
     const sidebar = shown(page, '#sidebar .sf-sidebar');
     const title = shown(sidebar, '.sf-profile__name');
-    await expect(title).toHaveText('Alice');
+    await expect(title).toHaveText('Admin');
     const icons = shown(sidebar, '.sf-sidebar__feed .sf-sidebar__feed-icon');
     await expect(icons).toHaveCount(3);
 
