@@ -233,6 +233,20 @@ function SurfaceCard(props: QuestionCardProps) {
     limit().over
       ? `The note is ${-limit().left} bytes over the ${MAX_NOTE_BYTES} byte limit. Shorten it to send; the text is kept.`
       : `${limit().left} bytes left in the note.`;
+  // An option was pressed while the note holds text: an option's answer can't carry it, so nothing is sent.
+  const [noteBlocks, setNoteBlocks] = createSignal(false);
+  /** Refuses an option's answer while there is an unsent note, and says so. */
+  function blockedByNote(): boolean {
+    const blocked = hasNote() && note().trim() !== '';
+    setNoteBlocks(blocked);
+    if (blocked) setError('');
+    return blocked;
+  }
+  /** What the card and the gallery show as the alert; the note's goes once the card is no longer this person's to answer. */
+  const alertText = () =>
+    noteBlocks() && interactive()
+      ? `You typed text in ${otherLabel(props.prompt)}. Press Send to submit your note, or clear the field before picking an option.`
+      : error();
   const payload = createMemo(() => buildQuestionSurface(props.prompt, { interactive: interactive(), chosen: chosen(), timestamp: hasNote() && videoIds().length > 0 }, kindOf, media()), {
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
@@ -436,9 +450,9 @@ function SurfaceCard(props: QuestionCardProps) {
           <span class="sf-visually-hidden" aria-live="polite">
             {live()}
           </span>
-          <Show when={allowed() && error()}>
+          <Show when={allowed() && alertText()}>
             <span class="sf-gallery-actions__error" role="alert">
-              {error()}
+              {alertText()}
             </span>
           </Show>
         </div>
@@ -487,6 +501,7 @@ function SurfaceCard(props: QuestionCardProps) {
   function changeNote(text: string, toCard: boolean): void {
     setNote(text);
     saveNote(props.messageId, text);
+    if (text.trim() === '') setNoteBlocks(false);
     if (toCard) surface?.processPayload?.([noteModel(text)]);
   }
   /** The attachment whose time goes into the note, and the option ID to prefix it with, if any. */
@@ -788,17 +803,18 @@ function SurfaceCard(props: QuestionCardProps) {
     },
   );
 
-  // Answered by this person elsewhere (another tab): the note is no longer wanted. Someone else's answer leaves the
-  // unsent note, shown on the locked card.
+  // This person's answer is the note itself (sent here or in another tab): the draft is done. Any other answer, also
+  // their own pick of an option, leaves the unsent note, shown on the locked card.
   createEffect(
     () => response(),
     (r) => {
       if (!r || r.withdrawn || !props.currentUsername || r.responder !== props.currentUsername) return;
+      if (!r.otherText || r.otherText.trim() !== note().trim()) return;
       clearNote(props.messageId);
       setNote('');
     },
   );
-  // The note of a card someone else answered: kept, shown and copyable, labelled as not sent.
+  // The note of a card answered without it: kept, shown and copyable, labelled as not sent.
   const unsent = () => (response() && note().trim() !== '' ? note() : '');
 
   // Not reactive state: setSending(true) is only seen after the next flush, and a second
@@ -823,6 +839,7 @@ function SurfaceCard(props: QuestionCardProps) {
       setError(req.error);
       return;
     }
+    if (blockedByNote()) return;
     setError('');
     const timer = setTimeout(() => {
       // Still mounted but no longer shown: as if the reader had left.
@@ -906,6 +923,8 @@ function SurfaceCard(props: QuestionCardProps) {
     // Checked and set before anything waits: a double click sends once.
     if (answering || held || !interactive() || props.messageId == null || !props.onAnswer) return;
     if (checklist() && name !== 'other') return;
+    if (name === 'other') setNoteBlocks(false);
+    else if (blockedByNote()) return;
     const req = answerFromAction(props.prompt, name, context);
     if ('error' in req) {
       setError(req.error);
@@ -941,8 +960,8 @@ function SurfaceCard(props: QuestionCardProps) {
         if (res?.response) setWon(res.response);
         if (name === 'choose' && !res?.conflict) setLive('Your answer was sent.');
         if (res?.conflict) setError(res.response?.withdrawn ? 'This question was withdrawn, so your answer was not sent.' : 'Someone else answered first.');
-        // Only this person's own accepted answer clears the note; after a conflict it stays, shown as not sent.
-        if (res?.response && !res.conflict) {
+        // Only the note's own accepted answer clears it; after a conflict or an option's answer it stays, shown as not sent.
+        if (name === 'other' && res?.response && !res.conflict) {
           clearNote(props.messageId);
           setNote('');
         }
@@ -1135,9 +1154,9 @@ function SurfaceCard(props: QuestionCardProps) {
             <textarea class="sf-question__unsent-text" readonly rows={3} aria-label="Your note was not sent" value={unsent()} />
           </div>
         </Show>
-        <Show when={error()}>
+        <Show when={alertText()}>
           <p class="sf-question__error" role="alert">
-            {error()}
+            {alertText()}
           </p>
         </Show>
       </Show>

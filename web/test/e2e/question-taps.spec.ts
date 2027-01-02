@@ -109,11 +109,9 @@ test('a tap right after the app scrolled the list answers', async ({ page }) => 
   await expect(card(page)).toHaveAttribute('data-question-state', 'waiting');
 });
 
-test('Undo after a tap sends nothing and gives the card back with its note', async ({ page }) => {
+test('Undo after a tap sends nothing and gives the card back', async ({ page }) => {
   const { channel } = await asked();
   const sent = await open(page, channel);
-  await card(page).getByRole('textbox', { name: 'Other' }).fill('maybe later');
-  await page.waitForTimeout(400);
   await option(page, 'A: Now').tap();
   await page.waitForTimeout(400);
   expect(sent, 'nothing is sent by the tap itself').toHaveLength(0);
@@ -124,7 +122,6 @@ test('Undo after a tap sends nothing and gives the card back with its note', asy
   await expect(card(page)).toHaveAttribute('data-question-state', 'open');
   await expect(card(page).locator('[data-question-live]')).toHaveText('Answer undone. Nothing was sent.');
   await expect(option(page, 'B: Tonight')).toBeEnabled();
-  await expect(card(page).getByRole('textbox', { name: 'Other' })).toHaveValue('maybe later');
   await page.waitForTimeout(5300);
   expect(sent).toHaveLength(0);
   await expect(card(page)).toHaveAttribute('data-question-state', 'open');
@@ -135,8 +132,6 @@ test('while an answer waits the note and its Send are off, and Enter in the note
   const sent = await open(page, channel);
   const note = card(page).getByRole('textbox', { name: 'Other' });
   const send = card(page).getByRole('button', { name: 'Send', exact: true });
-  await note.fill('maybe later\nor not');
-  await page.waitForTimeout(400);
   await option(page, 'A: Now').tap();
   await expect(card(page)).toHaveAttribute('data-question-state', 'waiting');
   await expect(note).toBeDisabled();
@@ -148,9 +143,32 @@ test('while an answer waits the note and its Send are off, and Enter in the note
   await expect(card(page)).toHaveAttribute('data-question-state', 'waiting');
   await waiting(page).getByRole('button', { name: 'Undo' }).tap();
   await expect(note).toBeEnabled();
-  await expect(note).toHaveValue('maybe later\nor not');
   await expect(send).toBeEnabled();
   expect(sent).toHaveLength(0);
+});
+
+test('a tap on an option with unsent text in Other sends nothing and keeps the text', async ({ page }) => {
+  const { channel } = await asked();
+  const sent = await open(page, channel);
+  const note = card(page).getByRole('textbox', { name: 'Other' });
+  await note.fill('maybe later\nor not');
+  await page.waitForTimeout(400);
+  await option(page, 'A: Now').tap();
+  await expect(card(page).getByRole('alert')).toHaveText(
+    'You typed text in Other. Press Send to submit your note, or clear the field before picking an option.',
+  );
+  await expect(card(page)).toHaveAttribute('data-question-state', 'open');
+  await expect(waiting(page)).toHaveCount(0);
+  await page.waitForTimeout(5300);
+  expect(sent).toHaveLength(0);
+  await expect(note).toHaveValue('maybe later\nor not');
+  await page.reload();
+  await expect(note).toHaveValue('maybe later\nor not');
+  await note.fill('');
+  await page.waitForTimeout(400);
+  await option(page, 'A: Now').tap();
+  await expect(card(page).getByRole('alert')).toHaveCount(0);
+  await expect(card(page)).toHaveAttribute('data-question-state', 'waiting');
 });
 
 test('a tap is sent once, after 5 seconds', async ({ page }) => {
