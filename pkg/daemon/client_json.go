@@ -70,6 +70,7 @@ var alwaysSent = func() map[protoreflect.Name][]string {
 		"AttachmentShareExistsError":          "error active token url expires_at created_at",
 		"AttachmentShareLink":                 "token url expires_at created_at",
 		"AttachmentUrl":                       "url url_expires_at",
+		"BatchListReactionsResponse":          "messages",
 		"CardConfirmationRequired":            "error",
 		"CardProblem":                         "code path message",
 		"CardRevision":                        "message_id seq channel revision latest_revision",

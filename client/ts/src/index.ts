@@ -44,6 +44,7 @@ export type {
   ReactionSelector,
   ReactionGroup,
   ReactionResult,
+  MessageReactions,
   ReactionEvent,
   PromptOption,
   AskOptions,

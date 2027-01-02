@@ -144,6 +144,7 @@ var serviceCalls = map[string]protoCall{
 	"GET /api/v1/channels/{channel}/messages/{seq}/card-revisions/{revision}": {nil, &sharkfinv1.CardRevision{}},
 	"POST /api/v1/channels/{channel}/messages/{seq}/card-errors":              {&sharkfinv1.ReportCardErrorRequest{}, &sharkfinv1.ReportCardErrorResponse{}},
 	"GET /api/v1/channels/{channel}/messages/{seq}/card-errors":               {nil, &sharkfinv1.ListCardErrorsResponse{}},
+	"POST /api/v1/messages/reactions/batch":                                   {&sharkfinv1.BatchListReactionsRequest{}, &sharkfinv1.BatchListReactionsResponse{}},
 	"GET /api/v1/messages/{id}/reactions":                                     {nil, &sharkfinv1.ListReactionsResponse{}},
 	"PUT /api/v1/messages/{id}/reactions/{emoji}":                             {nil, &sharkfinv1.AddReactionResponse{}},
 	"DELETE /api/v1/messages/{id}/reactions/{emoji}":                          {nil, &sharkfinv1.AddReactionResponse{}},

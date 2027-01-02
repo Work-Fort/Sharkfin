@@ -781,6 +781,13 @@ A service that keeps something of its own for a live design can ask whether the 
 
 `sharkfin decisions` prints the cards for you, `--untargeted` those that name nobody, `--all` both, and `--sent` those you sent. `--limit` is the most cards to print of each kind, `--order` is `asc` (the default: oldest first) or `desc`, and `--json` prints the response. On the web page, **Newest first** is on by default: the newest card is at the bottom and older ones load above it. Off, the oldest card is at the bottom and new ones arrive at the top. The browser remembers the choice.
 
+## Reactions of several messages
+
+`POST /api/v1/messages/reactions/batch` with `{"message_ids": [101, 102]}` returns the reactions to several messages at once (`BatchListReactionsResponse` of `workfort/sharkfin/v1/message_api.proto`), each as from `GET /api/v1/messages/{id}/reactions`. It needs the `history` permission and changes nothing. The Go and TypeScript clients have it as `BatchListReactions` and `batchListReactions`.
+
+- **IDs:** global message IDs, at most 100 as sent, duplicates included. More, or an ID that isn't positive, refuses the whole request (`400`). A duplicate is answered once.
+- **Left out:** a message that doesn't exist and one that the caller can't read are both missing from `messages`, with nothing that says so. Match the entries by `message_id`; their order isn't promised.
+
 ## Message References (`sharkfin references`)
 
 `GET /api/v1/channels/{channel}/messages/{seq}/references` lists the later messages that link to `#channel#seq`, from every channel and direct message the caller can read (`ListMessageReferencesResponse` of `workfort/sharkfin/v1/message_references_api.proto`). It needs the `history` permission and marks nothing as read. The web app has it as **References** in a message's menu, the CLI as `sharkfin references <channel#N>`, MCP as `list_message_references`, and the Go and TypeScript clients as `ListMessageReferences` and `listMessageReferences`.
