@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createEffect, createSignal, onCleanup, untrack, type Accessor } from 'solid-js';
+import { createEffect, createSignal, onCleanup, type Accessor } from 'solid-js';
 import type {
   ChecklistItemState,
   ChecklistUpdate,
@@ -9,10 +9,10 @@ import type {
   FeedMessage,
   PromptResponse,
   SharkfinClient,
+  UserPreferencesUpdated,
 } from '@workfort/sharkfin-client';
 import { withAttachmentUrls, type AttachmentUrls } from '../lib/attachments';
 import { withCustomAsset } from '../lib/custom-media';
-import { readDecisionsNewestFirst, storeDecisionsNewestFirst } from '../lib/decisions-order';
 import { sendAnswer, sendChecklistToggle, withChecklistState, type AnswerInput, type AnswerOutcome } from '../lib/question';
 
 const PAGE_SIZE = 50;
@@ -38,7 +38,7 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
   const [leaving, setLeaving] = createSignal<ReadonlySet<number>>(new Set());
   const [openCount, setOpenCount] = createSignal(0);
   const [scope, setScopeSignal] = createSignal<DecisionsScope>('for_me');
-  const [newestFirst, setNewestFirstSignal] = createSignal(readDecisionsNewestFirst());
+  const [newestFirst, setNewestFirstSignal] = createSignal(true);
   const [hasMore, setHasMore] = createSignal(false);
   const [loading, setLoading] = createSignal(false);
   const [loadingMore, setLoadingMore] = createSignal(false);
@@ -48,7 +48,7 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
   let list: DecisionItem[] = [];
   let gone = new Set<number>();
   let current: DecisionsScope = 'for_me';
-  let newest = untrack(newestFirst);
+  let newest = true;
   let next: string | undefined;
   let shown: boolean | undefined;
   // Bumped per (re)load, so that the answer to an older request is dropped.
@@ -57,6 +57,18 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
   let again = false;
   let disposed = false;
   const timers = new Set<ReturnType<typeof setTimeout>>();
+
+  // The order as the server last said it is saved.
+  let savedNewest = newest;
+  // The reader's own choice until the server has answered it. Nothing else changes the order meanwhile.
+  let wanted: boolean | undefined;
+  let saving = false;
+  // What was heard during a save may be newer than it: read the preferences again after it.
+  let recheck = false;
+  // Bumped per read and per change, so that the answer to an older read is dropped.
+  let preferencesVersion = 0;
+  /** Done once the server has answered for the first time, or couldn't. */
+  const firstRead = refreshPreferences();
 
   const order = () => (newest ? 'desc' : 'asc');
 
@@ -117,6 +129,9 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
       return;
     }
     setLoading(true);
+    // Without it the cards would show in one order first and then in the other.
+    await firstRead;
+    if (gen !== generation) return;
     try {
       // As many cards as are on screen, so that a live update doesn't fold later pages away.
       // With the oldest first, new cards come after all others: when all are on screen, there must be room for them.
@@ -208,16 +223,65 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
     restart();
   }
 
-  /** Whether the newest card is at the bottom, or the oldest one. Kept on this device, for all scopes. */
-  function setNewestFirst(value: boolean): void {
+  /** Shows the cards in an order. */
+  function applyNewestFirst(value: boolean): void {
     if (value === newest) return;
     newest = value;
     setNewestFirstSignal(value);
-    storeDecisionsNewestFirst(value);
     if (!shown) return;
     reset();
     setLoading(true);
     restart();
+  }
+
+  /** Reads the order that the reader has saved, on any device. */
+  async function refreshPreferences(): Promise<void> {
+    if (saving) {
+      recheck = true;
+      return;
+    }
+    const version = ++preferencesVersion;
+    try {
+      const { decisionsNewestFirst } = await client.myPreferences();
+      if (version !== preferencesVersion || disposed) return;
+      savedNewest = decisionsNewestFirst;
+      applyNewestFirst(decisionsNewestFirst);
+    } catch {
+      // Non-fatal; the next event or reconnect reads it again.
+    }
+  }
+
+  /** Saves `wanted`, one request at a time, so that the last choice is the one that stays. */
+  async function savePreferences(): Promise<void> {
+    if (saving) return;
+    saving = true;
+    let refused = false;
+    while (wanted !== undefined) {
+      const value = wanted;
+      try {
+        savedNewest = (await client.updateMyPreferences({ decisionsNewestFirst: value })).decisionsNewestFirst;
+        refused = false;
+      } catch {
+        refused = true;
+      }
+      if (wanted === value) wanted = undefined;
+    }
+    saving = false;
+    if (disposed) return;
+    // After a failure the switch goes back. The change may have been saved all the same: ask.
+    applyNewestFirst(savedNewest);
+    if (!refused && !recheck) return;
+    recheck = false;
+    await refreshPreferences();
+  }
+
+  /** Whether the newest card is at the bottom, or the oldest one. Saved for the reader, for all scopes and devices. */
+  function setNewestFirst(value: boolean): void {
+    if (value === newest) return;
+    preferencesVersion++;
+    wanted = value;
+    applyNewestFirst(value);
+    void savePreferences();
   }
 
   createEffect(
@@ -288,7 +352,18 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
     const { asset } = raw as CustomMediaUpdated;
     patch((messages) => withCustomAsset(messages, asset));
   };
+  const onPreferences = (raw: unknown) => {
+    const { decisionsNewestFirst } = (raw as UserPreferencesUpdated).preferences;
+    preferencesVersion++;
+    if (saving) {
+      if (decisionsNewestFirst !== wanted) recheck = true;
+      return;
+    }
+    savedNewest = decisionsNewestFirst;
+    applyNewestFirst(decisionsNewestFirst);
+  };
   client.on?.('decisions.changed', onChanged);
+  client.on?.('user_preferences.updated', onPreferences);
   client.on?.('a2ui.checklist_updated', onChecklistUpdated);
   client.on?.('custom_media.updated', onCustomMedia);
   onCleanup(() => {
@@ -296,10 +371,10 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
     generation++;
     for (const t of timers) clearTimeout(t);
     client.off?.('decisions.changed', onChanged);
+    client.off?.('user_preferences.updated', onPreferences);
     client.off?.('a2ui.checklist_updated', onChecklistUpdated);
     client.off?.('custom_media.updated', onCustomMedia);
   });
-
   return {
     items,
     leaving,
@@ -308,6 +383,7 @@ export function createDecisionsStore(client: SharkfinClient, opts: DecisionsStor
     setScope,
     newestFirst,
     setNewestFirst,
+    refreshPreferences,
     hasMore,
     loading,
     loadingMore,

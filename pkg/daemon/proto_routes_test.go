@@ -46,6 +46,8 @@ var serviceCalls = map[string]protoCall{
 	"PUT /api/v1/auto-away-policy":                                          {&sharkfinv1.SetAutoAwayPolicyRequest{}, &sharkfinv1.AutoAwayPolicy{}},
 	"GET /api/v1/me/auto-away":                                              {nil, &sharkfinv1.MyAutoAwayResponse{}},
 	"PUT /api/v1/me/auto-away":                                              {&sharkfinv1.SetMyAutoAwayRequest{}, &sharkfinv1.MyAutoAwayResponse{}},
+	"GET /api/v1/me/preferences":                                            {nil, &sharkfinv1.UserPreferences{}},
+	"PATCH /api/v1/me/preferences":                                          {&sharkfinv1.UpdateUserPreferencesRequest{}, &sharkfinv1.UserPreferences{}},
 	"GET /api/v1/channels/{channel}/live-designs":                           {nil, &sharkfinv1.ListLiveDesignsResponse{}},
 	"POST /api/v1/live-designs":                                             {&sharkfinv1.StartLiveDesignRequest{}, &sharkfinv1.LiveDesignSession{}},
 	"GET /api/v1/live-designs/{id}":                                         {nil, &sharkfinv1.LiveDesignSession{}},

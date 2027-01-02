@@ -23,8 +23,9 @@ const settle = async () => {
   flush();
 };
 
-function setup() {
+function setup(savedNewestFirst = true) {
   const client = createMockClient() as ReturnType<typeof createMockClient> & Record<string, ReturnType<typeof vi.fn>>;
+  client.myPreferences.mockResolvedValue({ decisionsNewestFirst: savedNewestFirst });
   client.listMyDecisions = vi.fn().mockResolvedValue(page([1, 2], 2));
   const [active, setActive] = createSignal(false);
   const store = createRoot(() => createDecisionsStore(client as never, { active }));
@@ -35,7 +36,6 @@ function setup() {
 describe('createDecisionsStore', () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    localStorage.clear();
   });
   afterEach(() => vi.useRealTimers());
 
@@ -201,7 +201,7 @@ describe('createDecisionsStore', () => {
     await settle();
     expect(client.listMyDecisions).toHaveBeenLastCalledWith({ scope: 'sent', order: 'asc', limit: 50 });
 
-    const reloaded = setup();
+    const reloaded = setup(false);
     reloaded.client.listMyDecisions.mockImplementation(serve);
     reloaded.setActive(true);
     await settle();
@@ -211,6 +211,172 @@ describe('createDecisionsStore', () => {
     await settle();
     expect(reloaded.ids().at(-1)).toBe(61);
     expect(setup().store.newestFirst()).toBe(true);
+  });
+
+  describe('the saved order', () => {
+    const answer = (decisionsNewestFirst: boolean) => ({ decisionsNewestFirst });
+    /** A request that the test answers itself. */
+    function pending() {
+      let resolve!: (v: unknown) => void;
+      let reject!: (e: unknown) => void;
+      const promise = new Promise((res, rej) => ((resolve = res), (reject = rej)));
+      return { promise, resolve, reject };
+    }
+    const push = (client: unknown, on: boolean) => (client as any)._emit('user_preferences.updated', { preferences: answer(on) });
+    const orders = (client: ReturnType<typeof setup>['client']) =>
+      client.listMyDecisions.mock.calls.filter(([o]: any) => o.scope).map(([o]: any) => o.order);
+
+    it('comes from the server, before the cards are read', async () => {
+      const client = setup().client;
+      await settle();
+      client.listMyDecisions.mockClear();
+      const read = pending();
+      client.myPreferences.mockReturnValue(read.promise);
+      const fresh = createRoot(() => createDecisionsStore(client as never, { active: () => true }));
+      await settle();
+      expect(fresh.loading()).toBe(true);
+      expect(orders(client)).toEqual([]);
+      read.resolve(answer(false));
+      await settle();
+      expect(fresh.newestFirst()).toBe(false);
+      expect(fresh.loading()).toBe(false);
+      expect(orders(client)).toEqual(['asc']);
+      expect(client.updateMyPreferences).not.toHaveBeenCalled();
+      // The same answer again changes nothing.
+      client.myPreferences.mockResolvedValue(answer(false));
+      await fresh.refreshPreferences();
+      await settle();
+      expect(orders(client)).toEqual(['asc']);
+    });
+
+    it('is the newest first when the server cannot be read, and the cards still show', async () => {
+      const client = setup().client;
+      client.myPreferences.mockRejectedValue(new Error('offline'));
+      const fresh = createRoot(() => createDecisionsStore(client as never, { active: () => true }));
+      await settle();
+      expect(fresh.newestFirst()).toBe(true);
+      expect(fresh.items()).toHaveLength(2);
+    });
+
+    it('is never kept in the browser', async () => {
+      const get = vi.spyOn(Storage.prototype, 'getItem');
+      const set = vi.spyOn(Storage.prototype, 'setItem');
+      const { client, store, setActive } = setup(false);
+      setActive(true);
+      await settle();
+      store.setNewestFirst(true);
+      push(client, false);
+      await settle();
+      expect(get).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
+      get.mockRestore();
+      set.mockRestore();
+    });
+
+    it('is saved at once when the reader changes it', async () => {
+      const { client, store } = setup();
+      await settle();
+      const write = pending();
+      client.updateMyPreferences.mockReturnValueOnce(write.promise);
+      store.setNewestFirst(false);
+      flush();
+      expect(store.newestFirst()).toBe(false);
+      expect(client.updateMyPreferences.mock.calls).toEqual([[answer(false)]]);
+      client.myPreferences.mockClear();
+      push(client, false); // its own event
+      write.resolve(answer(false));
+      await settle();
+      expect(store.newestFirst()).toBe(false);
+      expect(client.myPreferences).not.toHaveBeenCalled();
+    });
+
+    it('goes back when it could not be saved', async () => {
+      const { client, store, setActive } = setup();
+      setActive(true);
+      await settle();
+      client.updateMyPreferences.mockRejectedValueOnce(new Error('offline'));
+      client.myPreferences.mockRejectedValueOnce(new Error('offline'));
+      store.setNewestFirst(false);
+      await settle();
+      expect(store.newestFirst()).toBe(true);
+      expect(orders(client).at(-1)).toBe('desc');
+      // The reader can try again.
+      store.setNewestFirst(false);
+      await settle();
+      expect(store.newestFirst()).toBe(false);
+      expect(client.updateMyPreferences).toHaveBeenCalledTimes(2);
+    });
+
+    it('stays when only the answer to a save was lost', async () => {
+      const { client, store } = setup();
+      await settle();
+      client.updateMyPreferences.mockRejectedValueOnce(new Error('offline'));
+      client.myPreferences.mockResolvedValue(answer(false));
+      store.setNewestFirst(false);
+      await settle();
+      expect(store.newestFirst()).toBe(false);
+    });
+
+    it('follows a change on another device', async () => {
+      const { client, store, setActive } = setup();
+      setActive(true);
+      await settle();
+      push(client, false);
+      await settle();
+      expect(store.newestFirst()).toBe(false);
+      expect(orders(client).at(-1)).toBe('asc');
+      expect(client.updateMyPreferences).not.toHaveBeenCalled();
+    });
+
+    it('does not let an older read undo a choice or an event', async () => {
+      const { client, store } = setup();
+      await settle();
+      for (const change of [() => store.setNewestFirst(false), () => push(client, false)]) {
+        push(client, true);
+        const read = pending();
+        client.myPreferences.mockReturnValueOnce(read.promise);
+        void store.refreshPreferences();
+        change();
+        await settle();
+        read.resolve(answer(true));
+        await settle();
+        expect(store.newestFirst()).toBe(false);
+      }
+    });
+
+    it('saves quick changes one after the other, and ends with the last', async () => {
+      const { client, store } = setup();
+      await settle();
+      const first = pending();
+      client.updateMyPreferences.mockReturnValueOnce(first.promise);
+      client.myPreferences.mockClear();
+      store.setNewestFirst(false);
+      store.setNewestFirst(true);
+      push(client, false); // the first one's event must not turn the switch back
+      await settle();
+      expect(store.newestFirst()).toBe(true);
+      expect(client.updateMyPreferences).toHaveBeenCalledTimes(1);
+      first.resolve(answer(false));
+      await settle();
+      expect(client.updateMyPreferences.mock.calls).toEqual([[answer(false)], [answer(true)]]);
+      expect(store.newestFirst()).toBe(true);
+      expect(client.myPreferences).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads again after a save when another device changed it meanwhile', async () => {
+      const { client, store } = setup();
+      await settle();
+      const write = pending();
+      client.updateMyPreferences.mockReturnValueOnce(write.promise);
+      client.myPreferences.mockResolvedValue(answer(true));
+      store.setNewestFirst(false);
+      push(client, true);
+      await settle();
+      expect(store.newestFirst()).toBe(false);
+      write.resolve(answer(false));
+      await settle();
+      expect(store.newestFirst()).toBe(true);
+    });
   });
 
   it('withdraws a sent card without changing the count', async () => {

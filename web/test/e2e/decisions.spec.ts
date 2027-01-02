@@ -2,7 +2,7 @@
 // withdrawing what the reader sent, live updates, and scrolling as in a chat. With DECISIONS_SHOTS_DIR set, also screenshots, dark and light, desktop and phone.
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
-import { fixture, imageLoaded, png, request, type TestFile } from './files';
+import { fixture, imageLoaded, png, request, saveNewestFirst, type TestFile } from './files';
 import { getConfig, openScopeHost } from './scope-host';
 
 const SHOTS = process.env.DECISIONS_SHOTS_DIR;
@@ -10,6 +10,9 @@ const VIEWPORTS = { desktop: { width: 1280, height: 860 }, phone: { width: 390, 
 
 const me = () => getConfig().superAdminToken;
 const asker = () => getConfig().aliceToken;
+// The order is saved for the reader: one test, or an attempt that failed, must not change the next.
+test.beforeEach(() => saveNewestFirst(true, me()));
+test.afterAll(() => saveNewestFirst(true, me()));
 const badge = (page: Page) => page.locator('.sf-sidebar__decisions-count:visible');
 const entry = (page: Page) => page.locator('.sf-sidebar__decisions-item:visible');
 const items = (page: Page) => page.locator('.sf-decisions__item:not([data-leaving])');
@@ -399,6 +402,76 @@ for (const host of ['standalone', 'scope'] as const) {
     await toggle.click();
     await expect(toggle).toBeChecked();
     await expect(items(page).last()).toContainText('Just in?');
+    await closeAll();
+    await page.waitForLoadState('networkidle');
+  });
+}
+
+for (const host of ['standalone', 'scope'] as const) {
+  test(`Newest first is the same on every device (${host})`, async ({ page, browser }) => {
+    await closeAll();
+    const channel = `devices-${host}-${Date.now().toString(36)}`;
+    await request('channel_create', { name: channel, public: true }, me());
+    await request('channel_join', { channel }, asker());
+    for (const question of ['First?', 'Second?']) {
+      await request('ask', { channel, question, options: [{ label: 'Yes' }, { label: 'No' }], for: ['overseer'] }, asker());
+    }
+    const open = async (p: Page) => {
+      if (host === 'scope') {
+        await openScopeHost(p, { token: me(), channel });
+      } else {
+        await p.setExtraHTTPHeaders({ Authorization: `Bearer ${me()}` });
+        await p.goto(`http://${getConfig().daemonAddr}/?channel=${channel}`);
+      }
+      await entry(p).click();
+      await expect(items(p)).toHaveCount(2);
+    };
+    const toggle = (p: Page) => p.getByRole('switch', { name: 'Newest first', exact: true });
+    await open(page);
+    await expect(toggle(page)).toBeChecked();
+    await expect(items(page).last()).toContainText('Second?');
+    const saved = page.waitForResponse((r) => r.url().endsWith('/me/preferences') && r.request().method() === 'PATCH');
+    await toggle(page).click();
+    const answer = await saved;
+    expect(answer.status()).toBe(200);
+    expect(answer.headers()['cache-control']).toBe('no-store');
+
+    // A device that was never used before: its browser storage is empty.
+    const device = await browser.newContext();
+    try {
+      const other = await device.newPage();
+      const orders: (string | null)[] = [];
+      other.on('request', (r) => {
+        const url = new URL(r.url());
+        if (url.pathname.endsWith('/me/decisions') && url.searchParams.has('scope')) orders.push(url.searchParams.get('order'));
+      });
+      await open(other);
+      await expect(toggle(other)).not.toBeChecked();
+      await expect(items(other).last()).toContainText('First?');
+      expect(new Set(orders), 'the cards never show in the other order first').toEqual(new Set(['asc']));
+      for (const p of [page, other]) {
+        expect(await p.evaluate(() => Object.keys({ ...localStorage, ...sessionStorage }).filter((k) => k.includes('decisions')))).toEqual([]);
+      }
+
+      // Both are open: a change on either shows on the other at once.
+      await toggle(other).click();
+      await expect(toggle(page)).toBeChecked();
+      await expect(items(page).last()).toContainText('Second?');
+      await toggle(page).click();
+      await expect(toggle(other)).not.toBeChecked();
+      await expect(items(other).last()).toContainText('First?');
+
+      // One that can't be saved goes back.
+      await other.route('**/me/preferences', (route) => (route.request().method() === 'PATCH' ? route.abort() : route.fallback()));
+      await toggle(other).click();
+      await expect(toggle(other)).not.toBeChecked();
+      await expect(items(other).last()).toContainText('First?');
+      await expect(toggle(page)).not.toBeChecked();
+      await other.unroute('**/me/preferences');
+      await other.waitForLoadState('networkidle');
+    } finally {
+      await device.close();
+    }
     await closeAll();
     await page.waitForLoadState('networkidle');
   });

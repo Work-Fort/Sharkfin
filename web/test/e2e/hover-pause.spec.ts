@@ -1,7 +1,7 @@
 // While the mouse is on a message's action bar or on a decision card, what comes in never moves it: a click always goes
 // to what the reader aimed at (#sharkfin#5107). Once the mouse leaves, the list follows the latest again.
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { request } from './files';
+import { request, saveNewestFirst } from './files';
 import { getConfig } from './scope-host';
 
 const me = () => getConfig().superAdminToken;
@@ -15,9 +15,13 @@ async function newChannel(prefix: string): Promise<string> {
   created.push(name);
   return name;
 }
-test.beforeEach(closeAll);
+test.beforeEach(async () => {
+  await closeAll();
+  await saveNewestFirst(true, me());
+});
 test.afterAll(async () => {
   await closeAll();
+  await saveNewestFirst(true, me());
   for (const channel of created.splice(0)) await request('channel_archive', { channel }, me());
 });
 
@@ -207,7 +211,7 @@ for (const [size, count] of [['long', 9], ['short', 1]] as const) {
   test(`HoverOnDecisionCardButtonPausesAutoScroll (Decisions page, oldest first, ${size} list)`, async ({ page }) => {
     const channel = await newChannel(`hover-old-${size}`);
     for (let n = 1; n <= count; n++) await ask(channel, `Card ${n}?`);
-    await page.addInitScript(() => localStorage.setItem('sharkfin:decisions-newest-first', 'off'));
+    await saveNewestFirst(false, me());
     await open(page, channel);
     await page.locator('.sf-sidebar__decisions-item:visible').click();
     // The oldest is at the bottom, and new ones come in at the top.

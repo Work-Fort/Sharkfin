@@ -145,6 +145,7 @@ function refreshAll(messageOpts?: Pick<RefreshOptions, 'resetToLatest' | 'after'
   stores.readCursors.refresh().catch(() => {});
   if (stores.channels.activeView() === 'feed') void stores.feed.refresh();
   void stores.decisions.refresh();
+  void stores.decisions.refreshPreferences();
   void stores.media.refresh();
 
   // Only a mounted, visible Chat view reads the active channel; otherwise a

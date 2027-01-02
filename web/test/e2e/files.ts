@@ -31,6 +31,16 @@ export async function request(type: string, d: object, token: string): Promise<a
   }
 }
 
+/** Saves the order of the Decisions page for a user, as another device of theirs would. */
+export async function saveNewestFirst(on: boolean, token: string): Promise<void> {
+  const res = await fetch(`http://${getConfig().daemonAddr}/api/v1/me/preferences`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ decisions_newest_first: on }),
+  });
+  expect(res.ok, `saving the order: ${res.status}`).toBe(true);
+}
+
 /** Posts a message with files through the API. */
 export async function post(channel: string, body: string, files: TestFile[], token: string): Promise<void> {
   const { daemonAddr } = getConfig();

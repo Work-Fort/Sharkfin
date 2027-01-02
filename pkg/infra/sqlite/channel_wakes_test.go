@@ -11,4 +11,6 @@ func TestChannelWakes(t *testing.T) { storetest.ChannelWakes(t, openIdentityStor
 
 func TestSidebarOrders(t *testing.T) { storetest.SidebarOrders(t, openIdentityStore) }
 
+func TestUserPreferences(t *testing.T) { storetest.UserPreferences(t, openIdentityStore) }
+
 func TestInitSetting(t *testing.T) { storetest.InitSetting(t, openIdentityStore) }
