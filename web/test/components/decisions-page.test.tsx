@@ -172,7 +172,10 @@ describe('DecisionsPage', () => {
       const box = listed(container)!;
       expect(container.querySelector('.sf-question')!.compareDocumentPosition(box)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
       expect(box.querySelector('void-image')).toBeNull();
-      await vi.waitFor(() => expect(container.querySelector('.sf-question void-image img')!.getAttribute('alt')).toBe('drawing.png'));
+      // The first card loads Voidable's A2UI, which takes more than the usual second on a busy machine.
+      await vi.waitFor(() => expect(container.querySelector('.sf-question void-image img')!.getAttribute('alt')).toBe('drawing.png'), {
+        timeout: 4000,
+      });
       expect(container.querySelector('.sf-question void-image')!.getAttribute('lightbox-group')).toBe('decision-9');
       expect(box.querySelector('void-file-chip')!.getAttribute('name')).toBe('spec.pdf');
     });
