@@ -16,9 +16,9 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: jdx/mise-action@v3
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - uses: actions/cache@v6
         with:
           path: |
             ~/go/pkg/mod
@@ -34,7 +34,7 @@ jobs:
     timeout-minutes: 35
     services:
       postgres:
-        image: postgres:17
+        image: postgres:19
         env:
           POSTGRES_DB: sharkfin_test
           POSTGRES_USER: sharkfin
@@ -47,9 +47,9 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v6
-      - uses: jdx/mise-action@v3
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - uses: actions/cache@v6
         with:
           path: |
             ~/go/pkg/mod
@@ -65,18 +65,18 @@ jobs:
   web:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
-          node-version: '22'
-      - uses: pnpm/action-setup@v4
+          node-version: '26'
+      - uses: pnpm/action-setup@v6
         with:
-          version: 9.15.9
+          version: 12.31.0
       - name: Get pnpm store directory
         id: pnpm-cache
         shell: bash
         run: echo "STORE_PATH=$(pnpm store path)" >> $GITHUB_OUTPUT
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
           key: ${{ runner.os }}-pnpm-store-${{ hashFiles('pnpm-lock.yaml') }}
@@ -92,9 +92,9 @@ jobs:
   e2e-sqlite:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: jdx/mise-action@v3
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - uses: actions/cache@v6
         with:
           path: |
             ~/go/pkg/mod
@@ -112,7 +112,7 @@ jobs:
         shard: [1, 2, 3]
     services:
       postgres:
-        image: postgres:17
+        image: postgres:19
         env:
           POSTGRES_DB: sharkfin_test
           POSTGRES_USER: sharkfin
@@ -125,9 +125,9 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     steps:
-      - uses: actions/checkout@v6
-      - uses: jdx/mise-action@v3
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - uses: actions/cache@v6
         with:
           path: |
             ~/go/pkg/mod
@@ -150,7 +150,7 @@ jobs:
       changelog: ${{ steps.tag_version.outputs.changelog }}
       should_release: ${{ steps.check_tag.outputs.should_release }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -211,11 +211,11 @@ jobs:
             goarch: amd64
       fail-fast: false
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.tag.outputs.new_tag }}
-      - uses: jdx/mise-action@v3
-      - uses: actions/cache@v4
+      - uses: jdx/mise-action@v5
+      - uses: actions/cache@v6
         with:
           path: |
             ~/go/pkg/mod
@@ -249,7 +249,7 @@ jobs:
             sha256sum "sharkfin-${TARGET}.xz" > "sharkfin-${TARGET}.sha256"
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}-${{ needs.tag.outputs.new_tag }}
           path: sharkfin-${{ matrix.target }}.*
@@ -261,11 +261,11 @@ jobs:
     needs: [tag, build]
     if: needs.tag.outputs.should_release == 'true'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.tag.outputs.new_tag }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           pattern: '*-${{ needs.tag.outputs.new_tag }}'
@@ -346,7 +346,7 @@ jobs:
           EOF
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ needs.tag.outputs.new_tag }}
           name: Release ${{ needs.tag.outputs.new_tag }}
@@ -363,7 +363,7 @@ jobs:
     needs: [tag, release]
     if: needs.tag.outputs.should_release == 'true'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Update PKGBUILD
         env:
@@ -424,11 +424,11 @@ jobs:
     needs: [tag]
     if: needs.tag.outputs.should_release == 'true'
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.tag.outputs.new_tag }}
 
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-qemu-action@v4
       - uses: docker/setup-buildx-action@v4
 
       - name: Log in to GHCR

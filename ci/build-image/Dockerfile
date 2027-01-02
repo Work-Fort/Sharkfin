@@ -6,16 +6,16 @@
 #
 #   docker build -f ci/build-image/Dockerfile -t sharkfin-build .
 
-FROM node:22-bookworm-slim AS node
+FROM node:26-trixie-slim AS node
 
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 LABEL org.opencontainers.image.source="https://github.com/Work-Fort/Sharkfin" \
       org.opencontainers.image.description="Build and test image for Sharkfin" \
       org.opencontainers.image.licenses="Apache-2.0"
 
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 
-# PostgreSQL 17 comes from the PostgreSQL project's own repository; Ubuntu 24.04 has 16.
+# PostgreSQL 19 comes from the PostgreSQL project's own repository; Ubuntu 26.04 has 18.
 # sharkfin-build-pg makes its own cluster, so the package must not create one.
 RUN export DEBIAN_FRONTEND=noninteractive \
     && apt-get update \
@@ -23,22 +23,22 @@ RUN export DEBIAN_FRONTEND=noninteractive \
          build-essential ca-certificates curl git jq openssh-client postgresql-common procps unzip xz-utils \
     && /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y \
     && echo 'create_main_cluster = false' >> /etc/postgresql-common/createcluster.conf \
-    && apt-get install -y --no-install-recommends postgresql-17 \
+    && apt-get install -y --no-install-recommends postgresql-19 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
-    && npm install -g pnpm@9.15.9 \
+    && npm install -g pnpm@12.31.0 \
     && npm cache clean --force
 
-ARG MISE_VERSION=v2026.12.6
+ARG MISE_VERSION=v2026.12.23
 RUN curl -fsSL -o /usr/local/bin/mise \
       "https://github.com/jdx/mise/releases/download/${MISE_VERSION}/mise-${MISE_VERSION}-linux-x64" \
     && chmod 0755 /usr/local/bin/mise
 
-# ubuntu:24.04 ships a user "ubuntu" with uid 1000; replace it.
+# ubuntu:26.04 ships a user "ubuntu" with uid 1000; replace it.
 RUN userdel --remove ubuntu 2>/dev/null || true; \
     useradd --create-home --uid 1000 --shell /bin/bash build \
     && install -d -o build -g build /workspace /opt/mise /opt/go /opt/pnpm-store /opt/ms-playwright
@@ -50,9 +50,9 @@ ENV LANG=C.UTF-8 \
     MISE_TRUSTED_CONFIG_PATHS=/ \
     MISE_YES=1 \
     GOMODCACHE=/opt/go/mod \
-    npm_config_store_dir=/opt/pnpm-store \
+    pnpm_config_store_dir=/opt/pnpm-store \
     PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
-    PATH=/opt/mise/shims:/usr/lib/postgresql/17/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    PATH=/opt/mise/shims:/usr/lib/postgresql/19/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # The browsers have to match the lockfile's Playwright. Installing their system libraries needs root.
 COPY pnpm-lock.yaml /tmp/lock/
@@ -78,7 +78,7 @@ RUN mkdir -p ~/.local/share ~/.cache ~/.config/go ~/.config/pnpm \
     && ln -s /opt/mise ~/.local/share/mise \
     && ln -s /opt/ms-playwright ~/.cache/ms-playwright \
     && echo 'GOMODCACHE=/opt/go/mod' > ~/.config/go/env \
-    && echo 'store-dir=/opt/pnpm-store' > ~/.config/pnpm/rc
+    && echo 'storeDir: /opt/pnpm-store' > ~/.config/pnpm/config.yaml
 
 # The token only avoids GitHub's rate limit for anonymous downloads. It stays out of the image.
 RUN --mount=type=secret,id=github_token,uid=1000 \

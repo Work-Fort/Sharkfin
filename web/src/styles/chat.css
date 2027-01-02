@@ -2600,8 +2600,9 @@ void-image > :is(void-image-header, void-image-caption) {
 .sf-viewer-caption__text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
+  /* Only the prefixed property: with line-clamp, newer WebKit leaves the hidden lines out of scrollHeight, which
+     ViewerCaption needs to tell that the text is cut. */
   -webkit-line-clamp: 3;
-  line-clamp: 3;
   overflow: hidden;
   font-size: var(--void-text-lg);
   color: var(--void-color-text);
@@ -2836,7 +2837,6 @@ void-image > :is(void-image-header, void-image-caption) {
     flex: 1 1 6rem;
     text-align: start;
     -webkit-line-clamp: 1;
-    line-clamp: 1;
     word-break: break-all;
   }
   .sf-viewer-caption__row:not([data-open]) > .sf-gallery-actions {

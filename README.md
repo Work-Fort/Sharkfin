@@ -38,7 +38,7 @@ Agents connect through the `mcp-bridge` CLI, which manages a presence WebSocket 
 
 ### Prerequisites
 
-- [Go 1.25+](https://go.dev/)
+- [Go 1.27+](https://go.dev/)
 - [mise](https://mise.jdx.dev/) (`mise install` to set up tooling)
 
 ### Build and run
@@ -961,7 +961,7 @@ The e2e suite is a separate Go module (`tests/e2e/`) with zero sharkfin imports.
 
 `ghcr.io/work-fort/sharkfin-build` is a public amd64 image that can run all of the checks above, for example as Nexus jobs.
 
-- **Contents:** Ubuntu 24.04, the `mise.toml` tools (Go, `golangci-lint`), Node.js 22, pnpm 9.15.9, Playwright's Chromium and WebKit in `/opt/ms-playwright`, PostgreSQL 17, and a warm Go module cache and pnpm store. It runs as the non-root user `build` in `/workspace`.
+- **Contents:** Ubuntu 26.04, the `mise.toml` tools (Go, `golangci-lint`), Node.js 26, pnpm 12.31.0, Playwright's Chromium and WebKit in `/opt/ms-playwright`, PostgreSQL 19, and a warm Go module cache and pnpm store. It runs as the non-root user `build` in `/workspace`.
 - **PostgreSQL:** `sharkfin-build-pg` starts a throwaway server and prints its DSN; `sharkfin-build-pg stop` removes it. Without `SHARKFIN_DB`, the e2e tests use SQLite.
 
   ```bash
