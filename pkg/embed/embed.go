@@ -84,8 +84,12 @@ type Config struct {
 	FlowURL           string
 	FlowWebhookSecret string
 	WebhookTLS        *daemon.WebhookTLSConfig
-	// Media defaults to files in DataDir. Without a Store, it uses those too.
+	// Media defaults to files in DataDir. Without a Store or Database, it uses those
+	// too. Set DirectOnly where files must not pass through this program.
 	Media *daemon.MediaConfig
+	// UploadQuota limits what this Fort's uploads may store. It needs a Media with
+	// DirectOnly, and takes the place of its Quota.
+	UploadQuota media.UploadQuota
 	// DisableLinkPreviews keeps Sharkfin from reading the pages that messages link
 	// to. Otherwise it connects to any public address, on port 443.
 	DisableLinkPreviews bool
@@ -381,7 +385,10 @@ func (cfg *Config) mediaConfig() (*daemon.MediaConfig, error) {
 	if cfg.Media != nil {
 		out = *cfg.Media
 	}
-	if out.Store == nil {
+	if cfg.UploadQuota != nil {
+		out.Quota = cfg.UploadQuota
+	}
+	if out.Store == nil && !out.Database {
 		if cfg.DataDir == "" {
 			if cfg.Media != nil {
 				return nil, errors.New("Media needs a Store or DataDir")

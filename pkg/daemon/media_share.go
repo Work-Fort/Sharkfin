@@ -305,7 +305,7 @@ func (h *RESTHandler) handlePublicShare(w http.ResponseWriter, r *http.Request) 
 	if download, _ := strconv.ParseBool(r.URL.Query().Get("download")); download {
 		requested = media.DispAttachment
 	}
-	disp := normalizeDisposition(a.ContentType, requested)
+	disp := normalizeDisposition(a, requested)
 	// S3Proxy only covers the signed /media route: public downloads always go
 	// straight to a store that can presign.
 	if p, ok := m.cfg.Store.(media.Presigner); ok {

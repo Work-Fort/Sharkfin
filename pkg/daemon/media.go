@@ -60,6 +60,16 @@ type MediaConfig struct {
 	PublicShareURL string
 	// TempDir holds uploads while they are hashed and sniffed ("" = os.TempDir()).
 	TempDir string
+	// Database keeps files in the server's own database when Store is nil.
+	Database bool
+	// DirectOnly keeps the bytes of files away from this server: clients upload to
+	// the store and download from it, links to this server only redirect there,
+	// and HTML files have no preview. Nothing is written to TempDir. It needs a
+	// media.DirectUploader that clients can reach, so not S3Proxy.
+	DirectOnly bool
+	// Quota limits direct uploads. It needs DirectOnly, without which a file could
+	// go around it. Model pictures, avatars, emojis and link previews don't count.
+	Quota media.UploadQuota
 }
 
 // MediaService owns attachment upload, signed URL issuance and serving.
@@ -70,13 +80,25 @@ type MediaService struct {
 	limiter *uploadLimiter
 	// posters limits poster uploads, apart from those of the files they go with.
 	posters *uploadLimiter
+	commits *uploadLimiter
 	now     func() time.Time
 }
 
 // NewMediaService loads (or generates on first boot) the URL signing key.
 func NewMediaService(store domain.Store, cfg MediaConfig) (*MediaService, error) {
+	if cfg.Store == nil && cfg.Database {
+		if db, ok := store.(interface{ MediaStore() media.Store }); ok {
+			cfg.Store = db.MediaStore()
+		}
+	}
 	if cfg.Store == nil {
 		return nil, errors.New("media: store is required")
+	}
+	if _, ok := cfg.Store.(media.DirectUploader); cfg.DirectOnly && (!ok || cfg.S3Proxy) {
+		return nil, fmt.Errorf("media: DirectOnly needs a store that clients can reach (backend %q, S3Proxy %t)", cfg.Store.Backend(), cfg.S3Proxy)
+	}
+	if cfg.Quota != nil && !cfg.DirectOnly {
+		return nil, errors.New("media: Quota needs DirectOnly")
 	}
 	if err := media.CheckServable(cfg.Store); err != nil {
 		return nil, fmt.Errorf("%w (backend %q)", err, cfg.Store.Backend())
@@ -103,6 +125,7 @@ func NewMediaService(store domain.Store, cfg MediaConfig) (*MediaService, error)
 		signer:  signer,
 		limiter: newUploadLimiter(mediaUploadsPerMinute, time.Minute),
 		posters: newUploadLimiter(mediaUploadsPerMinute, time.Minute),
+		commits: newUploadLimiter(directCommitsPerMinute, time.Minute),
 		now:     time.Now,
 	}, nil
 }
@@ -177,8 +200,11 @@ func expiryFor(now time.Time, ttl time.Duration) time.Time {
 	return now.Truncate(window).Add(ttl + window)
 }
 
-func normalizeDisposition(contentType, requested string) string {
-	if requested == "attachment" || !media.InlineTypes[contentType] {
+// normalizeDisposition allows inline only for types a browser can't run, and only
+// when the content was checked. Players don't mind the other disposition.
+func normalizeDisposition(a *domain.Attachment, requested string) string {
+	checked := a.SHA256 != "" || media.IsRaster(a.ContentType)
+	if requested == "attachment" || !media.InlineTypes[a.ContentType] || !checked {
 		return "attachment"
 	}
 	return "inline"
@@ -191,9 +217,15 @@ func (m *MediaService) URL(ctx context.Context, a domain.Attachment, disp string
 }
 
 // url is URL, with proxy forcing the daemon's own signed /media route: a
-// same-origin URL the web app can fetch() whatever the bucket's CORS rules.
+// same-origin URL the web app can fetch() whatever the bucket's CORS rules, except
+// with DirectOnly, where that route redirects to the store.
 func (m *MediaService) url(ctx context.Context, a domain.Attachment, disp string, proxy bool) (string, time.Time, error) {
-	disp = normalizeDisposition(a.ContentType, disp)
+	disp = normalizeDisposition(&a, disp)
+	// The app would show an HTML file's /media link as a page, which needs a server
+	// that sends it.
+	if m.cfg.DirectOnly && isHTMLFile(&a) {
+		proxy = false
+	}
 	now := m.now()
 	exp := expiryFor(now, m.ttlFor(a.ContentType))
 	if p, ok := m.cfg.Store.(media.Presigner); ok && !m.cfg.S3Proxy && !proxy {
@@ -411,6 +443,10 @@ func (h *RESTHandler) handleUploadAttachment(w http.ResponseWriter, r *http.Requ
 	m := h.media
 	if m == nil {
 		http.Error(w, "media uploads are disabled", http.StatusServiceUnavailable)
+		return
+	}
+	if m.cfg.DirectOnly {
+		http.Error(w, "this server only takes direct uploads", http.StatusConflict)
 		return
 	}
 	rc := http.NewResponseController(w)
@@ -769,6 +805,7 @@ func (h *RESTHandler) handleMediaConfig(w http.ResponseWriter, r *http.Request) 
 		"av_url_ttl_seconds":      int64(h.media.cfg.AVTTL / time.Second),
 		"upload_rate_per_minute":  mediaUploadsPerMinute,
 		"supports_range_requests": true,
+		"direct_upload":           h.media.directUploader() != nil,
 	})
 }
 
@@ -794,7 +831,7 @@ func (m *MediaService) handleServe(w http.ResponseWriter, r *http.Request) {
 	}
 	// The signed disposition can only make serving stricter, never inline a
 	// type outside the allowlist.
-	disp = normalizeDisposition(a.ContentType, disp)
+	disp = normalizeDisposition(a, disp)
 	remaining := time.Unix(exp, 0).Sub(m.now())
 	if remaining < 0 {
 		remaining = 0
@@ -803,8 +840,13 @@ func (m *MediaService) handleServe(w http.ResponseWriter, r *http.Request) {
 }
 
 // serveBlob streams an attachment the caller was allowed to fetch, with Range
-// support on every backend. disp must come from normalizeDisposition.
+// support on every backend. disp must come from normalizeDisposition. With
+// DirectOnly it redirects to the store.
 func (m *MediaService) serveBlob(w http.ResponseWriter, r *http.Request, a *domain.Attachment, disp, cacheControl string) {
+	if m.cfg.DirectOnly {
+		m.redirectToStore(w, r, a.ObjectKey, a.ContentType, media.ContentDisposition(disp, a.Filename))
+		return
+	}
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(serveTimeout(a.SizeBytes)))
 	hdr := w.Header()
 	hdr.Set("Content-Type", a.ContentType)
@@ -815,6 +857,21 @@ func (m *MediaService) serveBlob(w http.ResponseWriter, r *http.Request, a *doma
 	hdr.Set("Cache-Control", cacheControl)
 	hdr.Set("Accept-Ranges", "bytes")
 	m.streamBlob(w, r, a)
+}
+
+// redirectToStore answers with a direct link to an object, which NewMediaService
+// made sure the store can give.
+func (m *MediaService) redirectToStore(w http.ResponseWriter, r *http.Request, key, contentType, disposition string) {
+	target, err := m.directUploader().Presign(r.Context(), key, m.ttlFor(contentType), contentType, disposition)
+	if err != nil {
+		log.Error("media: presign", "key", key, "err", err)
+		http.Error(w, "media unavailable", http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Location", target)
+	w.WriteHeader(http.StatusFound)
 }
 
 // streamBlob sends the file under the headers the caller has set.
@@ -977,6 +1034,8 @@ func newMediaSweeper(m *MediaService, interval time.Duration) *mediaSweeper {
 
 func (m *MediaService) sweep(ctx context.Context) {
 	m.sweepPending(ctx)
+	m.sweepDirectUploads(ctx)
+	m.sweepObjects(ctx)
 	m.measureFiles(ctx)
 	m.retain(ctx)
 	m.pruneLinkPreviews(ctx)

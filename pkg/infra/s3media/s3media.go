@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -36,12 +37,15 @@ type S3Store struct {
 	presign *s3.PresignClient
 	bucket  string
 	prefix  string
+	r2      bool
 }
 
 var (
 	_ media.Store       = (*S3Store)(nil)
 	_ media.RangeGetter = (*S3Store)(nil)
 	_ media.Presigner   = (*S3Store)(nil)
+
+	_ media.DirectUploader = (*S3Store)(nil)
 )
 
 // NewS3Store validates cfg and builds a client via s3util.
@@ -66,7 +70,13 @@ func NewS3StoreWithClient(client *s3.Client, bucket, prefix string) (*S3Store, e
 		presign: s3.NewPresignClient(client),
 		bucket:  bucket,
 		prefix:  strings.Trim(prefix, "/"),
+		r2:      isR2(aws.ToString(client.Options().BaseEndpoint)),
 	}, nil
+}
+
+func isR2(endpoint string) bool {
+	u, err := url.Parse(endpoint)
+	return err == nil && strings.HasSuffix(strings.ToLower(u.Hostname()), ".r2.cloudflarestorage.com")
 }
 
 // Backend returns "s3".

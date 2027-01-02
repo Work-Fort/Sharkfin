@@ -61,7 +61,7 @@ describe('DocumentViewer', () => {
   } as Attachment;
   const iso = (ms: number) => new Date(Date.now() + ms).toISOString();
 
-  function open(refreshLink: RefreshLink) {
+  function open(refreshLink: RefreshLink, file = attachment, kind: 'markdown' | 'html' = 'markdown') {
     HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
       this.open = true;
     };
@@ -74,11 +74,25 @@ describe('DocumentViewer', () => {
     );
     const onClose = vi.fn();
     const el = renderInto(() => (
-      <DocumentViewer attachment={attachment} kind="markdown" refreshLink={refreshLink} onClose={onClose} />
+      <DocumentViewer attachment={file} kind={kind} refreshLink={refreshLink} onClose={onClose} />
     ));
     return { el, onClose, dialog: el.querySelector('dialog')! };
   }
   afterEach(() => vi.unstubAllGlobals());
+
+  it('shows an HTML file as a page only through a link of the server', async () => {
+    const html = { ...attachment, filename: 'page.html', contentType: 'application/octet-stream' };
+    const show = async (url: string) => {
+      const { el } = open(async () => ({ url, urlExpiresAt: iso(600_000) }), html, 'html');
+      await flushPromises();
+      return el;
+    };
+    const served = await show('http://h/media/d1?sig=x');
+    expect(served.querySelector('iframe')?.getAttribute('src')).toBe('http://h/media/d1/html-preview?sig=x');
+    const stored = await show('https://bucket.storage.example/blobs/d1?sig=x');
+    expect(stored.querySelector('iframe')).toBeNull();
+    expect(stored.textContent).toContain("This file couldn't be loaded.");
+  });
 
   it('closes on a press outside the document, on Escape (cancel), and not on a press inside it', async () => {
     const { dialog, onClose } = open(async () => ({ url: 'http://h/save', urlExpiresAt: iso(600_000) }));

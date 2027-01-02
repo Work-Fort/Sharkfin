@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Work-Fort/sharkfin/cmd/internal/restcall"
 	"github.com/Work-Fort/sharkfin/pkg/media"
 )
 
@@ -66,38 +67,23 @@ func uploadOne(ctx context.Context, client *http.Client, opts *sendOptions, useT
 		return "", fmt.Errorf("file is empty")
 	}
 
-	endpoint, err := buildAPIURL(opts.addr, useTLS, "/api/v1/channels/"+url.PathEscape(channel)+"/attachments")
-	if err != nil {
-		return "", err
-	}
-	endpoint += "?filename=" + url.QueryEscape(filepath.Base(path))
-
 	ctx, cancel := context.WithTimeout(ctx, attachUploadTimeout(st.Size()))
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, f)
-	if err != nil {
-		return "", err
-	}
-	req.ContentLength = st.Size()
 	// The server sniffs the real type; the declared type only disambiguates
 	// sibling containers (e.g. audio vs video WebM).
 	ct := mime.TypeByExtension(strings.ToLower(filepath.Ext(path)))
 	if ct == "" {
 		ct = "application/octet-stream"
 	}
-	req.Header.Set("Content-Type", ct)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-
-	resp, err := client.Do(req)
+	daemon := restcall.Daemon{Client: client, Token: token, URL: func(p string) (string, error) { return buildAPIURL(opts.addr, useTLS, p) }}
+	body, err := restcall.UploadDirect(ctx, daemon, channel, restcall.File{Name: filepath.Base(path), ContentType: ct, Size: st.Size(), Body: f})
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
-	if resp.StatusCode != http.StatusCreated {
-		return "", fmt.Errorf("upload failed (%s): %s", resp.Status, strings.TrimSpace(string(body)))
+	if body == nil {
+		if body, err = uploadThroughDaemon(ctx, client, opts, useTLS, token, channel, path, ct, f, st.Size()); err != nil {
+			return "", err
+		}
 	}
 	var parsed struct {
 		Attachment struct {
@@ -108,4 +94,33 @@ func uploadOne(ctx context.Context, client *http.Client, opts *sendOptions, useT
 		return "", fmt.Errorf("unexpected upload response: %s", strings.TrimSpace(string(body)))
 	}
 	return parsed.Attachment.ID, nil
+}
+
+// uploadThroughDaemon sends the file to the daemon, which stores it.
+func uploadThroughDaemon(ctx context.Context, client *http.Client, opts *sendOptions, useTLS bool, token, channel, path, contentType string, f io.Reader, size int64) ([]byte, error) {
+	endpoint, err := buildAPIURL(opts.addr, useTLS, "/api/v1/channels/"+url.PathEscape(channel)+"/attachments")
+	if err != nil {
+		return nil, err
+	}
+	endpoint += "?filename=" + url.QueryEscape(filepath.Base(path))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, f)
+	if err != nil {
+		return nil, err
+	}
+	req.ContentLength = size
+	req.Header.Set("Content-Type", contentType)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	if resp.StatusCode != http.StatusCreated {
+		return nil, fmt.Errorf("upload failed (%s): %s", resp.Status, strings.TrimSpace(string(body)))
+	}
+	return body, nil
 }

@@ -24,6 +24,10 @@ func TestLiveDesignCommands(t *testing.T) {
 	var asked []string
 	empty := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/media/config" {
+			_, _ = io.WriteString(w, `{"enabled":true}`)
+			return
+		}
 		body, _ := io.ReadAll(r.Body)
 		asked = append(asked, strings.TrimSpace(r.Method+" "+r.URL.RequestURI()+" "+string(body)))
 		switch {

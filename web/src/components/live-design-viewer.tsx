@@ -145,7 +145,10 @@ export function LiveDesignViewer(props: LiveDesignViewerProps) {
     if (view.as === 'model') await showModel({ format: view.format, data: await blob.arrayBuffer() });
     else if (view.as === 'image') await showImage(blob, file);
     else {
-      setPage(htmlPreviewUrl(url, false));
+      const page = htmlPreviewUrl(url, false);
+      // A link to the object store only downloads: no page is served there.
+      if (page === url) throw new DesignError('UNSUPPORTED_FORMAT', 'The viewer cannot show files of this type.');
+      setPage(page);
       setShown('page');
     }
     if (disposed) return;

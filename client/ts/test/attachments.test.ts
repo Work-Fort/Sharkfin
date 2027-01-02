@@ -163,6 +163,7 @@ describe("attachments", () => {
     const { wsUrl, httpBase } = await startServer(
       () => {},
       (req, body, res) => {
+        if (req.url === "/api/v1/media/config") return res.writeHead(404).end();
         reqs.push({ method: req.method, url: req.url, headers: req.headers, body });
         res.statusCode = 201;
         res.setHeader("Content-Type", "application/json");

@@ -2,6 +2,7 @@
 package sqlite
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -64,11 +65,15 @@ func scanAttachment(r rowScanner) (domain.Attachment, error) {
 
 // CreateAttachment inserts a pending attachment row.
 func (s *Store) CreateAttachment(a *domain.Attachment) error {
+	return createAttachment(context.Background(), s.db, a)
+}
+
+func createAttachment(ctx context.Context, db execer, a *domain.Attachment) error {
 	if a.CreatedAt.IsZero() {
 		a.CreatedAt = time.Now().UTC()
 	}
 	a.Status = domain.AttachmentPending
-	_, err := s.db.Exec(`INSERT INTO attachments
+	_, err := db.ExecContext(ctx, `INSERT INTO attachments
 		(id, uploader_identity_id, channel_id, backend, object_key, filename, content_type, size_bytes, sha256,
 		 width, height, duration_ms, status, created_at, poster_bytes)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,

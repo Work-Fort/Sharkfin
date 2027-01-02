@@ -47,6 +47,8 @@ var (
 	ErrChannelArchived = errors.New("channel is archived")
 	// ErrAttachmentUnavailable means an attachment id is unknown, already sent,
 	// owned by someone else, or belongs to a different channel.
+	ErrDirectUploadNotFound  = errors.New("upload not found or expired")
+	ErrDirectUploadCommitted = errors.New("upload already committed")
 	ErrAttachmentUnavailable = errors.New("attachment not found or not available")
 	// ErrMediaShareExists means the attachment already has an active share link.
 	ErrMediaShareExists = errors.New("attachment already has an active public link")
@@ -624,15 +626,49 @@ type Attachment struct {
 	Filename           string
 	ContentType        string
 	SizeBytes          int64
-	SHA256             string
+	// SHA256 is empty for a direct upload: Sharkfin never read the whole file, so
+	// its type is only verified for the pictures it looked at.
+	SHA256     string
+	Width      *int
+	Height     *int
+	DurationMS *int64
+	Status     string
+	CreatedAt  time.Time
+	AttachedAt *time.Time
+	// Removal is set exactly when Status is AttachmentRemoved.
+	Removal *AttachmentRemoval
+}
+
+// DirectUpload is a file that a client sends straight to the object store, under
+// StagingKey. The commit moves it to ObjectKey, which never changes again.
+type DirectUpload struct {
+	ID                 string
+	AttachmentID       string
+	UploaderIdentityID string
+	ChannelID          int64
+	Backend            string
+	StagingKey         string
+	ObjectKey          string
+	Filename           string
+	DeclaredType       string
+	SizeBytes          int64
 	Width              *int
 	Height             *int
 	DurationMS         *int64
-	Status             string
 	CreatedAt          time.Time
-	AttachedAt         *time.Time
-	// Removal is set exactly when Status is AttachmentRemoved.
-	Removal *AttachmentRemoval
+	// ExpiresAt is when the upload and its staged file are given up. LateAt is when
+	// the staging key is cleaned once more, for a file that arrived after that.
+	ExpiresAt   time.Time
+	LateAt      time.Time
+	CommittedAt *time.Time
+	Settled     bool
+}
+
+// ObjectDeletion is an object that waits to be deleted.
+type ObjectDeletion struct {
+	ID        int64
+	ObjectKey string
+	Poster    bool // delete the poster beside it too
 }
 
 // Bounds on how long a public share link can live.

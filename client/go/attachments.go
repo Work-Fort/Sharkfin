@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -19,8 +20,31 @@ const (
 	DispositionAttachment = "attachment"
 )
 
-// uploadAttachment streams r to POST /api/v1/channels/{channel}/attachments.
+// uploadAttachment sends r straight to the object store when the server offers
+// that, and through the server otherwise.
 func uploadAttachment(ctx context.Context, t *restTransport, channel, filename string, r io.Reader, opts *UploadOpts) (*Attachment, error) {
+	// Without an answer, the upload itself reports what is wrong.
+	if cfg, err := mediaConfig(ctx, t); err == nil && cfg.DirectUpload && r != nil {
+		var o UploadOpts
+		if opts != nil {
+			o = *opts
+		}
+		body, size, err := knownSize(r, o.Size, cfg.MaxUploadBytes)
+		if err != nil {
+			return nil, err
+		}
+		a, err := uploadDirect(ctx, t, channel, filename, body, size, o)
+		if !errors.Is(err, errNoDirectUpload) {
+			return a, err
+		}
+		r, o.Size = body, size
+		opts = &o
+	}
+	return streamAttachment(ctx, t, channel, filename, r, opts)
+}
+
+// streamAttachment streams r to POST /api/v1/channels/{channel}/attachments.
+func streamAttachment(ctx context.Context, t *restTransport, channel, filename string, r io.Reader, opts *UploadOpts) (*Attachment, error) {
 	q := url.Values{}
 	q.Set("filename", filename)
 	contentType := "application/octet-stream"
@@ -150,8 +174,11 @@ func resolveBroadcastAttachments(baseURL string, d json.RawMessage) json.RawMess
 // --- RESTClient ---
 
 // UploadAttachment uploads a file to a channel as a pending attachment
-// and returns it. The body is streamed from r without buffering; set
-// opts.Size when known so the request carries a Content-Length. Pass
+// and returns it. When MediaConfig.DirectUpload is set, the file goes
+// straight to the server's object store, otherwise through the server.
+// The body is streamed from r without buffering, except that a direct
+// upload reads it into memory when neither opts.Size nor r (Len or Seek)
+// tells its size. Pass
 // the returned ID in SendOpts.AttachmentIDs to attach it to a message.
 // Pending uploads that are never sent expire server-side. The client's
 // default request timeout does not apply; bound the upload with ctx.

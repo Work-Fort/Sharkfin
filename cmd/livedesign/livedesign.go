@@ -278,8 +278,7 @@ func (o *options) source(cmd *cobra.Command, channel string) (string, error) {
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
-	path := "/api/v1/channels/" + url.PathEscape(channel) + "/attachments?" + url.Values{"filename": {filepath.Base(o.file)}}.Encode()
-	raw, err := restcall.Upload(cmd.Context(), &o.rest, http.MethodPost, path, contentType, data)
+	raw, err := restcall.UploadAttachment(cmd.Context(), &o.rest, channel, filepath.Base(o.file), contentType, data)
 	if err != nil {
 		return "", fmt.Errorf("upload %s: %w", o.file, err)
 	}

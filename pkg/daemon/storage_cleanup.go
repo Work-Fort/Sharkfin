@@ -1069,6 +1069,9 @@ func (m *MediaService) collectUnused(ctx context.Context) (deleted []string) {
 				err = errors.Join(err, m.cfg.Store.Delete(ctx, posterKey(domain.Attachment{ObjectKey: f.ObjectKey})))
 			}
 			if err == nil {
+				err = m.objectDeleted(ctx, backend, f.ObjectKey)
+			}
+			if err == nil {
 				err = m.store.ForgetUnusedFile(ctx, backend, f.ObjectKey)
 			}
 			if err != nil {
@@ -1089,6 +1092,10 @@ func (m *MediaService) collectUnused(ctx context.Context) (deleted []string) {
 func (m *MediaService) discard(ctx context.Context, a domain.Attachment) {
 	err := m.deleteBlobs(ctx, a)
 	if err == nil {
+		// The row's deletion queued it. It stays queued if this fails.
+		if err := m.objectDeleted(context.WithoutCancel(ctx), a.Backend, a.ObjectKey); err != nil {
+			log.Warn("media: forget deleted blob", "key", a.ObjectKey, "err", err)
+		}
 		return
 	}
 	log.Warn("media: delete blob", "key", a.ObjectKey, "err", err)

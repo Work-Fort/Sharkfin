@@ -23,7 +23,7 @@ var mediaFlags = []struct {
 	def  string
 	desc string
 }{
-	{"media-backend", "fs", "Attachment storage backend: fs, s3, or none (disables uploads)"},
+	{"media-backend", "fs", "Attachment storage backend: fs, s3, db (in Sharkfin's own database), or none (disables uploads)"},
 	{"media-dir", "", "Directory for fs media storage (defaults to <state dir>/media)"},
 	{"media-max-upload", "50MiB", "Initial maximum attachment size (bytes, or with KiB/MiB/GiB suffix); the media_max_upload server setting overrides it"},
 	{"media-image-url-ttl", "15m", "Lifetime of signed URLs for images"},
@@ -109,6 +109,8 @@ func buildMediaConfig(v *viper.Viper, stateDir string) (*pkgdaemon.MediaConfig, 
 			return nil, fmt.Errorf("init media dir: %w", err)
 		}
 		cfg.Store = st
+	case "db":
+		cfg.Database = true
 	case "s3":
 		access, err := readSecretFile("media-s3-access-key-file", v.GetString("media-s3-access-key-file"), "SHARKFIN_MEDIA_S3_ACCESS_KEY")
 		if err != nil {
@@ -143,7 +145,7 @@ func buildMediaConfig(v *viper.Viper, stateDir string) (*pkgdaemon.MediaConfig, 
 		}
 		cfg.S3Proxy = proxy
 	default:
-		return nil, fmt.Errorf("--media-backend must be fs, s3 or none (got %q)", backend)
+		return nil, fmt.Errorf("--media-backend must be fs, s3, db or none (got %q)", backend)
 	}
 	return cfg, nil
 }

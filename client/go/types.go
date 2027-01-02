@@ -187,6 +187,9 @@ type MediaConfig struct {
 	AVURLTTLSeconds       int64    `json:"av_url_ttl_seconds,omitempty"`
 	UploadRatePerMinute   int      `json:"upload_rate_per_minute,omitempty"`
 	SupportsRangeRequests bool     `json:"supports_range_requests,omitempty"`
+	// DirectUpload: files go straight to the object store. UploadAttachment
+	// does that by itself.
+	DirectUpload bool `json:"direct_upload,omitempty"`
 }
 
 // ChannelRenamedEvent is the payload of a channel.renamed server push.

@@ -395,7 +395,10 @@ func (s *Store) ForgetUnusedFile(ctx context.Context, backend, objectKey string)
 
 // UnusedFileBytes implements domain.AttachmentCleanupStore.
 func (s *Store) UnusedFileBytes(ctx context.Context) (n int64, err error) {
-	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(bytes), 0) FROM unused_files`).Scan(&n); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT
+			(SELECT COALESCE(SUM(bytes), 0) FROM unused_files)
+			+ (SELECT COALESCE(SUM(f.bytes), 0) FROM object_deletions f WHERE NOT `+fileUsed+`
+				AND NOT EXISTS (SELECT 1 FROM unused_files u WHERE u.backend = f.backend AND u.object_key = f.object_key))`).Scan(&n); err != nil {
 		return 0, fmt.Errorf("sum unused files: %w", err)
 	}
 	return n, nil

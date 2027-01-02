@@ -45,6 +45,10 @@ func TestSendAttachCaptionSources(t *testing.T) {
 	var uploads atomic.Int32
 	bodies := make(chan string, 1)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/media/config") {
+			_, _ = w.Write([]byte(`{"enabled":true}`))
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, "/attachments") {
 			uploads.Add(1)
 			w.WriteHeader(http.StatusCreated)
