@@ -27,6 +27,16 @@ interface DecisionsPageProps {
   onNavigateDeepLink: (target: DeepLinkTarget) => void;
 }
 
+/** A tab's name, shown short on a phone; screen readers get the full one at any width. */
+function TabLabel(props: { full: string; short: string }) {
+  return (
+    <>
+      <span class="sf-decisions__tab-full">{props.full}</span>
+      <span class="sf-decisions__tab-short" aria-hidden="true">{props.short}</span>
+    </>
+  );
+}
+
 const EMPTY: Record<DecisionsScope, string> = {
   for_me: 'No open decisions waiting on you.',
   untargeted: 'No open decisions in your channels.',
@@ -276,9 +286,9 @@ export function DecisionsPage(props: DecisionsPageProps) {
           <void-tabs-list>
             <void-tabs-trigger value="for_me">For you</void-tabs-trigger>
             <Show when={hasChannelsTab()}>
-              <void-tabs-trigger value="untargeted">Open in your channels</void-tabs-trigger>
+              <void-tabs-trigger value="untargeted"><TabLabel full="Open in your channels" short="Channels" /></void-tabs-trigger>
             </Show>
-            <void-tabs-trigger value="sent">Sent by you</void-tabs-trigger>
+            <void-tabs-trigger value="sent"><TabLabel full="Sent by you" short="Sent" /></void-tabs-trigger>
           </void-tabs-list>
           <void-tabs-content value="for_me">
             <Show when={props.store.scope() === 'for_me'}><Cards /></Show>
