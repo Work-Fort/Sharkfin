@@ -131,6 +131,9 @@ import type {
   WakeChannelsPage,
   ListMessageReferencesOptions,
   ListMyDecisionsOptions,
+  UserPreferences,
+  UserPreferencesPatch,
+  UserPreferencesUpdated,
   MessageReferencesPage,
   SearchMessagesOptions,
   SearchPage,
@@ -389,6 +392,10 @@ function toSidebarOrder(d: any): SidebarOrder {
   };
 }
 
+function toUserPreferences(d: any): UserPreferences {
+  return { decisionsNewestFirst: d?.decisions_newest_first ?? false };
+}
+
 function toWakeAgent(d: any): WakeAgent {
   return { identityId: d.identity_id ?? "", username: d.username ?? "", eligible: d.eligible ?? false, createdAt: d.created_at ?? "" };
 }
@@ -540,6 +547,11 @@ export class SharkfinClient extends Emitter {
             break;
           case "a2ui.checklist_updated":
             this.emit("a2ui.checklist_updated", toChecklistUpdate(env.d));
+            break;
+          case "user_preferences.updated":
+            this.emit("user_preferences.updated", {
+              preferences: toUserPreferences((env.d as { preferences?: unknown } | null)?.preferences),
+            } satisfies UserPreferencesUpdated);
             break;
           case "decisions.changed":
             this.emit("decisions.changed", {});
@@ -1279,6 +1291,25 @@ export class SharkfinClient extends Emitter {
       })),
       ...(data?.next_cursor ? { nextCursor: data.next_cursor } : {}),
     };
+  }
+
+  /** The caller's preferences, saved or default (HTTP GET /api/v1/me/preferences). They are the same on all their devices. */
+  async myPreferences(): Promise<UserPreferences> {
+    return toUserPreferences(await this.http("/api/v1/me/preferences"));
+  }
+
+  /**
+   * Change the preferences that are set in `patch`, and return all of them (HTTP PATCH /api/v1/me/preferences). Every
+   * connection of the caller gets a `user_preferences.updated` event.
+   */
+  async updateMyPreferences(patch: UserPreferencesPatch): Promise<UserPreferences> {
+    return toUserPreferences(
+      await this.http("/api/v1/me/preferences", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decisions_newest_first: patch.decisionsNewestFirst }),
+      }),
+    );
   }
 
   /**

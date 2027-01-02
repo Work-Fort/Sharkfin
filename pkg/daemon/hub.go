@@ -66,6 +66,10 @@ type Hub struct {
 	awayPolicy domain.AutoAwayPolicy
 	now        func() time.Time
 
+	// preferencesMu keeps the events about preferences in the order of the changes.
+	// Lock it before mu.
+	preferencesMu sync.Mutex
+
 	live liveConns
 
 	cardFunctions cardFunctions
@@ -881,8 +885,11 @@ func (h *Hub) BroadcastUserUpdated(username string, metadata *string) {
 // BroadcastChannelStarred tells the identity's own connections that it starred
 // or unstarred a channel. Stars are private: nobody else receives the event.
 func (h *Hub) BroadcastChannelStarred(identityID string, star *sharkfinv1.ChannelStar) {
-	data := marshalEvent("channel.starred", star)
+	h.sendToIdentity(identityID, marshalEvent("channel.starred", star))
+}
 
+// sendToIdentity sends a frame to the identity's own connections.
+func (h *Hub) sendToIdentity(identityID string, data []byte) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 	for _, conns := range h.clients {

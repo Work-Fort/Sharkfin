@@ -357,6 +357,22 @@
    "username": "kazw"
   }
  },
+ "user_preferences.updated": {
+  "type": "user_preferences.updated",
+  "d": {
+   "preferences": {
+    "decisions_newest_first": true
+   }
+  }
+ },
+ "user_preferences.updated off": {
+  "type": "user_preferences.updated",
+  "d": {
+   "preferences": {
+    "decisions_newest_first": false
+   }
+  }
+ },
  "user.updated": {
   "type": "user.updated",
   "d": {

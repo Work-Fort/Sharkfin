@@ -127,6 +127,24 @@ describe('connection lifecycle', () => {
     expect(getStores().media.enabled()).toBe(true);
   });
 
+  it.each([
+    ['reconnect', () => mockClient._emit('reconnect')],
+    ['visibilitychange', () => document.dispatchEvent(new Event('visibilitychange'))],
+    ['focus', () => window.dispatchEvent(new Event('focus'))],
+    ['online', () => window.dispatchEvent(new Event('online'))],
+  ])('reads the saved order of the decisions at the start and again on %s', async (_, resume) => {
+    await initApp();
+    await flushPromises();
+    expect(mockClient.myPreferences).toHaveBeenCalledOnce();
+    expect(getStores().decisions.newestFirst()).toBe(true);
+
+    mockClient.myPreferences.mockResolvedValue({ decisionsNewestFirst: false });
+    resume();
+    await flushPromises();
+    expect(mockClient.myPreferences).toHaveBeenCalledTimes(2);
+    expect(getStores().decisions.newestFirst()).toBe(false);
+  });
+
   it('refetches active channel history and DMs on reconnect', async () => {
     mockClient.history.mockResolvedValue([
       { id: 1, from: 'alice', body: 'before sleep', sentAt: '2026-03-15T09:00:00Z' },

@@ -24,6 +24,17 @@ type PresenceConnections struct {
 	Presence bool `json:"presence"`
 }
 
+// UserPreferences are all preferences of a user, saved or default.
+type UserPreferences struct {
+	// DecisionsNewestFirst shows the newest card first in the decisions inbox.
+	DecisionsNewestFirst bool `json:"decisions_newest_first"`
+}
+
+// UserPreferencesPatch changes the preferences that are not nil.
+type UserPreferencesPatch struct {
+	DecisionsNewestFirst *bool `json:"decisions_newest_first,omitempty"`
+}
+
 // PresenceEntry is one user's live presence from GET /api/v1/presence.
 type PresenceEntry struct {
 	Username       string              `json:"username"`
