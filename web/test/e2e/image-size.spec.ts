@@ -251,7 +251,7 @@ test('changes the size in every open window at once', async ({ page, context }) 
   await openStandalone(other);
   await choose(page, 'Small');
   await expect(other.locator('.sf-messages')).toHaveAttribute('data-image-size', 'small');
-  await settings(other).click();
+  await openSettings(other);
   await expect(other.getByRole('radio', { name: 'Small' })).toBeChecked();
 });
 
