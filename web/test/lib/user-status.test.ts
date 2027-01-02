@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { atLocalTime, formatUntil, localDate, syncHostTimeZone } from '../../src/lib/date';
+import { atLocalTime, formatUntil, localDate } from '../../src/lib/date';
 import { clearAfterChoices, clearAt, parseTimeOfDay } from '../../src/lib/user-status';
+import { syncHostTime } from '../helpers';
 
 const w = window as unknown as { __WORKFORT_TIME_ZONE__?: string };
 function zone(name?: string) {
   if (name) w.__WORKFORT_TIME_ZONE__ = name;
   else delete w.__WORKFORT_TIME_ZONE__;
-  syncHostTimeZone();
+  syncHostTime();
 }
 afterEach(() => zone());
 

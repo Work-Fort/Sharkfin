@@ -50,55 +50,57 @@ export function UserCard(props: UserCardProps) {
 
   return (
     <div class="sf-user-card">
-      <div class="sf-user-card__head">
-        <SenderAvatar
-          size="lg"
-          username={props.username}
-          type={type()}
-          user={props.user}
-          status={presence()?.tone}
-          aria-hidden="true"
-        />
-        <div class="sf-user-card__who">
-          <div class="sf-user-card__title">
-            <span class="sf-user-card__name">{props.username}</span>
-            <IdentityBadge type={type()} showUsers />
+      <Show when={props.user || props.type} fallback={<SharedProfile card={{ kind: 'unknown', name: props.username }} />}>
+        <div class="sf-user-card__head">
+          <SenderAvatar
+            size="lg"
+            username={props.username}
+            type={type()}
+            user={props.user}
+            status={presence()?.tone}
+            aria-hidden="true"
+          />
+          <div class="sf-user-card__who">
+            <div class="sf-user-card__title">
+              <span class="sf-user-card__name">{props.username}</span>
+              <IdentityBadge type={type()} showUsers />
+            </div>
+            <Show when={presence()}>
+              {(shown) => (
+                <div class="sf-user-card__status">
+                  <void-status-dot status={shown().tone} aria-hidden="true" />
+                  <span>{shown().label}</span>
+                  <Show when={props.user?.workItem}>
+                    <span class="sf-user-card__work-item">{props.user!.workItem}</span>
+                  </Show>
+                </div>
+              )}
+            </Show>
           </div>
-          <Show when={presence()}>
-            {(shown) => (
-              <div class="sf-user-card__status">
-                <void-status-dot status={shown().tone} aria-hidden="true" />
-                <span>{shown().label}</span>
-                <Show when={props.user?.workItem}>
-                  <span class="sf-user-card__work-item">{props.user!.workItem}</span>
-                </Show>
-              </div>
-            )}
-          </Show>
         </div>
-      </div>
-      <Show when={props.user?.status}>
-        {(status) => (
-          <div class="sf-user-card__phrase">
-            <span class="sf-status-emoji">
-              <StatusGlyph status={status()} />
-            </span>
-            <span>{status().text}</span>
-          </div>
-        )}
-      </Show>
-      <Show when={props.heldHandle}>
-        {(slug) => <div class="sf-user-card__handle sf-muted">Holds @{slug()}</div>}
-      </Show>
-      <Show when={formatLocalizedTimestamp(props.user?.lastSeen ?? '')}>
-        {(seen) => (
-          <div class="sf-muted">
-            Last seen{' '}
-            <time datetime={props.user!.lastSeen} title={formatFullTimestamp(props.user!.lastSeen!)}>
-              {seen()}
-            </time>
-          </div>
-        )}
+        <Show when={props.user?.status}>
+          {(status) => (
+            <div class="sf-user-card__phrase">
+              <span class="sf-status-emoji">
+                <StatusGlyph status={status()} />
+              </span>
+              <span>{status().text}</span>
+            </div>
+          )}
+        </Show>
+        <Show when={props.heldHandle}>
+          {(slug) => <div class="sf-user-card__handle sf-muted">Holds @{slug()}</div>}
+        </Show>
+        <Show when={formatLocalizedTimestamp(props.user?.lastSeen ?? '')}>
+          {(seen) => (
+            <div class="sf-muted">
+              Last seen{' '}
+              <time datetime={props.user!.lastSeen} title={formatFullTimestamp(props.user!.lastSeen!)}>
+                {seen()}
+              </time>
+            </div>
+          )}
+        </Show>
       </Show>
       <Show when={holdTarget()} keyed>
         {(target) => <AgentHold control={props.agentControl!} target={target} messageId={props.messageId!} username={props.username} />}

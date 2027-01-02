@@ -241,7 +241,7 @@ test.describe('Scope module-federation mount', () => {
     await row.locator('.sf-msg__avatar').hover();
     await expect(card).toBeVisible();
     await expect(card).toContainText('admin');
-    await expect(card.locator('.wf-profile-status')).toBeVisible();
+    await expect(card.locator('.sf-user-card__status')).toBeVisible();
     await page.mouse.move(0, 0);
     await expect(card).toHaveCount(0);
 
