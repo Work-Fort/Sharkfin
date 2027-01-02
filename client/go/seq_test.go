@@ -4,8 +4,10 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -72,5 +74,34 @@ func TestRESTClientSeq(t *testing.T) {
 	res, err = c.ListReactionsBySeq(ctx, "dev", 4)
 	if err != nil || len(res.Reactions) != 1 || res.Reactions[0].Count != 1 {
 		t.Fatalf("ListReactionsBySeq = %+v, %v", res, err)
+	}
+}
+
+func TestBatchListReactions(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got = r.Method + " " + r.URL.Path + " " + string(body)
+		if strings.Contains(string(body), "[]") {
+			io.WriteString(w, `{"messages":[]}`)
+			return
+		}
+		io.WriteString(w, `{"messages":[{"message_id":801,"seq":4,"channel":"dev","reactions":[{"emoji":"👍","count":1,"users":["a"]}]}]}`)
+	}))
+	defer srv.Close()
+	c := NewRESTClient(srv.URL, WithAPIKey("tok"))
+
+	list, err := c.BatchListReactions(context.Background(), []int64{801, 802})
+	if err != nil || len(list) != 1 || list[0].MessageID != 801 || list[0].Seq != 4 || len(list[0].Reactions) != 1 || list[0].Reactions[0].Emoji != "👍" {
+		t.Fatalf("BatchListReactions = %+v, %v", list, err)
+	}
+	if want := `POST /api/v1/messages/reactions/batch {"message_ids":[801,802]}`; got != want {
+		t.Fatalf("asked %s, want %s", got, want)
+	}
+	if list, err = c.BatchListReactions(context.Background(), nil); err != nil || len(list) != 0 {
+		t.Fatalf("no IDs: %+v, %v", list, err)
+	}
+	if want := `POST /api/v1/messages/reactions/batch {"message_ids":[]}`; got != want {
+		t.Fatalf("asked %s, want %s", got, want)
 	}
 }

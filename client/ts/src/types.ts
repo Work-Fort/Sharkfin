@@ -489,6 +489,16 @@ export interface ReactionResult {
   customEmoji?: CustomMediaRef;
 }
 
+/** The reactions to one message, from batchListReactions. */
+export interface MessageReactions {
+  messageId: number;
+  /** Per-channel sequence number of the message. */
+  seq: number;
+  channel: string;
+  channelUuid: string;
+  reactions: ReactionGroup[];
+}
+
 /** Payload of a reaction.added or reaction.removed broadcast. */
 export interface ReactionEvent {
   channel: string;

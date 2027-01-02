@@ -1674,6 +1674,40 @@ func (h *RESTHandler) handleListReactions(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, res)
 }
 
+// --- POST /api/v1/messages/reactions/batch ---
+
+const maxBatchReactionBytes = 64 << 10
+
+func (h *RESTHandler) handleBatchListReactions(w http.ResponseWriter, r *http.Request) {
+	caller, identity := h.callerIdentity(w, r)
+	if identity == nil {
+		return
+	}
+	if !h.requirePermission(w, identity, "history") {
+		return
+	}
+	body, ok := readBody(w, r, maxBatchReactionBytes)
+	if !ok {
+		return
+	}
+	var req sharkfinv1.BatchListReactionsRequest
+	if err := decodeKnownRequest(bytes.NewReader(body), &req); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	res, status, err := executeBatchReactionList(h.store, h.policy, caller, identity, req.GetMessageIds())
+	if err != nil {
+		if status >= 500 {
+			log.Error("rest: batch list reactions", "err", err)
+			http.Error(w, "list reactions failed", status)
+			return
+		}
+		http.Error(w, err.Error(), status)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 // pathReaction is the reaction that a route names. The routes of custom emojis
 // have custom_emoji_id.
 func pathReaction(r *http.Request) reactionSelector {

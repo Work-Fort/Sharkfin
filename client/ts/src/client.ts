@@ -45,6 +45,7 @@ import type {
   ReactionSelector,
   ReactionGroup,
   ReactionResult,
+  MessageReactions,
   ReactionEvent,
   AskOptions,
   AskResult,
@@ -1981,6 +1982,20 @@ export class SharkfinClient extends Emitter {
       reactions?: ReactionGroup[];
     };
     return (data.reactions ?? []).map((g) => this.toReactionGroup(g));
+  }
+
+  /**
+   * List the reactions to up to 100 messages by their global ids, duplicates included. Each message is in the answer
+   * once, in no promised order: match them by messageId. Messages that are missing or that the caller can't read are
+   * left out.
+   */
+  async batchListReactions(messageIds: number[]): Promise<MessageReactions[]> {
+    const data = (await this.http("/api/v1/messages/reactions/batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message_ids: messageIds }),
+    })) as { messages?: unknown[] };
+    return (data.messages ?? []).map((m) => this.toReaction<MessageReactions>(m));
   }
 
   // --- Questions (A2UI) ---

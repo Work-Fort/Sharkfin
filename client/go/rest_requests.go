@@ -327,6 +327,24 @@ func (c *RESTClient) ListReactionsBySeq(ctx context.Context, channel string, seq
 	return &out, nil
 }
 
+// BatchListReactions lists the reactions on up to 100 messages by their global
+// IDs, duplicates included. Each message is in the answer once, in no promised
+// order: match them by MessageID. Messages that are missing or that the caller
+// can't read are left out.
+func (c *RESTClient) BatchListReactions(ctx context.Context, messageIDs []int64) ([]ReactionResult, error) {
+	var out struct {
+		Messages []ReactionResult `json:"messages"`
+	}
+	if messageIDs == nil {
+		messageIDs = []int64{}
+	}
+	body := map[string]any{"message_ids": messageIDs}
+	if _, err := c.transport.do(ctx, http.MethodPost, "/api/v1/messages/reactions/batch", body, &out); err != nil {
+		return nil, err
+	}
+	return out.Messages, nil
+}
+
 // AddReactionBySeq adds (or, with toggle, toggles) an emoji reaction on
 // the message #channel#seq.
 func (c *RESTClient) AddReactionBySeq(ctx context.Context, channel string, seq int64, emoji string, toggle bool) (*ReactionResult, error) {

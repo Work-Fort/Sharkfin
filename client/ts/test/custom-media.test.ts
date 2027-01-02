@@ -242,4 +242,28 @@ describe("custom media in messages", () => {
     push({ type: "custom_media.updated", d: { action: "created", asset: wireAsset } });
     expect(events).toEqual([ref, { action: "created", asset }]);
   });
+
+  it("lists the reactions to several messages", async () => {
+    const { client, calls } = http(
+      { status: 200, body: { messages: [
+        { message_id: 1, seq: 4, channel: "general", channel_uuid: "u-1",
+          reactions: [{ emoji: ":party:", count: 1, users: ["a"], custom_emoji_id: "cm_1", custom_emoji: wireRef }] },
+        { message_id: 2, seq: 5, channel: "general", channel_uuid: "u-1", reactions: [] },
+      ] } },
+      { status: 200, body: { messages: [] } },
+      { status: 403, body: "permission denied: history" },
+    );
+    expect(await client.batchListReactions([1, 2, 3])).toEqual([
+      { messageId: 1, seq: 4, channel: "general", channelUuid: "u-1",
+        reactions: [{ emoji: ":party:", count: 1, users: ["a"], customEmojiId: "cm_1", customEmoji: ref }] },
+      { messageId: 2, seq: 5, channel: "general", channelUuid: "u-1", reactions: [] },
+    ]);
+    expect(await client.batchListReactions([])).toEqual([]);
+    await expect(client.batchListReactions([1])).rejects.toThrow("permission denied: history");
+    expect(calls.map((c) => [c.method, c.url, c.body])).toEqual([
+      ["POST", "http://chat.test/api/v1/messages/reactions/batch", '{"message_ids":[1,2,3]}'],
+      ["POST", "http://chat.test/api/v1/messages/reactions/batch", '{"message_ids":[]}'],
+      ["POST", "http://chat.test/api/v1/messages/reactions/batch", '{"message_ids":[1]}'],
+    ]);
+  });
 });

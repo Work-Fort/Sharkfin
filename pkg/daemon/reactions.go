@@ -281,6 +281,45 @@ func executeReactionList(
 	}, 0, nil
 }
 
+// maxBatchReactionMessages is how many message IDs a batch may have as sent,
+// duplicates included.
+const maxBatchReactionMessages = 100
+
+// executeBatchReactionList is executeReactionList for each message, once. It
+// leaves out those that are missing or that the caller can't read, without
+// saying so: the answer must not tell the two apart.
+func executeBatchReactionList(
+	store domain.Store,
+	polRel *policy.Reloader,
+	caller auth.Identity,
+	identity *domain.Identity,
+	messageIDs []int64,
+) (*sharkfinv1.BatchListReactionsResponse, int, error) {
+	if len(messageIDs) > maxBatchReactionMessages {
+		return nil, http.StatusBadRequest, fmt.Errorf("message_ids: at most %d", maxBatchReactionMessages)
+	}
+	if slices.ContainsFunc(messageIDs, func(id int64) bool { return id <= 0 }) {
+		return nil, http.StatusBadRequest, errors.New("message_ids must be positive integers")
+	}
+	out := &sharkfinv1.BatchListReactionsResponse{}
+	seen := make(map[int64]bool, len(messageIDs))
+	for _, id := range messageIDs {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		res, status, err := executeReactionList(store, polRel, caller, identity, id)
+		if status == http.StatusNotFound || status == http.StatusForbidden {
+			continue
+		}
+		if err != nil {
+			return nil, status, err
+		}
+		out.Messages = append(out.Messages, res)
+	}
+	return out, 0, nil
+}
+
 func hasUserReacted(groups []domain.ReactionGroup, emoji, username string) bool {
 	for _, g := range groups {
 		if g.Emoji != emoji || g.Custom != nil {
