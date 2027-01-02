@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-import { For, Show, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
+import { For, Show, createMemo, onSettled } from 'solid-js';
 import { parseDiff, type DiffFile } from '../lib/diff';
 import { loadHighlight } from '../lib/highlight';
-import { voidEvents } from '../lib/void-events';
 import { CodeBlock } from './code-block';
+import { CopyButton } from './copy-button';
 
 /** A fence whose language is `diff` or `patch` draws as a diff. */
 export const isDiff = (info?: string) => /^(diff|patch)$/i.test(info?.trim() ?? '');
@@ -48,8 +48,9 @@ function FileDiff(props: { file: DiffFile; label?: string; /** The whole patch, 
   return (
     <void-diff class="void-md__diff" line-numbers={numbered()} style={{ '--void-diff-number-width': numberWidth() }}>
       <void-diff-title>{props.file.title ?? props.label}</void-diff-title>
+      {/* They copy the patch as it was written, with the markers that a selection of the lines leaves out. */}
       <void-diff-actions>
-        <Show when={props.all}>{(all) => <CopyButton text={all()} label="Copy all" />}</Show>
+        <Show when={props.all}>{(all) => <CopyButton text={all()} label="Copy all" words />}</Show>
         <CopyButton text={props.file.source} label="Copy" />
       </void-diff-actions>
       <void-diff-body>
@@ -74,29 +75,5 @@ function FileDiff(props: { file: DiffFile; label?: string; /** The whole patch, 
         </For>
       </void-diff-body>
     </void-diff>
-  );
-}
-
-/** Copies the patch as it was written, with the markers that a selection of the lines leaves out. */
-function CopyButton(props: { text: string; label: string }) {
-  const [copied, setCopied] = createSignal(false);
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(timer));
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(props.text);
-      setCopied(true);
-      clearTimeout(timer);
-      timer = setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // Ignore clipboard failures in restricted contexts.
-    }
-  }
-
-  return (
-    <void-button size="sm" variant="ghost" ref={voidEvents('void-button', { 'void-click': () => void copy() })}>
-      {copied() ? 'Copied' : props.label}
-    </void-button>
   );
 }

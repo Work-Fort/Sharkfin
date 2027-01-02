@@ -115,12 +115,16 @@ describe('DiffBlock', () => {
     const second = PATCH.replaceAll('a.ts', 'b.ts');
     const el = renderInto(() => <MarkdownContent content={fence('diff', `${PATCH}\n${second}`)} />);
     const buttons = [...el.querySelectorAll('void-button')] as HTMLElement[];
-    expect(buttons.map((b) => b.textContent)).toEqual(['Copy all', 'Copy', 'Copy']);
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Copy all', 'Copy', 'Copy']);
+    // Only the button for the whole patch has words; a file's has the icon of a code block's.
+    expect(buttons.map((b) => b.textContent)).toEqual(['Copy all', '', '']);
+    expect(buttons.map((b) => b.querySelectorAll('svg').length)).toEqual([0, 1, 1]);
     for (const b of buttons) b.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     await Promise.resolve();
     flush();
     expect(writeText.mock.calls.map(([text]) => text)).toEqual([`${PATCH}\n${second}`, PATCH, second]);
-    expect(buttons[2]!.textContent).toBe('Copied');
+    expect(buttons[0]!.textContent).toBe('Copied');
+    expect(buttons[2]!.getAttribute('aria-label')).toBe('Copied');
   });
 
   it('shows text that is not a diff, and any diff on an older host, as code', () => {

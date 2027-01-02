@@ -65,12 +65,14 @@ describe('MarkdownContent', () => {
     expect(codeCard?.querySelector('pre code')?.textContent).toBe('sharkfin watch');
 
     const copyBtn = codeCard?.querySelector('void-button') as HTMLElement;
-    expect(copyBtn?.textContent).toBe('Copy');
+    expect(copyBtn?.getAttribute('aria-label')).toBe('Copy code');
+    expect(copyBtn.textContent).toBe('');
+    expect(copyBtn.querySelector('svg')).toBeTruthy();
     copyBtn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
     await Promise.resolve();
     flush();
     expect(writeText).toHaveBeenCalledWith('sharkfin watch');
-    expect(copyBtn.textContent).toBe('Copied');
+    expect(copyBtn.getAttribute('aria-label')).toBe('Copied');
   });
 
   it('never calls renderText for inline code or fenced code blocks and strips raw HTML/images', () => {

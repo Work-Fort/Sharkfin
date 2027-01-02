@@ -319,3 +319,32 @@ test('a finger leaves no highlight behind', async ({ page }) => {
   expect(await msg.evaluate((el) => el.matches(':hover'))).toBe(true);
   expect(await look(msg)).toEqual(rest);
 });
+
+for (const theme of THEMES) {
+  test(`the time beside a follow-up message is legible on a phone (${theme})`, async ({ page }) => {
+    await open(page, theme);
+    const time = row(page, 'Continuation: ').locator('.sf-msg__time--gutter');
+    const size = () => time.evaluate((el) => Math.round(parseFloat(getComputedStyle(el).fontSize)));
+    expect(await size()).toBe(11);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await settle(page);
+    expect(await size()).toBe(12);
+    // The longest time, in the 12-hour clock.
+    const seen = await time.evaluate((el) => {
+      el.textContent = '12:38 PM';
+      const { rgba, over, bgOf, ratio } = window.__color;
+      const style = getComputedStyle(el);
+      const gutter = el.closest('.sf-msg__gutter')!.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      return {
+        opacity: style.opacity,
+        contrast: ratio(over(rgba(style.color), bgOf(el)), bgOf(el)),
+        fits: box.left >= gutter.left - 1 && box.right <= gutter.right + 1,
+      };
+    });
+    expect(seen.opacity).toBe('1');
+    expect(seen.contrast).toBeGreaterThanOrEqual(4.5);
+    expect(seen.fits).toBe(true);
+    if (process.env.SF_SHOTS) await page.screenshot({ path: `${process.env.SF_SHOTS}/phone-time-${test.info().project.name}-${theme}.png` });
+  });
+}
