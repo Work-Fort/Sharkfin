@@ -3,6 +3,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { fixture, imageLoaded, png, post, request, type TestFile } from './files';
 import { routeUntilClosed } from './route';
 import { getConfig, openScopeHost, type HostOptions } from './scope-host';
+import { openSettings } from './profile-menu';
 
 const SIZES = {
   small: { share: 0.25, narrowShare: 0.45, least: 12, tall: 0.2 },
@@ -121,10 +122,9 @@ async function limits(page: Page, size: Size) {
 const nextFrames = (page: Page) =>
   page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
 
-const settings = (page: Page) => page.getByRole('button', { name: 'Settings', exact: true });
 
 async function choose(page: Page, size: string): Promise<void> {
-  await settings(page).click();
+  await openSettings(page);
   await page.getByRole('radiogroup', { name: 'Image size' }).getByRole('radio', { name: size }).click();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('radiogroup', { name: 'Image size' })).toBeHidden();
@@ -238,7 +238,7 @@ test('remembers the size on this device, and falls back to medium', async ({ pag
   await expect(list).toHaveAttribute('data-image-size', 'large');
   await page.reload();
   await expect(list).toHaveAttribute('data-image-size', 'large');
-  await settings(page).click();
+  await openSettings(page);
   await expect(page.getByRole('radio', { name: 'Large' })).toBeChecked();
   await page.evaluate(() => localStorage.setItem('sharkfin:image-size', 'enormous'));
   await page.reload();
@@ -251,7 +251,7 @@ test('changes the size in every open window at once', async ({ page, context }) 
   await openStandalone(other);
   await choose(page, 'Small');
   await expect(other.locator('.sf-messages')).toHaveAttribute('data-image-size', 'small');
-  await settings(other).click();
+  await openSettings(other);
   await expect(other.getByRole('radio', { name: 'Small' })).toBeChecked();
 });
 
@@ -267,7 +267,7 @@ for (const [name, open] of MOUNTS.slice(0, 2)) {
       }),
     );
     await open(page);
-    await settings(page).click();
+    await openSettings(page);
     const dialog = page.locator('void-dialog[open]');
     await expect(dialog.getByRole('radiogroup', { name: 'Image size' })).toBeVisible();
     await expect(dialog.getByRole('tab')).toHaveText(['Preferences', 'Notifications', 'Groups', 'Handles', 'Webhooks']);

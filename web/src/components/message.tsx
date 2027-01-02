@@ -44,6 +44,7 @@ import { hasLinkPreviews } from '../lib/link-previews';
 import { LiveDesignCard } from './live-design-card';
 import { QuestionCard } from './question-card';
 import { SenderAvatar, senderName } from './sender-avatar';
+import { StatusEmoji } from './status-emoji';
 import { AgentCard } from './agent-card';
 import { ServiceCardView } from './service-card';
 import { cardPings } from '../lib/service-card';
@@ -618,6 +619,7 @@ export function Message(props: MessageProps) {
               messageId={props.messageId}
               trigger={() => <span class="sf-msg__author">{senderName(props.from, props.fromType, props.sender)}</span>}
             />
+            <StatusEmoji status={props.sender?.status} ready={interactive()} />
             <IdentityBadge type={props.fromType} />
             {renderChannelTag()}
             {renderTimestamp()}

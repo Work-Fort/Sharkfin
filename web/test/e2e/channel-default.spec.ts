@@ -4,6 +4,7 @@ import { test, expect, type Page } from '@playwright/test';
 import WebSocket from 'ws';
 import { getConfig } from './scope-host';
 import { actionsButton, chooseAction, expectAction } from './channel-actions';
+import { openSettings } from './profile-menu';
 
 test.use({ viewport: { width: 1440, height: 720 } });
 
@@ -73,7 +74,7 @@ for (const theme of ['dark', 'light'] as const) {
       await expectAction(second, 'Remove default');
       await shot(page, 'desktop-header');
 
-      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await openSettings(page);
       await page.getByRole('tab', { name: 'Server' }).click();
       await expect(page.locator('.sf-settings__row', { hasText: `#${channel}` })).toBeVisible();
       await expect(page.locator('void-input[name="media_max_upload"]')).toBeVisible();

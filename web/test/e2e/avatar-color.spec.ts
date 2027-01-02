@@ -18,7 +18,9 @@ async function shots(page: Page, name: string): Promise<void> {
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
 }
 
-const background = (avatar: Locator) => avatar.evaluate((el) => getComputedStyle(el).backgroundColor);
+/** With a status, void-avatar has its color on ::before, where the gap around the dot is cut out. */
+const background = (avatar: Locator) =>
+  avatar.evaluate((el) => getComputedStyle(el, el.hasAttribute('status') ? '::before' : null).backgroundColor);
 
 test('a person has the same avatar colour everywhere', async ({ page }) => {
   const { daemonAddr, adminToken, aliceToken } = getConfig();
@@ -35,7 +37,7 @@ test('a person has the same avatar colour everywhere', async ({ page }) => {
     const sender = page.locator('.sf-msg', { hasText: 'The plan is ready' }).locator('.sf-msg__avatar');
     await expect(sender).toHaveAttribute('color', 'auto');
     await expect(sender).toHaveAttribute('data-void-color', /^[1-8]$/);
-    await expect(sender).toHaveAttribute('alt', 'alice');
+    await expect(sender).toHaveAttribute('alt', 'Alice');
     const color = await background(sender);
     const same = async (avatar: Locator) => {
       await expect(avatar).toBeVisible();

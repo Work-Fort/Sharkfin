@@ -132,11 +132,11 @@ for (const host of ['standalone', 'scope'] as const) {
       const [head, input, feed, tabs] = await Promise.all(
         ['.sf-sidebar__head', 'void-input', '.sf-sidebar__feed', '.sf-sidebar__tabs > void-tabs-list'].map(box),
       );
-      // The box is on a line of its own, close to the buttons above it and the list below it, and as wide as the tabs.
+      // The box is on a line of its own, 1rem below the person's own name, close to the list below it, and as wide as the tabs.
       expect(feed!.y - (input!.y + input!.height), `room below the filter box at ${width}px`).toBeLessThanOrEqual(12);
       const above = input!.y - (head!.y + head!.height);
-      expect(above, `filter box below the buttons at ${width}px`).toBeGreaterThanOrEqual(0);
-      expect(above, `room above the filter box at ${width}px`).toBeLessThanOrEqual(8);
+      const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+      expect(Math.abs(above - rem), `room above the filter box at ${width}px: ${above}, 1rem is ${rem}`).toBeLessThanOrEqual(1);
       expect(Math.abs(input!.x - tabs!.x), `left edge at ${width}px`).toBeLessThanOrEqual(1);
       expect(Math.abs(input!.x + input!.width - tabs!.x - tabs!.width), `right edge at ${width}px`).toBeLessThanOrEqual(1);
       const cut = await sidebar.locator('void-input input').first().evaluate((el: HTMLInputElement) => {

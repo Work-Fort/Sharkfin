@@ -108,24 +108,21 @@ for (const [where, open] of Object.entries(mounts)) {
   });
 }
 
-// Only Scope shows the title: the standalone app has it in its own header.
 for (const width of [180, 240, 480]) {
-  test(`SidebarTitleAlignsWithSidebarContent, Scope at ${width}px`, async ({ page }) => {
+  test(`SidebarProfileAlignsWithSidebarContent, Scope at ${width}px`, async ({ page }) => {
     await mounts.Scope!(page);
     await page.addStyleTag({ content: `#app { grid-template-columns: ${width}px minmax(0, 1fr) !important; }` });
     const sidebar = shown(page, '#sidebar .sf-sidebar');
-    const title = shown(sidebar, '.sf-sidebar__title');
-    await expect(title).toHaveText('Chat');
+    const title = shown(sidebar, '.sf-profile__name');
+    await expect(title).toHaveText('Admin');
     const icons = shown(sidebar, '.sf-sidebar__feed .sf-sidebar__feed-icon');
     await expect(icons).toHaveCount(3);
 
-    const titleX = await textX(title);
+    const avatarX = (await box(shown(sidebar, '.sf-profile__avatar'))).x;
     for (const icon of await icons.all()) {
       const { x } = await box(icon);
-      expect.soft(Math.abs(titleX - x), `title at ${titleX}, row icon at ${x}`).toBeLessThanOrEqual(1);
+      expect.soft(Math.abs(avatarX - x), `picture at ${avatarX}, row icon at ${x}`).toBeLessThanOrEqual(1);
     }
-    const filterX = (await box(shown(sidebar, '.sf-sidebar__top > void-input'))).x;
-    expect.soft(titleX - filterX, 'title is inset from the filter box edge').toBeGreaterThanOrEqual(6);
 
     // One line, whole, and clear of the buttons beside it, which stay inside the sidebar.
     const measure = () => title.evaluate((n) => {
@@ -154,8 +151,16 @@ for (const width of [180, 240, 480]) {
     await rest(page);
     await shoot(page, sidebar, `title-Scope-${width}`);
 
-    // Fonts differ between systems: the title still fits when it renders 10px wider.
-    await title.evaluate((n) => (n.style.letterSpacing = `${10 / n.textContent!.length}px`));
-    await expectFit('wider font');
+    // A name too long for the sidebar is cut short; the picture and the button stay.
+    await title.evaluate((n) => (n.textContent = 'Alexandra Konstantinopoulou-Montgomery of the Northern Islands and Beyond'));
+    await expect(title).toHaveCSS('text-overflow', 'ellipsis');
+    const head = await box(shown(sidebar, '.sf-profile'));
+    for (const part of ['.sf-profile__avatar', '.sf-profile__menu void-button']) {
+      const b = await box(shown(sidebar, part));
+      expect.soft(b.width, part).toBeGreaterThanOrEqual(24);
+      expect.soft(b.x + b.width, part).toBeLessThanOrEqual(head.x + head.width);
+    }
+    const name = await box(title);
+    expect.soft(name.x + name.width).toBeLessThanOrEqual((await box(shown(sidebar, '.sf-profile__menu'))).x);
   });
 }

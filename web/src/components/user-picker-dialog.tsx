@@ -67,9 +67,9 @@ export function UserPickerDialog(props: UserPickerDialogProps) {
                     ref={voidEvents('void-list-item', { 'void-click': () => handleSelect(u.username) })}
                   >
                     <void-avatar
-                      size="sm"
                       color="auto"
                       color-key={u.username}
+                      size="sm"
                       initials={initialsFor(u.username)}
                       alt={u.username}
                     />

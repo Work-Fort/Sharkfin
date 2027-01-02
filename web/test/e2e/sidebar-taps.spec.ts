@@ -2,6 +2,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import type { Channel, DM } from '@workfort/sharkfin-client';
 import { getConfig, openScopeHost } from './scope-host';
+import { profileMenuButton } from './profile-menu';
 
 test.use({ hasTouch: true });
 
@@ -185,10 +186,10 @@ test("a drag on a row's menu or a header button presses nothing", async ({ page 
   await expect(row).toBeVisible();
   await center(row);
   await dragWithClick(row.locator('.sf-channel__menu void-button'), 14);
-  await dragWithClick(sidebar.getByRole('button', { name: 'Settings', exact: true }), 14);
+  await dragWithClick(profileMenuButton(sidebar), 14);
   await page.waitForTimeout(400);
   expect(sent).toEqual([]);
-  await expect(page.locator('void-dialog[open], .sf-channel__menu[open]')).toHaveCount(0);
+  await expect(page.locator('void-dialog[open], .sf-channel__menu[open], .sf-profile__menu[open]')).toHaveCount(0);
 });
 
 test('a mouse opens a row while the list still moves', async ({ page }) => {

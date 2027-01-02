@@ -10,6 +10,12 @@ function renderInto(component: () => any) {
   return container;
 }
 
+/** Chooses an item of the signed-in person's menu. */
+function chooseFromMenu(el: Element, value: string) {
+  el.querySelector('.sf-profile__menu')!.dispatchEvent(new CustomEvent('void-select', { detail: { value } }));
+}
+const isDisabled = (el: HTMLElement) => Boolean((el as any).disabled ?? el.hasAttribute('disabled')) || el.hasAttribute('disabled');
+
 describe('ChannelSidebar', () => {
   const channels: Channel[] = [
     { name: 'general', public: true, member: true },
@@ -107,8 +113,8 @@ describe('ChannelSidebar', () => {
         currentUsername="testuser"
       />
     ));
-    const dot = el.querySelector('void-status-dot') as any;
-    expect(dot?.status ?? dot?.getAttribute('status')).toBe('away');
+    const avatar = el.querySelector('.sf-dm__avatar') as any;
+    expect(avatar?.status ?? avatar?.getAttribute('status')).toBe('away');
   });
 
   it('calls onSelectChannel for every listed channel, joined or not', () => {
@@ -233,23 +239,25 @@ describe('ChannelSidebar', () => {
         can={(p) => p !== 'manage_roles'}
       />
     ));
-    const button = el.querySelector('void-button[aria-label="Settings"]') as HTMLElement;
-    button.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+    chooseFromMenu(el, 'settings');
     expect(onOpenSettings).toHaveBeenCalledOnce();
   });
 
-  it.each([true, false])('puts the buttons on a line above the filter box, and the title only without hideTitle (hideTitle %s)', (hideTitle) => {
+  it('puts who is signed in and their menu on a line above the filter box', () => {
     const el = renderInto(() => (
       <ChannelSidebar
-        channels={channels} dms={dms} unreads={unreads} users={users}
+        channels={channels} dms={dms} unreads={unreads}
+        users={[...users, { username: 'me', displayName: 'Mia Example', online: true, type: 'user', status: { text: 'Lunch', emoji: '🍜' } }]}
         activeChannel="general" onSelectChannel={() => {}}
-        currentUsername="me" hideTitle={hideTitle} onOpenSettings={() => {}}
+        currentUsername="me" onOpenSettings={() => {}}
       />
     ));
-    expect(!!el.querySelector('.sf-sidebar__title')).toBe(!hideTitle);
     const [head, input, ...rest] = [...el.querySelector('.sf-sidebar__top')!.children];
     expect(head!.matches('.sf-sidebar__head')).toBe(true);
-    expect(head!.querySelector('void-button[aria-label="Settings"]')).toBeTruthy();
+    expect(head!.querySelector('.sf-profile__name')?.textContent).toBe('Mia Example');
+    expect(head!.querySelector('void-avatar')?.getAttribute('initials')).toBe('ME');
+    expect(head!.querySelector('.sf-status-emoji')?.textContent).toBe('🍜');
+    expect(head!.querySelector('void-dropdown-menu-item[value="settings"]')?.textContent?.trim()).toBe('Settings');
     expect(head!.querySelector('void-button[aria-label="New channel"]')).toBeFalsy();
     expect(input!.matches('void-input[type="search"]')).toBe(true);
     expect(rest).toEqual([]);
@@ -262,20 +270,20 @@ describe('ChannelSidebar', () => {
       <ChannelSidebar
         channels={channels} dms={dms} unreads={unreads} users={users}
         activeChannel="general" onSelectChannel={() => {}}
-        currentUsername="me" hideTitle={true}
+        currentUsername="me"
       />
     ));
     expect(el.querySelector('.sf-sidebar__head')).toBeNull();
     expect(el.querySelector('.sf-sidebar__top > void-input')).toBeTruthy();
   });
 
-  it.each([true, false])('names the box Filter channels, with a Search messages row below it (hideTitle %s)', (hideTitle) => {
+  it('names the box Filter channels, with a Search messages row below it', () => {
     const onOpenSearch = vi.fn();
     const el = renderInto(() => (
       <ChannelSidebar
         channels={channels} dms={dms} unreads={unreads} users={users}
         activeChannel="general" onSelectChannel={() => {}}
-        currentUsername="me" hideTitle={hideTitle}
+        currentUsername="me"
         onOpenDecisions={() => {}} onOpenSearch={onOpenSearch} onOpenLatestFeed={() => {}}
       />
     ));
@@ -456,18 +464,17 @@ describe('ChannelSidebar', () => {
     const tabs = el.querySelector('void-tabs.sf-sidebar__tabs') as any;
     expect(tabs.value ?? tabs.getAttribute('value')).toBe('dms');
   });
-  describe('Mark all as read button', () => {
-    const markBtn = (el: HTMLElement) => el.querySelector('void-button.sf-mark-all-read') as HTMLElement | null;
+  describe('Mark all as read in the menu', () => {
+    const markBtn = (el: HTMLElement) => el.querySelector('void-dropdown-menu-item[value="read"]') as HTMLElement | null;
     const caughtUp: UnreadCount[] = [
       { channel: 'general', type: 'public', unreadCount: 0, mentionCount: 0 },
     ];
-    const renderWith = (opts: { unreads: UnreadCount[]; channels?: Channel[]; onMarkAllRead?: () => void; hideTitle?: boolean }) =>
+    const renderWith = (opts: { unreads: UnreadCount[]; channels?: Channel[]; onMarkAllRead?: () => void }) =>
       renderInto(() => (
         <ChannelSidebar
           channels={opts.channels ?? channels} dms={dms} unreads={opts.unreads} users={users}
           activeChannel="general" onSelectChannel={() => {}}
           currentUsername="me" onMarkAllRead={opts.onMarkAllRead}
-          hideTitle={opts.hideTitle}
         />
       ));
 
@@ -475,31 +482,17 @@ describe('ChannelSidebar', () => {
       expect(markBtn(renderWith({ unreads }))).toBeNull();
     });
 
-    it('renders in both header layouts with a Shift+Escape tooltip and no native title', () => {
-      for (const hideTitle of [false, true]) {
-        const el = renderWith({ unreads, onMarkAllRead: () => {}, hideTitle });
-        const btn = markBtn(el);
-        expect(btn).not.toBeNull();
-        expect(btn!.getAttribute('aria-label')).toBe('Mark all as read');
-        expect(btn!.hasAttribute('title')).toBe(false);
-        const tooltip = btn!.closest('void-tooltip')!;
-        expect(tooltip).not.toBeNull();
-        expect(tooltip.querySelector('void-tooltip-content')?.textContent).toBe('Mark all as read (Shift+Escape)');
-        // Placed before the Settings button.
-        const settings = el.querySelector('void-button[aria-label="Settings"]');
-        if (settings) {
-          expect(tooltip.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        }
-      }
+    it('says its shortcut', () => {
+      const item = markBtn(renderWith({ unreads, onMarkAllRead: () => {} }))!;
+      expect(item.textContent).toContain('Mark all as read');
+      expect(item.textContent).toContain('Shift+Esc');
+      expect(item.getAttribute('aria-keyshortcuts')).toBe('Shift+Escape');
     });
 
-    it('is aria-disabled and inert when caught up', () => {
+    it('is disabled when caught up', () => {
       const onMarkAllRead = vi.fn();
       const btn = markBtn(renderWith({ unreads: caughtUp, onMarkAllRead }))!;
-      expect(btn.getAttribute('aria-disabled')).toBe('true');
-      expect(btn.hasAttribute('disabled')).toBe(false);
-      btn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
-      expect(onMarkAllRead).not.toHaveBeenCalled();
+      expect(isDisabled(btn)).toBe(true);
     });
 
     it('ignores unreads in channels the user has not joined', () => {
@@ -511,16 +504,14 @@ describe('ChannelSidebar', () => {
           onMarkAllRead,
         }),
       )!;
-      expect(btn.getAttribute('aria-disabled')).toBe('true');
-      btn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
-      expect(onMarkAllRead).not.toHaveBeenCalled();
+      expect(isDisabled(btn)).toBe(true);
     });
 
     it('is enabled and calls onMarkAllRead when a member channel has unreads', () => {
       const onMarkAllRead = vi.fn();
       const btn = markBtn(renderWith({ unreads, onMarkAllRead }))!;
-      expect(btn.hasAttribute('aria-disabled')).toBe(false);
-      btn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      expect(isDisabled(btn)).toBe(false);
+      chooseFromMenu(btn.closest('.sf-sidebar')!, 'read');
       expect(onMarkAllRead).toHaveBeenCalledOnce();
     });
 
@@ -532,8 +523,8 @@ describe('ChannelSidebar', () => {
           onMarkAllRead,
         }),
       )!;
-      expect(btn.hasAttribute('aria-disabled')).toBe(false);
-      btn.dispatchEvent(new CustomEvent('void-click', { bubbles: true }));
+      expect(isDisabled(btn)).toBe(false);
+      chooseFromMenu(btn.closest('.sf-sidebar')!, 'read');
       expect(onMarkAllRead).toHaveBeenCalledOnce();
     });
   });

@@ -31,13 +31,13 @@ describe('Latest feed sidebar entry', () => {
   ];
   const dms: DM[] = [{ channel: 'dm-1', participants: ['alice', 'me'] }];
 
-  for (const hideTitle of [true, false]) {
-    it(`sits between the search bar and the tabs (hideTitle=${hideTitle})`, () => {
+  for (const menu of [true, false]) {
+    it(`sits between the search bar and the tabs (menu=${menu})`, () => {
       const el = renderInto(() => (
         <ChannelSidebar
           channels={channels} dms={dms} unreads={[]} users={[]}
           activeChannel="general" onSelectChannel={() => {}}
-          currentUsername="me" hideTitle={hideTitle}
+          currentUsername="me" {...(menu ? { onOpenSettings: () => {} } : {})}
           onOpenLatestFeed={() => {}}
         />
       ));

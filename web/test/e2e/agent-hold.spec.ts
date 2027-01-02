@@ -105,7 +105,7 @@ test('hold, follow it live, and release it', async ({ page }, testInfo) => {
   ] as const) {
     await flow('change', { target, state: wire });
     await expect(state(page)).toHaveText(label);
-    await expect(card(page).locator('.wf-profile-status')).toContainText(label);
+    await expect(card(page).locator('.sf-user-card__status')).toContainText(label);
   }
 
   await card(page).getByRole('button', { name: 'Release' }).click();

@@ -7,6 +7,7 @@ import { join } from 'path';
 import { archiveChannel, channelWith } from './image-viewer';
 import { routeUntilClosed } from './route';
 import { getConfig } from './scope-host';
+import { profileMenuButton } from './profile-menu';
 
 /** Set to a directory to save a picture of the sidebar with a hovered row, in both color schemes. */
 const SHOTS = process.env.SIDEBAR_SHOTS;
@@ -23,7 +24,7 @@ test.afterAll(async () => {
 const sidebar = (page: Page) => page.locator('.sf-standalone__sidebar');
 const separator = (page: Page) => page.getByRole('separator', { name: 'Resize sidebar' });
 const row = (page: Page) => sidebar(page).locator(`[data-channel="${channel}"]`).filter({ visible: true }).first();
-const settings = (page: Page) => sidebar(page).getByRole('button', { name: 'Settings', exact: true });
+const menuButton = (page: Page) => profileMenuButton(sidebar(page));
 
 const COARSE = /\(\s*any-pointer\s*:\s*coarse\s*\)/g;
 
@@ -90,11 +91,12 @@ for (const coarse of [false, true]) {
       await expect(star).toHaveAttribute('aria-pressed', 'false');
     });
 
-    test('a click on the Settings button opens the settings', async ({ page }) => {
+    test("a click on the profile menu's button opens it, and Settings opens the settings", async ({ page }) => {
       await open(page, coarse);
-      expect(await occluded(settings(page)), 'covered parts of the Settings button').toEqual([]);
-      const box = (await settings(page).boundingBox())!;
+      expect(await occluded(menuButton(page)), "covered parts of the menu's button").toEqual([]);
+      const box = (await menuButton(page).boundingBox())!;
       await page.mouse.click(box.x + box.width - 3, box.y + box.height / 2);
+      await sidebar(page).getByRole('menuitem', { name: 'Settings' }).click();
       await expect(page.getByRole('dialog').filter({ visible: true }).first()).toBeVisible();
     });
 

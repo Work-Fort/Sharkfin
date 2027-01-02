@@ -74,8 +74,8 @@ export function createUserStore(client: SharkfinClient) {
   onCleanup(() => client.off('user.updated', onUserUpdated));
 
   const onProfileUpdated = (raw: unknown) => {
-    const { username, avatarRef, avatarUrl } = raw as UserProfileUpdated;
-    setUsers((prev) => prev.map((u) => (u.username === username ? { ...u, avatarRef, avatarUrl } : u)));
+    const { username, avatarRef, avatarUrl, status } = raw as UserProfileUpdated;
+    setUsers((prev) => prev.map((u) => (u.username === username ? { ...u, avatarRef, avatarUrl, status } : u)));
   };
   client.on('user_profile.updated', onProfileUpdated);
   onCleanup(() => client.off('user_profile.updated', onProfileUpdated));

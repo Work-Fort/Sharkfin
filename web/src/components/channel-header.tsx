@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Show, createMemo, createSignal } from 'solid-js';
-import type { NotifyLevel } from '@workfort/sharkfin-client';
-import { initialsFor } from '../lib/date';
+import type { NotifyLevel, User } from '@workfort/sharkfin-client';
 import { NotifyMenu } from './notify-menu';
+import { PersonAvatar } from './sender-avatar';
+import { StatusGlyph } from './status-emoji';
+import { UserHoverCard } from './user-card';
 import { StarButton } from './star-button';
 import { voidEvents } from '../lib/void-events';
 
@@ -17,6 +19,8 @@ interface ChannelHeaderProps {
   isDM?: boolean;
   archived?: boolean;
   presenceStatus?: 'online' | 'away' | 'offline';
+  /** The other person in a DM. */
+  dmUser?: User;
   notifyLevel?: NotifyLevel;
   notifyCritical?: boolean;
   starred?: boolean;
@@ -92,6 +96,7 @@ export function ChannelHeader(props: ChannelHeaderProps) {
   );
   const canSort = createMemo(() => !props.archived && !props.isDM);
   const [menuOpen, setMenuOpen] = createSignal(false);
+  // Both lists are rendered by value, so that an item keeps its element, and with it the focus, when they change.
   // What the sidebar's rows offer on hover, for people who can't hover.
   const structureActions = createMemo(() => [
     ...(canCreateSubChannel() ? [{ value: 'new-sub-channel', label: 'New sub-channel' }] : []),
@@ -156,18 +161,38 @@ export function ChannelHeader(props: ChannelHeaderProps) {
             </>
           }
         >
-          <void-avatar
-            class="sf-dm__avatar"
-            size="sm"
-            color="auto"
-            color-key={titleLabel()}
-            initials={initialsFor(titleLabel())}
-            alt={titleLabel()}
+          <UserHoverCard
+            username={titleLabel()}
+            user={props.dmUser}
+            trigger={(describedBy) => (
+              <PersonAvatar
+                class="sf-dm__avatar"
+                size="sm"
+                username={titleLabel()}
+                user={props.dmUser}
+                status={props.presenceStatus}
+                tabindex={0}
+                aria-describedby={describedBy()}
+              />
+            )}
           />
-          <span class="sf-main__channel-name" title={titleLabel()}>{titleLabel()}</span>
-          <Show when={props.presenceStatus}>
-            {(status) => <void-status-dot status={status()} />}
-          </Show>
+          <div class="sf-main__who">
+            <UserHoverCard
+              username={titleLabel()}
+              user={props.dmUser}
+              trigger={() => <span class="sf-main__channel-name" title={titleLabel()}>{titleLabel()}</span>}
+            />
+            <Show when={props.dmUser?.status}>
+              {(status) => (
+                <span class="sf-main__status" title={status().text}>
+                  <span class="sf-status-emoji">
+                    <StatusGlyph status={status()} />
+                  </span>{' '}
+                  {status().text}
+                </span>
+              )}
+            </Show>
+          </div>
         </Show>
         {/* Archived conversations can only be unstarred. */}
         <Show when={props.onToggleStar && (!props.archived || props.starred)}>
@@ -229,16 +254,16 @@ export function ChannelHeader(props: ChannelHeaderProps) {
                     <Show when={structureActions().length > 0}>
                       {/* A menu takes only items and groups, so the line is part of the group. */}
                       <void-menu-group class="sf-main__structure-actions">
-                        <For each={structureActions()}>
-                          {(action) => <void-menu-item value={action.value}>{action.label}</void-menu-item>}
+                        <For each={structureActions()} keyed={(a) => a.value}>
+                          {(action) => <void-menu-item value={action().value}>{action().label}</void-menu-item>}
                         </For>
                         <Show when={menuActions().length > 0}>
                           <void-divider />
                         </Show>
                       </void-menu-group>
                     </Show>
-                    <For each={menuActions()}>
-                      {(action) => <void-menu-item value={action.value}>{action.label}</void-menu-item>}
+                    <For each={menuActions()} keyed={(a) => a.value}>
+                      {(action) => <void-menu-item value={action().value}>{action().label}</void-menu-item>}
                     </For>
                   </void-menu-content>
                 </void-menu>

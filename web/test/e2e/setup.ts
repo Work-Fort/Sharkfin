@@ -313,6 +313,14 @@ export default async function globalSetup() {
       reader: await signJWT(`service-reader-${browser}-id`, `icons-${browser}`, 'Icons', 'user'),
     };
   }
+  // Profile pictures and statuses: who sets them, and who sees them, in each browser.
+  const profileTokens: Record<string, { me: string; peer: string }> = {};
+  for (const browser of ['chromium', 'webkit']) {
+    profileTokens[browser] = {
+      me: await signJWT(`profile-me-${browser}-id`, `profile-me-${browser}`, 'Sam Rivera', 'user'),
+      peer: await signJWT(`profile-peer-${browser}-id`, `maya-${browser}`, 'Maya Chen', 'user'),
+    };
+  }
   // Agents that first connect while a page is open, in each browser: one per attempt, as a retry needs a name nobody has seen yet.
   const newcomerTokens: Record<string, string[]> = {};
   for (const browser of ['chromium', 'webkit']) {
@@ -455,7 +463,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, holdsDaemonAddr, passportUrl: `http://127.0.0.1:${jwksPort}`, adminToken, aliceToken, agentToken, superAdminToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, decisionAskerTokens, askVideoTokens, askGalleryTokens, docTokens, htmlTokens, modelTokens, designTokens, videoTokens, teamMediaTokens, statsTokens, newcomerTokens, serviceTokens, flowUrl: flow.url, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, holdsDaemonAddr, passportUrl: `http://127.0.0.1:${jwksPort}`, adminToken, aliceToken, agentToken, superAdminToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, decisionAskerTokens, askVideoTokens, askGalleryTokens, docTokens, htmlTokens, modelTokens, designTokens, videoTokens, teamMediaTokens, statsTokens, newcomerTokens, serviceTokens, profileTokens, flowUrl: flow.url, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.

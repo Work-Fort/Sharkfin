@@ -11,11 +11,12 @@ import {
   saveCollapsedParents,
   type ChannelTreeNode,
 } from '../lib/channel-tree';
-import { initialsFor } from '../lib/date';
 import { titleWhenCutOff } from '../lib/cut-off-title';
 import { navUrl, type NavEntry } from '../lib/nav-history';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
-import { SoundToggleButton } from './sound-toggle';
+import { ProfileMenu } from './profile-menu';
+import { PersonAvatar } from './sender-avatar';
+import { StatusEmoji } from './status-emoji';
 import { StarButton } from './star-button';
 import { RowMenu } from './row-menu';
 import { symbolOnly } from '../lib/button-state';
@@ -50,6 +51,10 @@ interface SidebarProps {
   activeChannel: string;
   onSelectChannel: (channel: string) => void;
   currentUsername: string;
+  /** Shown until the list of users says another. */
+  currentDisplayName?: string;
+  onSetStatus?: () => void;
+  onProfilePicture?: () => void;
   onNewDM?: () => void;
   onNewChannel?: () => void;
   onNewSubChannel?: (parent: Channel) => void;
@@ -63,7 +68,6 @@ interface SidebarProps {
   /** Mark every joined channel and DM read (the Shift+Escape action). */
   onMarkAllRead?: () => void;
   can?: (permission: string) => boolean;
-  hideTitle?: boolean;
   /** True while the Latest feed view is shown (no conversation row is active). */
   latestFeedActive?: boolean;
   onOpenLatestFeed?: () => void;
@@ -508,15 +512,11 @@ export function ChannelSidebar(props: SidebarProps) {
           },
         })}
       >
-        <void-avatar
-          class="sf-dm__avatar"
-          color="auto"
-          color-key={other()}
-          initials={initialsFor(other())}
-          alt={other()}
-          size="sm"
-        />
-        <span class={`sf-dm__name${dmCount() > 0 ? ' sf-channel__name--mentioned' : ''}`}>{other()}</span>
+        <PersonAvatar class="sf-dm__avatar" size="sm" username={other()} user={userStatus(other())} status={presenceStatus()} />
+        <span class={`sf-dm__name${dmCount() > 0 ? ' sf-channel__name--mentioned' : ''}`}>
+          <span class="sf-dm__label">{other()}</span>
+          <StatusEmoji status={userStatus(other())?.status} />
+        </span>
         <Show when={touchScreen() && props.onToggleStar}>
           <RowMenu label="DM actions" star={menuStar(dm.channel, dm.starred)} />
         </Show>
@@ -524,7 +524,6 @@ export function ChannelSidebar(props: SidebarProps) {
         <Show when={dmCount() > 0}>
           <void-badge size="sm" color="error" variant="filled" role="status">{dmCount()}</void-badge>
         </Show>
-        <void-status-dot status={presenceStatus()} />
       </void-list-item>
     );
   };
@@ -544,56 +543,6 @@ export function ChannelSidebar(props: SidebarProps) {
     </Show>
   );
 
-  const renderActionButtons = () => (
-    <>
-      <Show when={props.onMarkAllRead}>
-        {/* aria-disabled, not disabled: the caught-up button keeps its hover hint. */}
-        <void-tooltip side="bottom" align="end" class="sf-mark-all-read__tooltip">
-          <void-tooltip-trigger>
-            <void-button
-              size="sm"
-              variant="ghost"
-              class="sf-mark-all-read"
-              aria-label="Mark all as read"
-              aria-disabled={!hasUnread() ? 'true' : undefined}
-              ref={voidEvents('void-button', {
-                'void-click': () => {
-                  if (hasUnread()) props.onMarkAllRead?.();
-                },
-              })}
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M2 12.5l4.5 4.5L17 6.5" />
-                <path d="M12 16l1 1L23.5 6.5" />
-              </svg>
-            </void-button>
-          </void-tooltip-trigger>
-          <void-tooltip-content>Mark all as read (Shift+Escape)</void-tooltip-content>
-        </void-tooltip>
-      </Show>
-      <Show when={props.onToggleSound}>
-        <SoundToggleButton
-          enabled={props.soundEnabled ?? true}
-          onToggle={() => props.onToggleSound!()}
-        />
-      </Show>
-      <Show when={props.onOpenSettings}>
-        <void-button
-          size="sm"
-          variant="ghost"
-          aria-label="Settings"
-          title="Settings"
-          ref={voidEvents('void-button', { 'void-click': () => props.onOpenSettings?.() })}
-        >
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-          </svg>
-        </void-button>
-      </Show>
-    </>
-  );
-
   const renderSearchInput = () => (
     <void-input
       type="search"
@@ -609,13 +558,19 @@ export function ChannelSidebar(props: SidebarProps) {
     <nav ref={(el) => (navEl = el)} class="sf-sidebar" aria-label="Chat channels and direct messages">
       <void-stack gap="tight">
         <div class="sf-sidebar__top">
-          <Show when={!props.hideTitle || props.onMarkAllRead || props.onToggleSound || props.onOpenSettings}>
-            <div class="sf-sidebar__head">
-              <Show when={!props.hideTitle}>
-                <span class="sf-sidebar__title">Chat</span>
-              </Show>
-              {renderActionButtons()}
-            </div>
+          <Show when={props.onSetStatus || props.onProfilePicture || props.onMarkAllRead || props.onToggleSound || props.onOpenSettings}>
+            <ProfileMenu
+              username={props.currentUsername}
+              displayName={props.currentDisplayName}
+              user={userStatus(props.currentUsername)}
+              soundEnabled={props.soundEnabled}
+              hasUnread={hasUnread()}
+              onSetStatus={props.onSetStatus}
+              onProfilePicture={props.onProfilePicture}
+              onToggleSound={props.onToggleSound}
+              onMarkAllRead={props.onMarkAllRead}
+              onOpenSettings={props.onOpenSettings}
+            />
           </Show>
           {renderSearchInput()}
         </div>

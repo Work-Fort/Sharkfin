@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { getConfig } from './scope-host';
 import { png, request } from './files';
+import { openSettings } from './profile-menu';
 import { routeUntilClosed } from './route';
 
 const SHOTS = process.env.LINK_PREVIEW_SHOTS_DIR;
@@ -184,7 +185,7 @@ test('the switch under Image size hides the cards, and nothing is kept in the br
   fake.states.set(link, { link_previews: [BIKE] });
   await open(page);
   await expect(page.locator('void-link-preview')).toBeVisible();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openSettings(page);
   const rows = page.locator('void-tabs-content[value="preferences"] void-row');
   await expect(rows.nth(0)).toContainText('Image size');
   await expect(rows.nth(1)).toContainText('Show preview cards for links in messages.');
@@ -230,15 +231,14 @@ test('pictures for the designer', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await open(page);
   await loaded();
-  const settings = page.getByRole('button', { name: 'Settings', exact: true });
   for (const size of ['Small', 'Large', 'Medium']) {
-    await settings.click();
+    await openSettings(page);
     await page.getByRole('radiogroup', { name: 'Image size' }).getByRole('radio', { name: size }).click();
     await page.keyboard.press('Escape');
     await page.mouse.move(700, 5);
     await shot(`1-${size.toLowerCase()}-1440`);
   }
-  await settings.click();
+  await openSettings(page);
   await shot('4-preferences');
   await page.keyboard.press('Escape');
   await row(page, own).locator('.sf-msg__text').hover();

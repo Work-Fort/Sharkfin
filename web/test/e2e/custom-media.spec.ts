@@ -3,6 +3,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { fixture, request } from './files';
 import { getConfig } from './scope-host';
+import { openSettings } from './profile-menu';
 
 const browser = () => test.info().project.name;
 const manager = () => getConfig().superAdminToken;
@@ -195,7 +196,7 @@ test('follows uploads, renames and retirements while the page is open', async ({
 
 test('manages the library, the limits and the history in the settings', async ({ page }) => {
   await open(page, manager());
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openSettings(page);
   await page.locator('void-tabs-trigger[value="emojis"]').click();
   const panel = page.locator('void-tabs-content[value="emojis"]');
   const field = (name: string) => panel.locator(`void-input[name="${name}"] input`);
@@ -256,7 +257,7 @@ test('has no Emojis tab for those who may not upload any', async ({ page }) => {
   const { outsider } = getConfig().teamMediaTokens[browser()]!;
   await request('channel_join', { channel }, outsider);
   await open(page, outsider);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openSettings(page);
   await expect(page.locator('void-tabs-trigger[value="preferences"]')).toBeVisible();
   await expect(page.locator('void-tabs-trigger[value="emojis"]')).toHaveCount(0);
 });
@@ -307,7 +308,7 @@ test('pictures of it all, dark and light', async ({ page }) => {
     await expectLoaded(picker.locator('void-sticker-picker img').first());
     await shot('sticker-picker');
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await openSettings(page);
     await page.locator('void-tabs-trigger[value="emojis"]').click();
     const panel = page.locator('void-tabs-content[value="emojis"]');
     await panel.locator('input[type="file"]').setInputFiles({ name: 'star.webp', mimeType: 'image/webp', buffer: fixture('emoji-star.webp') });

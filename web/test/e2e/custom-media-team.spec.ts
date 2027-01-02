@@ -3,6 +3,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { fixture, request } from './files';
 import { getConfig, openScopeHost } from './scope-host';
+import { openSettings as openSettingsDialog } from './profile-menu';
 
 const TEAM = { id: 'tm-design', name: 'Design Guild' };
 const browser = () => test.info().project.name;
@@ -51,14 +52,13 @@ async function openPicker(page: Page): Promise<Locator> {
   return picker;
 }
 async function openSettings(page: Page): Promise<Locator> {
-  const settings = page.getByRole('button', { name: 'Settings', exact: true }).filter({ visible: true });
   const menu = page.getByRole('button', { name: 'Toggle conversations' });
   if (await menu.isVisible()) await menu.click(); // On a phone the sidebar is in a drawer.
   // The drawer of the Scope test host has no button: slide it in, and out again.
   const drawer = page.locator('#sidebar');
   const slide = (transform: string) => drawer.evaluateAll((els, t) => els.forEach((el) => (el as HTMLElement).style.setProperty('transform', t)), transform);
   await slide('none');
-  await settings.click();
+  await openSettingsDialog(page);
   await slide('');
   await page.locator('void-tabs-trigger[value="emojis"]').click();
   const panel = page.locator('void-tabs-content[value="emojis"]');

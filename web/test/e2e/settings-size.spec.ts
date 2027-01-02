@@ -3,6 +3,7 @@
 import { test, expect, type Locator, type Page } from '@playwright/test';
 import { archiveChannel, request } from './image-viewer';
 import { getConfig } from './scope-host';
+import { openSettings as openSettingsDialog } from './profile-menu';
 
 const SHOTS = process.env.SETTINGS_SHOTS_DIR;
 const token = () => getConfig().notifTokens[test.info().project.name]!;
@@ -25,7 +26,7 @@ async function openSettings(page: Page, as: string): Promise<Locator> {
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${as}` });
   await page.goto(`http://${getConfig().daemonAddr}/ui/`);
   if (page.viewportSize()!.width < 600) await page.getByRole('button', { name: 'Toggle conversations' }).click();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openSettingsDialog(page);
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   await settled(dialog);

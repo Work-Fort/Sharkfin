@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { UserMetadata } from '@workfort/sharkfin-client';
-import type { AgentRuntime } from '@workfort/ui/profile';
 
 export interface RuntimeRow {
   label: string;
@@ -73,19 +72,5 @@ export function runtimeDetails(recorded: unknown, live: unknown): RuntimeDetails
     rows,
     ...(liveModel ? { currentModel: liveModel } : {}),
     ...(requestedChanged ? { currentRequested: liveRequested } : {}),
-  };
-}
-
-/** Live metadata for the shared card. It never shows a live account, for the reason above. */
-export function liveRuntime(metadata: unknown): AgentRuntime {
-  return {
-    model: text(metadata, 'model'),
-    resolvedModel: text(metadata, 'resolved_model'),
-    requestedModel: text(metadata, 'requested_model'),
-    provider: text(metadata, 'provider'),
-    harness: text(metadata, 'harness'),
-    harnessVersion: text(metadata, 'harness_version'),
-    runtime: text(metadata, 'runtime'),
-    adjutantVersion: text(metadata, 'adjutant_version'),
   };
 }

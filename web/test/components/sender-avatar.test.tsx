@@ -33,13 +33,27 @@ describe('SenderAvatar', () => {
     expect(prop(avatar, 'initials')).toBe('AX');
   });
 
-  it('has initials for people, agents and unlisted services', () => {
-    for (const [type, user] of [['user', service], ['agent', service], ['service', undefined]] as const) {
-      const el = mount(() => <SenderAvatar username="service-x" type={type} user={user} size="md" />);
-      expect(prop(el.querySelector('void-avatar')!, 'src')).toBe('');
-      expect(prop(el.querySelector('void-avatar')!, 'initials')).toBe('SX');
+  it('has the picture of anyone who set one, in a circle unless it is a service', () => {
+    for (const type of ['user', 'agent', 'service']) {
+      const avatar = mount(() => <SenderAvatar username="service-x" type={type} user={service} size="md" />).querySelector('void-avatar')!;
+      expect(prop(avatar, 'src')).toBe('/a/1');
+      expect(avatar.classList.contains('sf-sender-avatar--service')).toBe(type === 'service');
       dispose!();
     }
+  });
+
+  it('has the initials of the display name, else of the username, and always the color of the username', () => {
+    const avatar = (user?: User) =>
+      mount(() => <SenderAvatar username="service-x" type="user" user={user} size="md" />).querySelector('void-avatar')!;
+    const named = avatar({ ...service, avatarUrl: undefined });
+    expect([prop(named, 'src'), prop(named, 'initials'), named.getAttribute('alt') ?? (named as any).alt]).toEqual(['', 'AX', 'App X']);
+    expect(named.getAttribute('color') ?? (named as any).color).toBe('auto');
+    const key = (el: Element) => (el as any).colorKey ?? el.getAttribute('color-key');
+    expect(key(named)).toBe('service-x');
+    dispose!();
+    const unnamed = avatar();
+    expect(prop(unnamed, 'initials')).toBe('SX');
+    expect(key(unnamed)).toBe('service-x');
   });
 });
 

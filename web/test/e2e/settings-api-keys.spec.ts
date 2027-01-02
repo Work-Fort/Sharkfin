@@ -3,6 +3,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { routeUntilClosed } from './route';
 import { getConfig, openScopeHost } from './scope-host';
+import { openSettings } from './profile-menu';
 
 const SHOTS = process.env.SETTINGS_SHOTS_DIR;
 const config = getConfig;
@@ -32,7 +33,7 @@ async function box(target: Locator) {
 }
 
 async function openTab(page: Page, name: string): Promise<Locator> {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openSettings(page);
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   await dialog.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))).then(() => {}));

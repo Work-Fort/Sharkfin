@@ -38,7 +38,7 @@ test('MentionHighlightsNewlyConnectedUserWithoutReload', async ({ page }) => {
     await expect(pill('early word')).toBeVisible();
 
     await pill('early word').hover();
-    await expect(row('early word').locator('.wf-profile-name').filter({ hasText: name })).toBeVisible();
+    await expect(row('early word').locator('.sf-user-card__name').filter({ hasText: name })).toBeVisible();
     await page.mouse.move(0, 0);
 
     await box.click();

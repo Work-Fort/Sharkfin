@@ -92,10 +92,10 @@ describe('sender card', () => {
       expect(el.querySelector('.sf-user-card')).toBeNull();
 
       const { avatar, card } = await openFromAvatar(el);
-      expect(card.querySelector('.wf-profile-name')?.textContent).toBe('helper');
+      expect(card.querySelector('.sf-user-card__name')?.textContent).toBe('helper');
       expect(card.querySelector('void-badge')?.textContent).toBe('agent');
-      expect(card.querySelector('.wf-profile-status')?.textContent).toContain('Working');
-      expect(card.querySelector('.wf-profile-status > code')?.textContent).toBe('wi_123');
+      expect(card.querySelector('.sf-user-card__status')?.textContent).toContain('Working');
+      expect(card.querySelector('.sf-user-card__work-item')?.textContent).toBe('wi_123');
       expect(card.querySelector('time')?.getAttribute('datetime')).toBe('2026-03-15T09:00:00Z');
       expect(card.textContent).toContain('When this message was sent');
       expect(card.textContent).not.toContain('Currently:');
@@ -142,7 +142,7 @@ describe('sender card', () => {
       [{ type: 'bot', state: 'idle' }, 'online', 'Online'],
     ] as const) {
       const { el } = await setup(user);
-      const status = (await openFromAvatar(el)).card.querySelector('.wf-profile-status')!;
+      const status = (await openFromAvatar(el)).card.querySelector('.sf-user-card__status')!;
       const dotEl = status.querySelector('void-status-dot') as any;
       expect(dotEl.status ?? dotEl.getAttribute('status')).toBe(dot);
       expect(status.querySelector('span')?.textContent).toBe(label);
@@ -160,7 +160,7 @@ describe('sender card', () => {
   it('omits presence for a sender missing from the users store', async () => {
     const { el } = await setup(null, { metadata: { sender_metadata: recorded } });
     const { card } = await openFromAvatar(el);
-    expect(card.querySelector('.wf-profile-status')).toBeNull();
+    expect(card.querySelector('.sf-user-card__status')).toBeNull();
     expect(rows(card).Model).toBe('model-a');
   });
 
@@ -203,7 +203,7 @@ describe('sender card', () => {
     client._emit('presence', { username: 'helper', status: 'online', state: 'idle' });
     expect(card.querySelector('.sf-user-card__current')?.textContent).toBe('Currently: model-b');
     expect(rows(card).Model).toBe('model-a');
-    expect(card.querySelector('.wf-profile-status')?.textContent).toContain('Idle');
+    expect(card.querySelector('.sf-user-card__status')?.textContent).toContain('Idle');
 
     client._emit('user.updated', { username: 'helper', metadata: null });
     expect(card.querySelector('.sf-user-card__current')).toBeNull();

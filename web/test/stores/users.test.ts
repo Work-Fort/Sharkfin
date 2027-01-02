@@ -319,4 +319,19 @@ describe('createUserStore', () => {
       expect(client.users).toHaveBeenCalledTimes(2);
     });
   });
+
+  it('follows a status that is set, changed and cleared', async () => {
+    const client = createMockClient();
+    client.users.mockResolvedValue([{ username: 'bob', online: true, type: 'user' }]);
+    let store!: ReturnType<typeof createUserStore>;
+    createRoot(() => {
+      store = createUserStore(client);
+    });
+    await flushPromises();
+    client._emit('user_profile.updated', { username: 'bob', avatarRef: 'av', avatarUrl: '/av', status: { text: 'Lunch', emoji: '🍜' } });
+    expect(store.users()[0]).toMatchObject({ avatarUrl: '/av', status: { text: 'Lunch', emoji: '🍜' } });
+    client._emit('user_profile.updated', { username: 'bob' });
+    expect(store.users()[0]?.status).toBeUndefined();
+    expect(store.users()[0]?.avatarUrl).toBeUndefined();
+  });
 });

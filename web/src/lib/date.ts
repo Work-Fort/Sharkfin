@@ -9,6 +9,7 @@ import {
   hostDateParts,
   hostDayKey,
   isSameHostDay,
+  parseHostLocalDateTime,
   subscribeTimeSettings,
 } from '@workfort/ui/time';
 import type { HostDateOptions, TimeInput } from '@workfort/ui/time';
@@ -84,6 +85,43 @@ export function formatFileTimestamp(date: Date): string {
   if (!parts) return '';
   const time = [parts.hours, parts.minutes, parts.seconds].map((n) => String(n).padStart(2, '0')).join('');
   return `${hostDayKey(date)}-${time}`;
+}
+
+/** The calendar day a moment falls on in the host time zone, as `2026-12-24`. */
+export function localDate(date: Date): string {
+  settings();
+  return hostDayKey(date);
+}
+
+/** A calendar date a number of days later. */
+export function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+/** The moment a clock in the host time zone shows this date and time (`2026-12-24`, `09:00`). */
+export function atLocalTime(date: string, time: string): Date {
+  settings();
+  return parseHostLocalDateTime(`${date}T${time}`) ?? new Date(NaN);
+}
+
+/** A calendar date in words: `Sunday, March 15`. */
+export function formatWeekday(date: string, locale?: Locale): string {
+  return new Intl.DateTimeFormat(locale, { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }).format(
+    new Date(`${date}T00:00:00Z`),
+  );
+}
+
+/** When something ends: `3:00 PM`, `tomorrow at 9:00 AM` or `March 15 at 9:00 AM`. */
+export function formatUntil(iso: string, now: Date = new Date()): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return '';
+  const time = formatTime(iso);
+  const day = localDate(at);
+  const today = localDate(now);
+  if (day === today) return time;
+  return `${day === addDays(today, 1) ? 'tomorrow' : formatDateLabel(iso, undefined, now)} at ${time}`;
 }
 
 /** Returns true if two ISO timestamps fall on the same calendar day in the host time zone. */

@@ -15,6 +15,7 @@ import { installScopeSounds, scopeSounds } from './scope-sounds';
 import { checkSwitcherKeepsSelectionInView, seedManyChannels } from './switcher-scroll';
 import { modelStl } from './model-files';
 import { archiveChannel, channelWith, drawnPng, expectViewerSaves, expireFirstDownloadLinks, postFiles } from './image-viewer';
+import { chooseFromProfileMenu, profileMenuButton } from './profile-menu';
 
 // These tests pick files with the paperclip; camera.spec.ts has its menu.
 test.beforeEach(({ page }) => hideCameras(page));
@@ -89,26 +90,16 @@ test.describe('Scope module-federation mount', () => {
     await installChimeCounter(page);
     await openScopeHost(page, { notificationsMuted: true });
     const chimes = () => page.evaluate(() => (window as unknown as { __chimes: number }).__chimes);
-    const toggle = page.locator('#sidebar void-button.sf-sound-toggle');
-    const mutedIcon = toggle.locator('line[x1="22"]');
-    const soundIcon = toggle.locator('path[d^="M15.54"]');
+    const button = profileMenuButton(page.locator('#sidebar'));
+    const item = page.locator('#sidebar void-dropdown-menu-item[value="mute"]');
     const stored = () => page.evaluate(() => localStorage.getItem('sharkfin:sound'));
     const storedBefore = await stored();
 
-    await expect(toggle).toBeVisible();
-    await expect(mutedIcon).toHaveCount(1);
-    await expect(soundIcon).toHaveCount(0);
-    await expect(toggle).toHaveAttribute('title', 'Muted in WorkFort settings');
-    await expect(toggle).toHaveAttribute('aria-disabled', 'true');
-
-    // Hovering reaches the button (so the browser can show its title) and clicking changes nothing.
-    await toggle.hover();
-    expect(await toggle.evaluate((el) => getComputedStyle(el).pointerEvents)).not.toBe('none');
-    // aria-disabled makes Playwright wait for "enabled"; a real click still lands on the button.
-    await toggle.click({ force: true });
+    await button.click();
+    await expect(item).toHaveText('Muted in WorkFort settings');
+    await expect(item).toHaveAttribute('disabled', /.*/);
+    await item.click({ force: true });
     await page.waitForTimeout(300);
-    await expect(mutedIcon).toHaveCount(1);
-    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
     expect(await stored()).toBe(storedBefore);
     expect(await chimes()).toBe(0);
 
@@ -117,14 +108,13 @@ test.describe('Scope module-federation mount', () => {
       (window as unknown as { __WORKFORT_NOTIFICATIONS_MUTED__: boolean }).__WORKFORT_NOTIFICATIONS_MUTED__ = false;
       window.dispatchEvent(new CustomEvent('workfort:notifications-muted', { detail: { muted: false } }));
     });
-    await expect(soundIcon).toHaveCount(1);
-    await expect(mutedIcon).toHaveCount(0);
-    await expect(toggle).toHaveAttribute('title', 'Mute notification sound');
-    await expect(toggle).not.toHaveAttribute('aria-disabled', /.*/);
+    await expect(item).toHaveText('Mute notifications');
+    await expect(item).not.toHaveAttribute('disabled', /.*/);
 
     // And it toggles again.
-    await toggle.click();
-    await expect(mutedIcon).toHaveCount(1);
+    if (!(await item.isVisible())) await button.click();
+    await item.click();
+    await expect(item).toHaveText('Unmute notifications');
     expect(await stored()).toBe('off');
   });
 
@@ -138,17 +128,16 @@ test.describe('Scope module-federation mount', () => {
       await page.addInitScript(() => localStorage.setItem('sharkfin:sound', 'off'));
       await openScopeHost(page);
       const scope = scopeSounds(page);
-      const toggle = page.locator('#sidebar void-button.sf-sound-toggle');
-      const mutedIcon = toggle.locator('line[x1="22"]');
-      const soundIcon = toggle.locator('path[d^="M15.54"]');
+      const item = page.locator('#sidebar void-dropdown-menu-item[value="mute"]');
+      const toggle = () => chooseFromProfileMenu(page.locator('#sidebar'), /ute notifications/);
       const mentionBadge = page.locator(`#sidebar void-list-item[data-channel="${channel}"]:not([data-section="mentions"] *) void-badge[color="error"]`);
       await expect(page.locator(`#sidebar void-list-item[data-channel="${channel}"]:not([data-section="mentions"] *)`)).toBeVisible();
-      await expect(soundIcon).toHaveCount(1);
+      await expect(item).toHaveText('Mute notifications');
       expect(await scope.setCalls()).toEqual([]);
 
       // Off: nothing plays for Sharkfin, in the page or from Scope. The other app still does.
-      await toggle.click();
-      await expect(mutedIcon).toHaveCount(1);
+      await toggle();
+      await expect(item).toHaveText('Unmute notifications');
       await postAsAdmin(channel, `@alice while muted ${Date.now()}`);
       await expect(mentionBadge).toHaveText('@1');
       await scope.notify('sharkfin');
@@ -158,18 +147,18 @@ test.describe('Scope module-federation mount', () => {
 
       // Unmuted in Scope's settings, and the other app muted there: the button follows Sharkfin's setting only.
       await scope.settings('sharkfin', false);
-      await expect(soundIcon).toHaveCount(1);
+      await expect(item).toHaveText('Mute notifications');
       await scope.settings('flow', true);
       await scope.notify('flow');
       await postAsAdmin(channel, `@alice while the other app is muted ${Date.now()}`);
       await expect.poll(scope.played).toEqual(['flow:background', 'sharkfin:urgent']);
-      await expect(soundIcon).toHaveCount(1);
+      await expect(item).toHaveText('Mute notifications');
 
       // Muted in Scope's settings; turning it on with the button plays one preview.
       await scope.settings('sharkfin', true);
-      await expect(mutedIcon).toHaveCount(1);
-      await toggle.click();
-      await expect(soundIcon).toHaveCount(1);
+      await expect(item).toHaveText('Unmute notifications');
+      await toggle();
+      await expect(item).toHaveText('Mute notifications');
       await page.waitForTimeout(300);
       expect(await scope.played()).toEqual(['flow:background', 'sharkfin:urgent', 'sharkfin:urgent']);
       expect(await scope.setCalls()).toEqual([['sharkfin', true], ['sharkfin', false]]);
@@ -197,11 +186,12 @@ test.describe('Scope module-federation mount', () => {
       await installScopeSounds(page, { appMute: false });
       await openScopeHost(page);
       const scope = scopeSounds(page);
-      const toggle = page.locator('#sidebar void-button.sf-sound-toggle');
+      const item = page.locator('#sidebar void-dropdown-menu-item[value="mute"]');
+      const toggle = () => chooseFromProfileMenu(page.locator('#sidebar'), /ute notifications/);
       const mentionBadge = page.locator(`#sidebar void-list-item[data-channel="${channel}"]:not([data-section="mentions"] *) void-badge[color="error"]`);
       await expect(page.locator(`#sidebar void-list-item[data-channel="${channel}"]:not([data-section="mentions"] *)`)).toBeVisible();
-      await toggle.click();
-      await expect(toggle.locator('line[x1="22"]')).toHaveCount(1);
+      await toggle();
+      await expect(item).toHaveText('Unmute notifications');
       expect(await page.evaluate(() => localStorage.getItem('sharkfin:sound'))).toBe('off');
       await postAsAdmin(channel, `@alice on an older Scope ${Date.now()}`);
       await expect(mentionBadge).toHaveText('@1');
@@ -251,7 +241,7 @@ test.describe('Scope module-federation mount', () => {
     await row.locator('.sf-msg__avatar').hover();
     await expect(card).toBeVisible();
     await expect(card).toContainText('admin');
-    await expect(card.locator('.wf-profile-status')).toBeVisible();
+    await expect(card.locator('.sf-user-card__status')).toBeVisible();
     await page.mouse.move(0, 0);
     await expect(card).toHaveCount(0);
 

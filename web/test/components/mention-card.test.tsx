@@ -108,10 +108,10 @@ describe('mention card', () => {
       expect(el.querySelector('.sf-user-card')).toBeNull();
 
       const card = await openCard(el, 'pat');
-      expect(card.querySelector('.wf-profile-name')?.textContent).toBe('pat');
+      expect(card.querySelector('.sf-user-card__name')?.textContent).toBe('pat');
       expect(card.querySelector('void-badge')?.textContent).toBe('user');
-      expect(card.querySelector('.wf-profile-status')?.textContent).toContain('Away');
-      expect(card.querySelector('.wf-profile-runtime')).toBeNull();
+      expect(card.querySelector('.sf-user-card__status')?.textContent).toContain('Away');
+      expect(card.querySelector('.sf-user-card__runtime')).toBeNull();
       expect(document.getElementById(mention(el, 'pat').getAttribute('aria-describedby')!)?.contains(card)).toBe(true);
     });
   }
@@ -119,8 +119,8 @@ describe('mention card', () => {
   it("shows an agent's current runtime, never the sender's", async () => {
     const { el } = await setup('ask @helper');
     const card = await openCard(el, 'helper');
-    expect(card.querySelector('.wf-profile-status > code')?.textContent).toBe('wi_9');
-    expect(card.querySelector('.wf-profile-runtime > .wf-profile-text')?.textContent).toBe('Current');
+    expect(card.querySelector('.sf-user-card__work-item')?.textContent).toBe('wi_9');
+    expect(card.querySelector('.sf-user-card__runtime > .sf-muted')?.textContent).toBe('Current');
     expect([...card.querySelectorAll('dd')].map((d) => d.textContent)).toEqual(['model-a']);
     expect(card.textContent).not.toContain('sender');
     expect(card.textContent).not.toContain('this message');
@@ -136,31 +136,39 @@ describe('mention card', () => {
     const { el } = await setup('over to @team', { handles: [held('helper')] });
     expect(mention(el, 'team').hasAttribute('title')).toBe(false);
     const card = await openCard(el, 'team');
-    expect(card.querySelector('.wf-profile-name')?.textContent).toBe('helper');
-    expect(card.querySelector('.wf-profile-head + .wf-profile-text')?.textContent).toBe('Holds @team');
-    expect(card.querySelector('.wf-profile-status')?.textContent).toContain('Working');
+    expect(card.querySelector('.sf-user-card__name')?.textContent).toBe('helper');
+    expect(card.querySelector('.sf-user-card__handle')?.textContent).toBe('Holds @team');
+    expect(card.querySelector('.sf-user-card__status')?.textContent).toContain('Working');
   });
 
   it('says when nobody holds a role handle', async () => {
     const { el } = await setup('over to @team', { handles: [held()] });
     const card = await openCard(el, 'team');
-    expect(card.querySelector('.wf-profile-name')?.textContent).toBe('team');
+    expect(card.querySelector('.sf-user-card__name')?.textContent).toBe('team');
     expect(card.textContent).toContain('Nobody holds this role right now');
-    expect(card.querySelector('.wf-profile-status, void-avatar, void-badge')).toBeNull();
+    expect(card.querySelector('.sf-user-card__status, void-avatar, void-badge')).toBeNull();
+  });
+
+  it('shows only the name of a holder it knows nothing about', async () => {
+    const { el } = await setup('over to @team', { handles: [held('stranger')] });
+    const card = await openCard(el, 'team');
+    expect(card.querySelector('.sf-user-card__name')?.textContent).toBe('stranger');
+    expect(card.textContent).toContain('No details available');
+    expect(card.querySelector('.sf-user-card__status, void-avatar, void-badge')).toBeNull();
   });
 
   it('stays open and follows presence, the holder and a release', async () => {
     const { el, client, setHandles } = await setup('over to @team', { handles: [held('helper')] });
     const trigger = mention(el, 'team');
     await openCard(el, 'team');
-    const name = () => el.querySelector('.wf-profile-name')?.textContent;
+    const name = () => el.querySelector('.sf-user-card__name')?.textContent;
 
     client._emit('presence', { username: 'helper', status: 'online', state: 'idle' });
-    expect(el.querySelector('.wf-profile-status')?.textContent).toContain('Idle');
+    expect(el.querySelector('.sf-user-card__status')?.textContent).toContain('Idle');
 
     await setHandles([held('second')]);
     expect(name()).toBe('second');
-    expect(el.querySelector('.wf-profile-status')?.textContent).toContain('Offline');
+    expect(el.querySelector('.sf-user-card__status')?.textContent).toContain('Offline');
 
     await setHandles([held()]);
     expect(name()).toBe('team');

@@ -43,9 +43,9 @@ const senderAvatar = (over: Partial<Parameters<typeof SenderAvatar>[0]> = {}) =>
 describe('avatar colour', () => {
   it('is the same with a name of its own and beside the name', async () => {
     const named = await senderAvatar();
-    const beside = await senderAvatar({ alt: '' });
-    expect(named.getAttribute('alt')).toBe('sam-rivera');
-    expect(beside.getAttribute('alt')).toBe('');
+    const beside = await senderAvatar({ 'aria-hidden': 'true' });
+    expect(named.getAttribute('alt')).toBe('Sam Rivera');
+    expect(beside.getAttribute('aria-hidden')).toBe('true');
     expect(look(named)).toEqual({ color: 'auto', key: 'sam-rivera', drawn: expect.stringMatching(/^[1-8]$/) });
     expect(look(beside)).toEqual(look(named));
   });

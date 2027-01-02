@@ -8,13 +8,14 @@ import WebSocket from 'ws';
 import { routeUntilClosed } from './route';
 import { getConfig, WEB_ROOT } from './scope-host';
 import { findFreePort } from './setup';
+import { openSettings as openSettingsDialog } from './profile-menu';
 
 const SHOTS = process.env.POLICY_ACTIVATION_SHOTS_DIR;
 
 async function openSettings(page: Page, token: string, daemonAddr = getConfig().daemonAddr) {
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token}` });
   await page.goto(`http://${daemonAddr}/ui/?channel=lounge`);
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openSettingsDialog(page);
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -40,13 +41,13 @@ for (const who of ['admin', 'alice'] as const) {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
 
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await openSettingsDialog(page);
     dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
     await expect(dialog).toBeVisible();
     await host.locator('void-dialog-actions').getByRole('button', { name: 'Close', exact: true }).click();
     await expect(dialog).toBeHidden();
 
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await openSettingsDialog(page);
     await expect(dialog).toBeVisible();
     await dialog.locator('button[part="close"]').click();
     await expect(dialog).toBeHidden();
@@ -232,7 +233,7 @@ test.describe('SettingsDialogTabsClearCloseButtonAndServerControlsMatch', () => 
         await page.setExtraHTTPHeaders({ Authorization: `Bearer ${getConfig().adminToken}` });
         await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=lounge`);
         if (device === 'phone') await page.getByRole('button', { name: 'Toggle conversations' }).click();
-        await page.getByRole('button', { name: 'Settings', exact: true }).click();
+        await openSettingsDialog(page);
         const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
         await expect(dialog).toBeVisible();
         // The opening animation scales the dialog.

@@ -81,10 +81,10 @@ for (const theme of ['dark', 'light'] as const) {
         }
         const mention = page.locator('.sf-msg .sf-mention', { hasText: `@${who}` });
         await mention.hover();
-        const status = card.locator('.wf-profile-status');
+        const status = card.locator('.sf-user-card__status');
         await expect(status.locator('span')).toHaveText(label);
         await expect(status.locator('void-status-dot')).toHaveAttribute('status', dot);
-        await expect(card.locator('.wf-profile-name')).toHaveText(who);
+        await expect(card.locator('.sf-user-card__name')).toHaveText(who);
         await expect(page.locator('void-hover-card-content:popover-open')).toHaveCSS('opacity', '1');
         const kind = who === AGENT ? 'agent' : 'person';
         await page.screenshot({ path: testInfo.outputPath(`${kind}-${label.toLowerCase()}-${theme}-${width}.png`) });
