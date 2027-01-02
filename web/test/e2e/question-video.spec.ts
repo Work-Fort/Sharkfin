@@ -1011,6 +1011,13 @@ test('while an answer waits in the viewer the note is off there and on the card,
   const note = lightbox(page).getByRole('textbox', { name: 'Notes' });
   await setText(note, 'first\nsecond');
   await lightbox(page).getByRole('button', { name: 'Approve' }).click();
+  // With a note typed, Approve is refused in the viewer, and the note stays.
+  await expect(lightbox(page).getByRole('alert')).toContainText('You typed text in Notes.');
+  await expect(card(page)).toHaveAttribute('data-question-state', 'open');
+  expect((await fieldState(note)).value).toBe('first\nsecond');
+  await setText(note, '');
+  await expect(lightbox(page).getByRole('alert')).toHaveCount(0);
+  await lightbox(page).getByRole('button', { name: 'Approve' }).click();
   await expect(card(page)).toHaveAttribute('data-question-state', 'waiting');
   await expect(note).toBeDisabled();
   for (const name of ['Send', 'Insert timestamp']) await expect(lightbox(page).getByRole('button', { name, exact: true })).toBeDisabled();
@@ -1018,7 +1025,6 @@ test('while an answer waits in the viewer the note is off there and on the card,
   await expect(card(page)).toHaveAttribute('data-question-state', 'waiting');
   await lightbox(page).getByRole('button', { name: 'Undo' }).click();
   await expect(note).toBeEnabled();
-  expect((await fieldState(note)).value).toBe('first\nsecond');
   const { messages } = await request('history', { channel }, tokens().answerer);
   expect(messages, 'only the question').toHaveLength(1);
 });

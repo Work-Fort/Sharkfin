@@ -7,6 +7,7 @@ import '@voidable/ui';
 vi.mock('@voidable/a2ui/styles.css', () => ({}));
 import type { Attachment, ChecklistItemState, Prompt, PromptResponse } from '@workfort/sharkfin-client';
 import { QuestionCard, loadQuestionSurface } from '../../src/components/question-card';
+import { clearNote } from '../../src/lib/question-note';
 
 const prompt: Prompt = {
   kind: 'question',
@@ -281,6 +282,137 @@ describe('QuestionCard: Enter in Other', () => {
     });
     submit(el, 'other', 'Next week');
     expect(onAnswer).not.toHaveBeenCalled();
+  });
+});
+
+const DRAFTS = 'sharkfin:drafts';
+/** Types in the card's Other field, as the field reports it. */
+function type(el: HTMLElement, value: string) {
+  const field = el.querySelector('void-a2ui-surface void-textarea') as HTMLElement & { value: string };
+  field.value = value;
+  field.dispatchEvent(new CustomEvent('void-input', { detail: { value }, bubbles: true, composed: true }));
+  flush();
+}
+const typedText = (el: HTMLElement) => (el.querySelector('void-a2ui-surface void-textarea') as HTMLElement & { value: string }).value;
+const WARNING = 'You typed text in Other. Press Send to submit your note, or clear the field before picking an option.';
+
+describe('QuestionCard: an option pressed with unsent text in Other', () => {
+  const answered = (r: Partial<PromptResponse>): PromptResponse => ({ messageId: 7, responder: 'kazw', respondedAt: '2026-12-16T12:00:00Z', ...r }) as PromptResponse;
+  const state = (el: HTMLElement) => el.querySelector('.sf-question')?.getAttribute('data-question-state');
+  const draft = () => sessionStorage.getItem(DRAFTS) ?? '';
+  afterEach(() => clearNote(7));
+
+  it('choose: sends nothing, starts no Undo time, keeps the text and says why', async () => {
+    const onAnswer = vi.fn();
+    const el = await mount({ onAnswer });
+    type(el, 'Make the header smaller');
+    act(el, 'choose', { choice: 'B' });
+    flush();
+    expect(el.querySelector('[role="alert"]')?.textContent).toBe(WARNING);
+    expect(el.querySelector('[data-question-waiting]')).toBeNull();
+    expect(state(el)).toBe('open');
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(typedText(el)).toBe('Make the header smaller');
+    expect(draft()).toContain('Make the header smaller');
+
+    // Cleared, the warning goes and the option answers.
+    type(el, '');
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    act(el, 'choose', { choice: 'B' });
+    sendNow(el);
+    expect(onAnswer).toHaveBeenCalledWith(7, { choices: ['B'] });
+  });
+
+  it('names the field as the question does, and blank text does not block', async () => {
+    const onAnswer = vi.fn();
+    const el = await mount({ prompt: { ...prompt, otherLabel: 'Notes' }, onAnswer });
+    type(el, 'Too long');
+    act(el, 'choose', { choice: 'A' });
+    flush();
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('You typed text in Notes.');
+    type(el, '  ');
+    act(el, 'choose', { choice: 'A' });
+    sendNow(el);
+    expect(onAnswer).toHaveBeenCalledWith(7, { choices: ['A'] });
+  });
+
+  it('several answers: Submit is refused the same way', async () => {
+    const onAnswer = vi.fn();
+    const el = await mount({ prompt: { ...prompt, mode: 'multi' }, onAnswer });
+    type(el, 'Only after the freeze');
+    act(el, 'submit', { choices: { A: true } });
+    flush();
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(el.querySelector('[role="alert"]')?.textContent).toBe(WARNING);
+    expect(state(el)).toBe('open');
+    expect(typedText(el)).toBe('Only after the freeze');
+    expect(draft()).toContain('Only after the freeze');
+  });
+
+  it('Send sends the text and clears the draft', async () => {
+    const onAnswer = vi.fn().mockResolvedValue({ response: answered({ choices: [], otherText: 'Next week' }) });
+    const el = await mount({ onAnswer });
+    type(el, 'Next week');
+    act(el, 'choose', { choice: 'A' });
+    act(el, 'other', { other_text: 'Next week' });
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(onAnswer).toHaveBeenCalledWith(7, { otherText: 'Next week' });
+    await new Promise((r) => setTimeout(r, 0));
+    flush();
+    expect(state(el)).toBe('answered');
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(el.querySelector('[data-unsent-note]')).toBeNull();
+    expect(draft()).not.toContain('Next week');
+  });
+
+  it('a failed Send shows its error, not the earlier warning', async () => {
+    const el = await mount({ onAnswer: vi.fn().mockRejectedValue(new Error('offline')) });
+    type(el, 'Next week');
+    act(el, 'choose', { choice: 'A' });
+    act(el, 'other', { other_text: 'Next week' });
+    await new Promise((r) => setTimeout(r, 0));
+    flush();
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('offline');
+    expect(draft()).toContain('Next week');
+  });
+
+  it('text typed while an option is being sent is kept as not sent', async () => {
+    let resolve!: (v: unknown) => void;
+    const onAnswer = vi.fn(() => new Promise((r) => (resolve = r)));
+    const el = await mount({ onAnswer: onAnswer as never });
+    act(el, 'choose', { choice: 'A' });
+    sendNow(el);
+    type(el, 'One more thing');
+    resolve({ response: answered({ choices: ['A'] }) });
+    await new Promise((r) => setTimeout(r, 0));
+    flush();
+    expect(state(el)).toBe('answered');
+    expect(el.querySelector<HTMLTextAreaElement>('[data-unsent-note] textarea')?.value).toBe('One more thing');
+    expect(draft()).toContain('One more thing');
+  });
+
+  it('their own pick in another tab keeps the text; the same note sent there clears it', async () => {
+    for (const [response, kept] of [
+      [answered({ choices: ['A'] }), true],
+      [answered({ choices: [], otherText: 'Half a thought' }), false],
+    ] as const) {
+      const [responses, setResponses] = createSignal<PromptResponse[]>([]);
+      const el = await mount({
+        get responses() {
+          return responses();
+        },
+        onAnswer: vi.fn(),
+      });
+      type(el, 'Half a thought');
+      setResponses([response]);
+      flush();
+      expect(state(el)).toBe('answered');
+      expect(Boolean(el.querySelector('[data-unsent-note]'))).toBe(kept);
+      expect(draft().includes('Half a thought')).toBe(kept);
+      dispose?.();
+      el.remove();
+      clearNote(7);
+    }
   });
 });
 
@@ -958,6 +1090,29 @@ describe('QuestionCard gallery actions', () => {
     flush();
     submit('p2').click();
     expect(onAnswer).toHaveBeenCalledWith(7, { choices: ['B', 'C'] });
+  });
+
+  it('unsent text in Other: Select and Submit in the bar send nothing and say why there', async () => {
+    for (const prompt of [single, multi]) {
+      const onAnswer = vi.fn();
+      const el = await mount({ prompt: { ...prompt, other: true }, attachments: files, onAnswer });
+      await vi.waitFor(() => expect(button(bar(el, 'p1'), 'Select A')).toBeDefined());
+      type(el, 'Neither is right');
+      button(bar(el, 'p1'), 'Select A')!.click();
+      flush();
+      if (prompt === multi) {
+        button(bar(el, 'p1'), /^Submit/)!.click();
+        flush();
+      }
+      expect(onAnswer).not.toHaveBeenCalled();
+      expect(el.querySelector('[data-question-waiting]')).toBeNull();
+      expect(bar(el, 'p1').querySelector('[role="alert"]')?.textContent).toBe(WARNING);
+      expect(typedText(el)).toBe('Neither is right');
+      expect(sessionStorage.getItem(DRAFTS)).toContain('Neither is right');
+      dispose?.();
+      el.remove();
+      clearNote(7);
+    }
   });
 
   it('multi: picks survive a rebuild of the card (closing the gallery after a failed send)', async () => {
