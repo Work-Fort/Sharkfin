@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { DM, User } from '@workfort/sharkfin-client';
+import { isBotType } from './identity-type';
 
 /** Returns the other participant's username for a DM channel. */
 export function dmPeerName(
@@ -17,11 +18,13 @@ export function dmPeerName(
 
 /**
  * Maps a User record to a Voidable status-dot value; `presenceLabel` names it in words.
- * Agents are green only while working, and gray while waking. People and services are
- * green unless they stepped away.
+ * Agents are green only while working, and gray while waking. People are green unless
+ * they stepped away. Services and bots are green whenever connected, because the server
+ * starts every connection as idle.
  */
 export function userPresenceStatus(user?: User): 'online' | 'away' | 'offline' {
   if (!user?.online) return 'offline';
+  if (isBotType(user.type)) return 'online';
   const state = user.state?.trim();
   if (user.type === 'agent') {
     if (state === 'waking') return 'offline';

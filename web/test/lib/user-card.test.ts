@@ -142,16 +142,20 @@ describe('presence of agents and people', () => {
     ['agent', false, 'waking', 'offline', 'Waking'],
     ['agent', false, undefined, 'offline', 'Offline'],
     ['agent', false, 'working', 'offline', 'Offline'],
-    ...['user', 'service'].flatMap((type): typeof ROWS => [
-      [type, true, 'active', 'online', 'Online'],
-      [type, true, 'working', 'online', 'Online'],
-      [type, true, '', 'online', 'Online'],
-      [type, true, undefined, 'online', 'Online'],
-      [type, true, 'idle', 'away', 'Away'],
-      [type, true, 'away', 'away', 'Away'],
-      [type, false, undefined, 'offline', 'Offline'],
-      [type, false, 'idle', 'offline', 'Offline'],
-      [type, false, 'waking', 'offline', 'Offline'],
+    ['user', true, 'active', 'online', 'Online'],
+    ['user', true, 'working', 'online', 'Online'],
+    ['user', true, '', 'online', 'Online'],
+    ['user', true, undefined, 'online', 'Online'],
+    ['user', true, 'idle', 'away', 'Away'],
+    ['user', true, 'away', 'away', 'Away'],
+    ['user', false, undefined, 'offline', 'Offline'],
+    ['user', false, 'idle', 'offline', 'Offline'],
+    ['user', false, 'waking', 'offline', 'Offline'],
+    ...['service', 'bot'].flatMap((type): typeof ROWS => [
+      ...['active', 'working', 'idle', 'away', 'waking', '', undefined].map(
+        (state): (typeof ROWS)[number] => [type, true, state, 'online', 'Online'],
+      ),
+      ...['idle', 'waking', undefined].map((state): (typeof ROWS)[number] => [type, false, state, 'offline', 'Offline']),
     ]),
   ];
   it.each(ROWS)('%s, online %s, state %s: %s dot, "%s"', (type, online, state, dot, label) => {

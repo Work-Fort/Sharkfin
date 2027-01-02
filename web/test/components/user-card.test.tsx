@@ -138,6 +138,8 @@ describe('sender card', () => {
       [{ type: 'agent', online: false, state: 'waking' }, 'offline', 'Waking'],
       [{ type: 'user', state: 'idle' }, 'away', 'Away'],
       [{ type: 'user', state: 'active' }, 'online', 'Online'],
+      [{ type: 'service', state: 'idle' }, 'online', 'Online'],
+      [{ type: 'bot', state: 'idle' }, 'online', 'Online'],
     ] as const) {
       const { el } = await setup(user);
       const status = (await openFromAvatar(el)).card.querySelector('.sf-user-card__status')!;
