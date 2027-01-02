@@ -246,6 +246,7 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
                     >
                       <void-avatar
                         color="auto"
+                        color-key={item.label}
                         class="sf-dm__avatar"
                         color="auto"
                         color-key={item.label}

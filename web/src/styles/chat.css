@@ -33,6 +33,8 @@ void-drawer .sf-sidebar {
   /* The picture starts where the icons of the rows below do. */
   padding-inline-start: var(--void-control-padding);
   gap: var(--void-space-sm);
+  /* With the gap of .sf-sidebar__top: 1rem to the filter box. */
+  margin-block-end: calc(1rem - var(--void-space-xs));
 }
 .sf-profile > :is(.sf-profile__avatar, .sf-profile__menu, void-tooltip) {
   flex-shrink: 0;
@@ -60,9 +62,20 @@ void-drawer .sf-sidebar {
   font-size: var(--void-text-xs);
   color: var(--void-color-text-muted);
 }
+/* No keyboard to press it on. As createTouchScreen, or with Scope's touch setting on. */
+@media (any-pointer: coarse) {
+  .sf-profile__keys {
+    display: none;
+  }
+}
+[data-void-touch="on"] .sf-profile__keys {
+  display: none;
+}
 
 /* The emoji of someone's status */
 .sf-status-emoji {
+  /* Muted text is see-through, which would fade the emoji too. */
+  color: var(--void-color-text);
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
@@ -6802,6 +6815,15 @@ a.sf-service-slim:hover {
 /* Profile picture and Set a status: what changes the choice at the start, Cancel and Save at the end. */
 .sf-dialog-split > .sf-dialog-split__end {
   margin-inline-start: auto;
+}
+/* Where Voidable puts each button on a line of its own: Save, Cancel, then the others. */
+@media (width <= 30rem) {
+  .sf-dialog-split > void-button[variant="filled"] {
+    order: -2;
+  }
+  .sf-dialog-split > .sf-dialog-split__end {
+    order: -1;
+  }
 }
 /* All four buttons fit on one line. */
 .sf-picture-dialog::part(surface) {

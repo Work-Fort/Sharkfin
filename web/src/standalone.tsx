@@ -279,7 +279,14 @@ function StandaloneWorkspace(props: { identity: SessionIdentity }) {
           </void-button>
         </Show>
         <div class="sf-standalone__user">
-          <PersonAvatar size="sm" username={label()} user={users.users().find((u) => u.username === props.identity.username)} />
+          <PersonAvatar
+            size="sm"
+            username={props.identity.username}
+            user={
+              users.users().find((u) => u.username === props.identity.username) ??
+              { username: props.identity.username, displayName: props.identity.display_name, online: true, type: 'user' }
+            }
+          />
           <span class="sf-standalone__username">{label()}</span>
         </div>
         <void-button

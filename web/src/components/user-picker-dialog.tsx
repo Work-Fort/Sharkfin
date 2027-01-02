@@ -68,6 +68,7 @@ export function UserPickerDialog(props: UserPickerDialogProps) {
                   >
                     <void-avatar
                       color="auto"
+                      color-key={u.username}
                       size="sm"
                       color="auto"
                       color-key={u.username}

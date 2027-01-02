@@ -42,15 +42,18 @@ describe('SenderAvatar', () => {
     }
   });
 
-  it('has the initials and the color of the display name, else of the username', () => {
+  it('has the initials of the display name, else of the username, and always the color of the username', () => {
     const avatar = (user?: User) =>
       mount(() => <SenderAvatar username="service-x" type="user" user={user} size="md" />).querySelector('void-avatar')!;
     const named = avatar({ ...service, avatarUrl: undefined });
     expect([prop(named, 'src'), prop(named, 'initials'), named.getAttribute('alt') ?? (named as any).alt]).toEqual(['', 'AX', 'App X']);
     expect(named.getAttribute('color') ?? (named as any).color).toBe('auto');
-    expect(named.hasAttribute('color-key')).toBe(false);
+    const key = (el: Element) => (el as any).colorKey ?? el.getAttribute('color-key');
+    expect(key(named)).toBe('service-x');
     dispose!();
-    expect(prop(avatar(), 'initials')).toBe('SX');
+    const unnamed = avatar();
+    expect(prop(unnamed, 'initials')).toBe('SX');
+    expect(key(unnamed)).toBe('service-x');
   });
 });
 

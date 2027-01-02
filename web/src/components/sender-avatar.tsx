@@ -8,7 +8,7 @@ export function senderName(username: string, type?: string, user?: User): string
   return (isBotType(type) && user?.displayName) || username;
 }
 
-/** The name a person's picture stands for: their display name, which also gives the color behind their initials. */
+/** The name a person's picture stands for: their display name. */
 export function personName(username: string, user?: User): string {
   return user?.displayName || username;
 }
@@ -25,13 +25,17 @@ interface PersonAvatarProps {
   'aria-hidden'?: 'true';
 }
 
-/** Someone's picture, or their initials on the color of their name, which is the same in every app. */
+/**
+ * Someone's picture, or their initials on a color. The color comes from the username, never from the display name:
+ * it is the same in every app, and stays when somebody changes their display name.
+ */
 export function PersonAvatar(props: PersonAvatarProps) {
   const name = () => personName(props.username, props.user);
   return (
     <void-avatar
       class={props.class}
       color="auto"
+      color-key={props.username}
       src={props.user?.avatarUrl ?? ''}
       initials={initialsFor(name())}
       alt={name()}

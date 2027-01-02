@@ -4,7 +4,7 @@ import { test, expect, type Browser, type BrowserContext, type Page } from '@pla
 import { mkdirSync } from 'fs';
 import { request } from './files';
 import { chooseFromProfileMenu, profileMenuButton } from './profile-menu';
-import { getConfig } from './scope-host';
+import { getConfig, openScopeHost } from './scope-host';
 
 const SHOTS = process.env.PROFILE_SHOTS_DIR;
 const PHONE = { width: 390, height: 844 };
@@ -107,6 +107,15 @@ test('ProfileAvatarAndCustomStatusFlow', async ({ page, browser }) => {
   await profileMenuButton(page).click();
   await expect(head.getByRole('menuitem')).toHaveText([/Set a status/, /Profile picture/, /Mute notifications/, /Mark all as read\s*Shift\+Esc/, /Settings/]);
   await page.keyboard.press('Escape');
+  const gap = async () => {
+    const avatar = (await head.locator('void-avatar').boundingBox())!;
+    const filter = (await page.locator('.sf-standalone__sidebar .sf-sidebar__top > void-input').boundingBox())!;
+    return filter.y - avatar.y - avatar.height;
+  };
+  expect(await gap()).toBeGreaterThanOrEqual(15);
+  expect(await gap()).toBeLessThanOrEqual(20);
+  // The color is of the username, not of the name shown.
+  await expect(head.locator('void-avatar')).toHaveAttribute('color-key', sam);
 
   // --- Someone else's status arrives without a reload ---
   const tomorrow = new Date();
@@ -116,6 +125,12 @@ test('ProfileAvatarAndCustomStatusFlow', async ({ page, browser }) => {
   const row = page.locator('.sf-standalone__sidebar .sf-dm-item', { hasText: maya });
   await expect(row.locator('.sf-status-emoji')).toHaveText('🤒');
   await expect(page.locator('.sf-main__status')).toHaveText(/🤒\s*Out sick/);
+  // Only the phrase is muted: see-through text would fade the emoji.
+  const [emojiColor, nameColor] = await page.evaluate(() =>
+    ['.sf-main__status .sf-status-emoji', '.sf-main__who .sf-main__channel-name'].map((s) => getComputedStyle(document.querySelector(s)!).color),
+  );
+  expect(emojiColor).toBe(nameColor);
+  await shot(page, 'header');
   const message = page.locator('.sf-msg', { hasText: 'The release notes are ready' });
   await expect(message.locator('.sf-msg__header .sf-status-emoji')).toHaveText('🤒');
 
@@ -149,6 +164,7 @@ test('ProfileAvatarAndCustomStatusFlow', async ({ page, browser }) => {
   const button = (name: string) => picture.getByRole('button', { name, exact: true });
   await expect(button('Choose a picture')).toBeVisible();
   await expect(button('Remove')).toHaveCount(0);
+  await shot(page, 'picture-empty');
   const file = picture.locator('input[type="file"]');
   const stage = picture.locator('.sf-picture__stage');
 
@@ -283,6 +299,25 @@ test('ProfileAvatarAndCustomStatusFlow', async ({ page, browser }) => {
     await expect(samsCard).toHaveCount(0);
   }
 
+  // In the list on the phone the long name is cut off, and the emoji stays.
+  await other.page.getByRole('button', { name: 'Toggle conversations' }).tap();
+  const samsRow = other.page.locator('void-drawer .sf-dm-item', { hasText: sam });
+  await expect(samsRow.locator('.sf-status-emoji')).toHaveText('🚀');
+  const fits = await samsRow.evaluate((el) => {
+    const label = el.querySelector('.sf-dm__label')!;
+    const name = el.querySelector('.sf-dm__name')!.getBoundingClientRect();
+    const emoji = el.querySelector('.sf-status-emoji')!.getBoundingClientRect();
+    return { cut: label.scrollWidth > label.clientWidth, shown: emoji.width > 0 && emoji.right <= name.right + 0.5 };
+  });
+  expect(fits).toEqual({ cut: true, shown: true });
+  await shot(other.page, 'sidebar');
+  await profileMenuButton(other.page).tap();
+  await expect(other.page.getByRole('menuitem', { name: 'Mark all as read' })).toBeVisible();
+  await expect(other.page.locator('.sf-profile__keys').filter({ visible: true })).toHaveCount(0);
+  await shot(other.page, 'menu');
+  await other.page.keyboard.press('Escape');
+  await other.page.getByRole('button', { name: 'Close' }).filter({ visible: true }).first().tap();
+
   // Clear status keeps appearing offline.
   await chooseFromProfileMenu(page, 'Set a status');
   await expect(field).toHaveValue('Launching');
@@ -304,21 +339,50 @@ test('ProfileAvatarAndCustomStatusFlow', async ({ page, browser }) => {
   await phone.locator('void-dialog[open] input[type="file"]').setInputFiles({ name: 'hills.png', mimeType: 'image/png', buffer: await drawing(phone) });
   await expect(phone.locator('.sf-picture__stage')).toBeVisible();
   await shot(phone, 'picture');
+  /** The dialog's buttons from top to bottom. */
+  const stacked = (title: string) =>
+    dialog(phone, title).locator('void-dialog-actions > void-button').evaluateAll((els) =>
+      els.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top).map((el) => el.textContent!.trim()),
+    );
+  expect(await stacked('Profile picture')).toEqual(['Save', 'Cancel', 'Choose another picture', 'Remove']);
   await dialog(phone, 'Profile picture').getByRole('button', { name: 'Cancel' }).tap();
   await fromDrawer('Set a status');
   await expect(dialog(phone, 'Set a status').getByRole('button', { name: 'Clear status' })).toBeVisible();
+  expect(await stacked('Set a status')).toEqual(['Save', 'Cancel', 'Clear status']);
   await shot(phone, 'status');
+  // Nothing to type in: a phone must not open its keyboard for the choices.
+  const choices = dialog(phone, 'Set a status').getByRole('combobox', { name: 'Clear after' });
+  await choices.tap();
+  await expect(dialog(phone, 'Set a status').getByRole('option', { name: 'Today' })).toBeVisible();
+  expect(await phone.evaluate(() => {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    return el instanceof HTMLTextAreaElement || (el as HTMLElement | null)?.isContentEditable || (el instanceof HTMLInputElement && !el.readOnly && el.inputMode !== 'none');
+  })).toBe(false);
+  await shot(phone, 'status-clear-after');
+  await phone.keyboard.press('Escape');
   expect(await phone.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(PHONE.width);
   await dialog(phone, 'Set a status').getByRole('button', { name: 'Cancel' }).tap();
-  await fromDrawer();
-  await profileMenuButton(phone).tap();
-  await shot(phone, 'menu');
   await other.context.close();
 
   await api('PUT', '/api/v1/me/status', me, { text: 'In a meeting', emoji: '📅', appear_offline: false });
   await expect(head.locator('.sf-status-emoji')).toHaveText('📅');
   await profileMenuButton(page).click();
   await shot(page, 'menu');
+});
+
+test('the profile line is the top of the sidebar in Scope', async ({ page }) => {
+  const { me, peer } = tokens();
+  const dm = (await request('dm_open', { username: `maya-${test.info().project.name}` }, me)).channel as string;
+  await api('PUT', '/api/v1/me/status', me, { text: 'In a meeting', emoji: '📅', appear_offline: false });
+  await api('PUT', '/api/v1/me/status', peer, { text: 'Out sick', emoji: '🤒' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openScopeHost(page, { token: me, channel: dm });
+  const head = page.locator('#sidebar .sf-profile');
+  await expect(head.locator('.sf-profile__name')).toHaveText('Sam Rivera');
+  await expect(head.locator('.sf-status-emoji')).toHaveText('📅');
+  await expect(page.locator('#sidebar .sf-sidebar__title')).toHaveCount(0);
+  await shot(page, 'scope-sidebar');
 });
 
 async function openPhone(browser: Browser, token: string, dm: string): Promise<{ context: BrowserContext; page: Page }> {
