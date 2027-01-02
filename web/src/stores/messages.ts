@@ -15,6 +15,7 @@ import type {
   ChecklistUpdate,
   CardUpdated,
   PromptResponse,
+  MessageLinkPreviewsUpdated,
 } from '@workfort/sharkfin-client';
 import { hasExplicitMentions } from '../lib/mentions';
 import { withCardUpdate } from '../lib/card-action';
@@ -34,6 +35,7 @@ import {
   withCustomAsset,
   type CustomSend,
 } from '../lib/custom-media';
+import { createLinkPreviewUpdates, linkPreviewFields, sameLinkPreviews } from '../lib/link-previews';
 import { reactionKey } from '../lib/reactions';
 
 function stringArraysEqual(a?: string[], b?: string[]): boolean {
@@ -79,6 +81,7 @@ function messageEqual(a: Message, b: Message): boolean {
     hasExplicitMentions(a) === hasExplicitMentions(b) &&
     reactionsEqual(a.reactions, b.reactions) &&
     sameCustomContent(a, b) &&
+    sameLinkPreviews(a, b) &&
     sameAttachments(a.attachments, b.attachments)
   );
 }
@@ -171,6 +174,7 @@ function toMessage(msg: BroadcastMessage): Message {
     ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
     ...(msg.metadata ? { metadata: msg.metadata } : {}),
     ...(msg.serviceCard ? { serviceCard: msg.serviceCard } : {}),
+    ...linkPreviewFields(msg),
     ...customContent(msg),
   };
 }
@@ -234,8 +238,9 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   // sent message already shown) read this instead; it never holds a previous
   // channel's rows after enterChannel() cleared the list.
   let listNow: Message[] = [];
+  const previewUpdates = createLinkPreviewUpdates();
   const setMessages = (next: Message[] | ((prev: Message[]) => Message[])): void => {
-    writeMessages((prev) => (listNow = typeof next === 'function' ? next(prev) : next));
+    writeMessages((prev) => (listNow = previewUpdates.catchUp(typeof next === 'function' ? next(prev) : next)));
   };
   const [hasMore, setHasMore] = createSignal(false);
   // The channel whose first messages have come, or failed to.
@@ -452,6 +457,27 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
   /** Answers a question in this list; see sendAnswer. */
   function answerQuestion(messageId: number, answer: AnswerInput): Promise<AnswerOutcome> {
     return sendAnswer(client, activeChannel(), messageId, answer, applyPromptResponse);
+  }
+
+  function applyLinkPreviews(messageId: number, update: Pick<MessageLinkPreviewsUpdated, 'linkPreviews' | 'linkPreviewsPending' | 'linkPreviewsRemoved'>): void {
+    previewUpdates.note(messageId, update);
+    updateMessages((prev) => previewUpdates.update(prev, messageId));
+  }
+  const onLinkPreviews = (raw: unknown) => {
+    const ev = raw as MessageLinkPreviewsUpdated;
+    applyLinkPreviews(ev.messageId, ev);
+  };
+  client.on?.('message.link_previews', onLinkPreviews);
+  onCleanup(() => client.off?.('message.link_previews', onLinkPreviews));
+
+  /** Removes the previews of your own message, for everyone and for good. */
+  async function removeLinkPreviews(messageId: number): Promise<void> {
+    try {
+      await client.removeLinkPreviews(messageId);
+      applyLinkPreviews(messageId, { linkPreviews: [], linkPreviewsPending: false, linkPreviewsRemoved: true });
+    } catch {
+      // Non-fatal: they are still there, to try again.
+    }
   }
 
   function applyReactions(messageId: number, reactions: ReactionGroup[]): void {
@@ -804,6 +830,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     noteJump,
     latestSnapSeq,
     toggleReaction,
+    removeLinkPreviews,
     answerQuestion,
     toggleChecklist,
     applyAttachmentUrls,

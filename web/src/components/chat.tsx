@@ -1314,6 +1314,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                       ? handleInsertReference
                       : undefined
                   }
+                  onRemovePreviews={messages.removeLinkPreviews && ((id) => void messages.removeLinkPreviews(id))}
                   canReact={canReact()}
                   customMedia={stores.customMedia}
                   onToggleReaction={(messageId, emoji) =>
@@ -1596,6 +1597,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                   onShowInfo={(id) => setInfoMessageId((cur) => (cur === id ? null : id))}
                   infoMessageId={infoMessageId()}
                   onShowReferences={showReferences}
+                  onRemovePreviews={(id) => void feed!.removeLinkPreviews(id)}
                   canReact={canSend()}
                   customMedia={stores.customMedia}
                   onToggleReaction={(messageId, emoji) => void feed!.toggleReaction(messageId, emoji)}

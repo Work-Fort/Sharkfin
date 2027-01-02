@@ -15,6 +15,7 @@ import type {
   ChecklistUpdate,
   CardUpdated,
   PromptResponse,
+  MessageLinkPreviewsUpdated,
 } from '@workfort/sharkfin-client';
 import { hasExplicitMentions } from '../lib/mentions';
 import { withCardUpdate } from '../lib/card-action';
@@ -28,6 +29,7 @@ import {
 } from '../lib/question';
 import { withAttachmentUrls, type AttachmentUrls } from '../lib/attachments';
 import { customContent, withCustomAsset } from '../lib/custom-media';
+import { createLinkPreviewUpdates, linkPreviewFields } from '../lib/link-previews';
 import { reactionKey } from '../lib/reactions';
 import { isMentioningUser } from './unread';
 
@@ -48,7 +50,11 @@ interface FeedStoreOptions {
  * channels (DMs excluded). It never marks anything read.
  */
 export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) {
-  const [messages, setMessages] = createSignal<FeedMessage[]>([]);
+  const [messages, writeMessages] = createSignal<FeedMessage[]>([]);
+  const previewUpdates = createLinkPreviewUpdates();
+  const setMessages = (next: FeedMessage[] | ((prev: FeedMessage[]) => FeedMessage[])): void => {
+    writeMessages((prev) => previewUpdates.catchUp(typeof next === 'function' ? next(prev) : next));
+  };
   const [filter, setFilterSignal] = createSignal<FeedFilter>('all');
   // Plain copy of the filter for loads and live messages: reads of filter() lag
   // the write in setFilter until the next flush, and loads also start from
@@ -144,6 +150,7 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
           attachments: msg.attachments,
           ...(msg.metadata ? { metadata: msg.metadata } : {}),
           ...(msg.serviceCard ? { serviceCard: msg.serviceCard } : {}),
+          ...linkPreviewFields(msg),
           ...customContent(msg),
         },
       ];
@@ -195,6 +202,27 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
   /** Answers a question in this list; see sendAnswer. */
   function answerQuestion(messageId: number, answer: AnswerInput): Promise<AnswerOutcome> {
     return sendAnswer(client, messages().find((m) => m.id === messageId)?.channel, messageId, answer, applyPromptResponse);
+  }
+
+  function applyLinkPreviews(messageId: number, update: Pick<MessageLinkPreviewsUpdated, 'linkPreviews' | 'linkPreviewsPending' | 'linkPreviewsRemoved'>): void {
+    previewUpdates.note(messageId, update);
+    setMessages((prev) => previewUpdates.update(prev, messageId));
+  }
+  const onLinkPreviews = (raw: unknown) => {
+    const ev = raw as MessageLinkPreviewsUpdated;
+    applyLinkPreviews(ev.messageId, ev);
+  };
+  client.on?.('message.link_previews', onLinkPreviews);
+  onCleanup(() => client.off?.('message.link_previews', onLinkPreviews));
+
+  /** Removes the previews of your own message, for everyone and for good. */
+  async function removeLinkPreviews(messageId: number): Promise<void> {
+    try {
+      await client.removeLinkPreviews(messageId);
+      applyLinkPreviews(messageId, { linkPreviews: [], linkPreviewsPending: false, linkPreviewsRemoved: true });
+    } catch {
+      // Non-fatal: they are still there, to try again.
+    }
   }
 
   function applyReactions(messageId: number, reactions: ReactionGroup[]): void {
@@ -277,6 +305,7 @@ export function createFeedStore(client: SharkfinClient, opts: FeedStoreOptions) 
     loadOlder,
     refresh,
     toggleReaction,
+    removeLinkPreviews,
     answerQuestion,
     toggleChecklist,
     applyAttachmentUrls,

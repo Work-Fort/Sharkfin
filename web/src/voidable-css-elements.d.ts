@@ -44,6 +44,13 @@ declare module '@solidjs/web' {
       'void-model-viewer-actions': JSX.HTMLAttributes<HTMLElement>;
       'void-mermaid-source-trigger': JSX.HTMLAttributes<HTMLElement>;
       'void-mermaid-copy': JSX.HTMLAttributes<HTMLElement>;
+      'void-link-preview': JSX.HTMLAttributes<HTMLElement> & {
+        size?: 'sm' | 'md' | 'lg';
+        loading?: boolean;
+      };
+      'void-link-preview-site': JSX.HTMLAttributes<HTMLElement>;
+      'void-link-preview-title': JSX.HTMLAttributes<HTMLElement>;
+      'void-link-preview-description': JSX.HTMLAttributes<HTMLElement>;
       'void-prose': JSX.HTMLAttributes<HTMLElement> & {
         compact?: boolean;
         width?: 'full';

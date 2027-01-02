@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Scope's window.__WORKFORT_PREFERENCES__ bridge: UI preferences that follow the user across devices. Sharkfin's are
-// in the "sharkfin" namespace. Callers keep a copy in localStorage, for standalone mode and older Scopes.
+// in the "sharkfin" namespace. Older callers also keep a copy in localStorage; new ones must not.
 
 /** The part of Scope's bridge that Sharkfin uses (docs/frontend/service-contract.md in Scope). */
 export interface WorkFortPreferencesBridge {
@@ -26,6 +26,7 @@ export interface SharkfinPreferences {
   sound?: unknown;
   sidebarWidth?: unknown;
   liveSearch?: unknown;
+  linkPreviews?: unknown;
 }
 
 function bridge(): WorkFortPreferencesBridge | undefined {
@@ -43,13 +44,13 @@ export function readPreferences(): SharkfinPreferences {
 
 /** Stores preferences in the host; does nothing without one. */
 export function patchPreferences(
-  partial: { sound?: boolean; sidebarWidth?: number; liveSearch?: boolean },
+  partial: { sound?: boolean; sidebarWidth?: number; liveSearch?: boolean; linkPreviews?: boolean },
   options?: { immediate?: boolean },
 ): void {
   try {
     bridge()?.patch(NAMESPACE, partial, options)?.catch(() => {});
   } catch {
-    // A failing host must not break the setting: localStorage still has it.
+    // A failing host must not break the setting, which still holds in this window.
   }
 }
 

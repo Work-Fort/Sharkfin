@@ -4,12 +4,12 @@ import { WebSocketServer } from "ws";
 import { SharkfinClient, type BroadcastMessage, type MessageLinkPreviewsUpdated } from "../src/index.js";
 
 const wire = {
-  url: "https://jam.example/", site_name: "AI Game Jam", title: "Asmongold's $100,000 AI Game Jam", theme_color: "#0c0b19", card_type: "large",
+  url: "https://bikes.example/", site_name: "Bolt Bikes", title: "Bolt Bikes: the new city bike", theme_color: "#0c0b19", card_type: "large",
   image_url: "/api/v1/messages/7/link-previews/0/image", image_width: 1200, image_height: 630, image_alt: "A cup",
   icon_url: "/api/v1/messages/7/link-previews/0/icon",
 };
 const preview = {
-  url: "https://jam.example/", siteName: "AI Game Jam", title: "Asmongold's $100,000 AI Game Jam", themeColor: "#0c0b19", cardType: "large",
+  url: "https://bikes.example/", siteName: "Bolt Bikes", title: "Bolt Bikes: the new city bike", themeColor: "#0c0b19", cardType: "large",
   imageUrl: "http://chat/api/v1/messages/7/link-previews/0/image", imageWidth: 1200, imageHeight: 630, imageAlt: "A cup",
   iconUrl: "http://chat/api/v1/messages/7/link-previews/0/icon",
 };

@@ -4,6 +4,7 @@ import type { Channel, User } from '@workfort/sharkfin-client';
 import { getApiBaseUrl, getClient } from '../client';
 import { identityTypeLabel } from '../lib/identity-type';
 import { IMAGE_SIZES, imageSize, parseImageSize, setImageSize } from '../lib/image-size';
+import { setShowLinkPreviews, showLinkPreviews } from '../lib/show-link-previews';
 import { liveSearch, setLiveSearch } from '../lib/live-search';
 import type { CustomMediaStore } from '../stores/custom-media';
 import { isFortAdmin } from '../lib/auto-away';
@@ -858,6 +859,18 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     )}
                   </For>
                 </void-segmented-control>
+              </void-row>
+              <void-row>
+                <void-row-text>
+                  <span>Link previews</span>
+                  <span data-void-type="caption">Show preview cards for links in messages.</span>
+                </void-row-text>
+                <void-switch
+                  aria-label="Link previews"
+                  checked={showLinkPreviews() || undefined}
+                  data-testid="link-previews-setting"
+                  ref={voidEvents('void-switch', { 'void-change': (e) => setShowLinkPreviews(e.detail.checked) })}
+                />
               </void-row>
               <Show when={props.open && activeTab() === 'preferences'}>
                 <MarkMeAwayRow />
