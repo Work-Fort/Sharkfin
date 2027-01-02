@@ -187,7 +187,7 @@ test('the switch under Image size hides the cards, and nothing is kept in the br
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   const rows = page.locator('void-tabs-content[value="preferences"] void-row');
   await expect(rows.nth(0)).toContainText('Image size');
-  await expect(rows.nth(1)).toContainText('Show preview cards for links in messages, on this device.');
+  await expect(rows.nth(1)).toContainText('Show preview cards for links in messages.');
   const stored = () => page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
   const before = await stored();
   await page.getByRole('switch', { name: 'Link previews' }).click();

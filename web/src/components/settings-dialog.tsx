@@ -863,7 +863,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
               <void-row>
                 <void-row-text>
                   <span>Link previews</span>
-                  <span data-void-type="caption">Show preview cards for links in messages, on this device.</span>
+                  <span data-void-type="caption">Show preview cards for links in messages.</span>
                 </void-row-text>
                 <void-switch
                   aria-label="Link previews"
