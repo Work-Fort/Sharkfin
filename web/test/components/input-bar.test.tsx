@@ -108,7 +108,7 @@ describe('InputBar', () => {
 
   it('offers role handles with their holder in @-autocomplete, ahead of matching agents', () => {
     const users: User[] = [
-      { username: 'agent-sharkfin-claude', online: true, type: 'agent' },
+      { username: 'agent-sharkfin-claude', online: true, type: 'agent', state: 'working' },
       { username: 'bob', online: true, type: 'user' },
     ];
     const handles: Handle[] = [

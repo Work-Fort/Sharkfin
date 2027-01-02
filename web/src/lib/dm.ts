@@ -15,8 +15,17 @@ export function dmPeerName(
   return dm.channel;
 }
 
-/** Maps a User record to a Voidable status-dot value. */
+/**
+ * Maps a User record to a Voidable status-dot value; `presenceLabel` names it in words.
+ * Agents are green only while working, and gray while waking. People and services are
+ * green unless they stepped away.
+ */
 export function userPresenceStatus(user?: User): 'online' | 'away' | 'offline' {
   if (!user?.online) return 'offline';
-  return user.state === 'idle' ? 'away' : 'online';
+  const state = user.state?.trim();
+  if (user.type === 'agent') {
+    if (state === 'waking') return 'offline';
+    return state === 'working' || state === 'active' ? 'online' : 'away';
+  }
+  return state === 'idle' || state === 'away' ? 'away' : 'online';
 }

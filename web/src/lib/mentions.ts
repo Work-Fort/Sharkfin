@@ -2,6 +2,7 @@
 import type { Channel, Handle, User } from '@workfort/sharkfin-client';
 import { compareNames } from './channel-rank';
 import { channelLabel, channelMatches } from './channel-tree';
+import { userPresenceStatus } from './dm';
 
 export type MentionPresenceStatus = 'online' | 'away' | 'offline';
 
@@ -146,11 +147,6 @@ export function recentSenderNames(messages: readonly { from: string }[], current
   return names;
 }
 
-function userStatus(u: User): MentionPresenceStatus {
-  if (!u.online) return 'offline';
-  return u.state === 'idle' ? 'away' : 'online';
-}
-
 function isHumanUser(u: User): boolean {
   return !u.type || u.type === 'user';
 }
@@ -226,7 +222,7 @@ export function filterMentionCandidates(opts: {
     // Even when hidden, the name stays in userByLower (handle presence) and seen (slug collisions).
     (user.autocompleteHidden ? hidden : ranked).push({
       candidate: {
-        kind: 'user', value: user.username, label: user.username, user, online: user.online, status: userStatus(user),
+        kind: 'user', value: user.username, label: user.username, user, online: user.online, status: userPresenceStatus(user),
       },
       match: matchTier(nameLower, q),
       context: nameLower === teamLead ? CONTEXT.TEAM_LEAD : recency.get(nameLower) ?? Infinity,
@@ -246,10 +242,10 @@ export function filterMentionCandidates(opts: {
     let status: MentionPresenceStatus = 'offline';
     let online = false;
     if (handle.holder) {
-      if (holderUser?.online && holderUser.state === 'idle') {
-        status = 'away';
+      if (holderUser?.online) {
+        status = userPresenceStatus(holderUser);
         online = true;
-      } else if (handle.holderOnline || holderUser?.online) {
+      } else if (handle.holderOnline) {
         status = 'online';
         online = true;
       }

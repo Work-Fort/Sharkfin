@@ -110,7 +110,7 @@ describe('mention card', () => {
       const card = await openCard(el, 'pat');
       expect(card.querySelector('.sf-user-card__name')?.textContent).toBe('pat');
       expect(card.querySelector('void-badge')?.textContent).toBe('user');
-      expect(card.querySelector('.sf-user-card__status')?.textContent).toContain('Idle');
+      expect(card.querySelector('.sf-user-card__status')?.textContent).toContain('Away');
       expect(card.querySelector('.sf-user-card__runtime')).toBeNull();
       expect(document.getElementById(mention(el, 'pat').getAttribute('aria-describedby')!)?.contains(card)).toBe(true);
     });

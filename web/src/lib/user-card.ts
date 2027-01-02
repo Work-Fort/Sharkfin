@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { User, UserMetadata } from '@workfort/sharkfin-client';
+import { userPresenceStatus } from './dm';
 
 export interface RuntimeRow {
   label: string;
@@ -75,10 +76,12 @@ export function runtimeDetails(recorded: unknown, live: unknown): RuntimeDetails
   };
 }
 
-/** Presence in words. An offline user can still be "waking"; other states only apply online. */
+const AGENT_LABELS = { online: 'Working', away: 'Idle', offline: 'Offline' } as const;
+const PERSON_LABELS = { online: 'Online', away: 'Away', offline: 'Offline' } as const;
+
+/** Presence in words, matching the dot of `userPresenceStatus`. Only agents can be "waking", online or not. */
 export function presenceLabel(user: User): string {
-  if (user.state === 'waking') return 'Waking';
-  if (!user.online) return 'Offline';
-  const state = user.state?.trim();
-  return state ? state.charAt(0).toUpperCase() + state.slice(1) : 'Online';
+  const agent = user.type === 'agent';
+  if (agent && user.state?.trim() === 'waking') return 'Waking';
+  return (agent ? AGENT_LABELS : PERSON_LABELS)[userPresenceStatus(user)];
 }

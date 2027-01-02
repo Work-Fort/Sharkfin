@@ -131,6 +131,22 @@ describe('sender card', () => {
     expect(card.querySelector('.sf-user-card__runtime')).toBeNull();
   });
 
+  it('matches the dot to the label, in agent or person words', async () => {
+    for (const [user, dot, label] of [
+      [{ type: 'agent', state: undefined }, 'away', 'Idle'],
+      [{ type: 'agent', state: 'working' }, 'online', 'Working'],
+      [{ type: 'agent', online: false, state: 'waking' }, 'offline', 'Waking'],
+      [{ type: 'user', state: 'idle' }, 'away', 'Away'],
+      [{ type: 'user', state: 'active' }, 'online', 'Online'],
+    ] as const) {
+      const { el } = await setup(user);
+      const status = (await openFromAvatar(el)).card.querySelector('.sf-user-card__status')!;
+      const dotEl = status.querySelector('void-status-dot') as any;
+      expect(dotEl.status ?? dotEl.getAttribute('status')).toBe(dot);
+      expect(status.querySelector('span')?.textContent).toBe(label);
+    }
+  });
+
   it('labels live metadata as current when the message has none', async () => {
     const { el } = await setup({ metadata: { model: 'model-b' } });
     const { card } = await openFromAvatar(el);
