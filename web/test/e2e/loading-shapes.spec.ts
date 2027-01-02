@@ -158,6 +158,8 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
       expectSamePlace('text', shapes.texts.at(-1), await last('#chat .sf-msg__text'), ['x', 'y', 'height']);
       expectSamePlace('message box', shapes.box[0], await last('#chat void-compose-input'), ['x', 'y', 'width', 'height']);
       if (width > 640) {
+        // With many channels (earlier specs leave some) the sidebar has scrolled down to the open one.
+        await page.locator('#sidebar').evaluate((el) => (el.scrollTop = 0));
         expectSamePlace('filter', shapes.filter[0], await last('#sidebar .sf-sidebar__top void-input'), ['x', 'y', 'width', 'height']);
         expectSamePlace('first page', shapes.pages[0], (await boxes(page, '#sidebar .sf-sidebar__feed > a'))[0], ['x', 'y', 'height']);
         expectSamePlace('tabs', shapes.tabs[0], (await boxes(page, '#sidebar void-tabs-list'))[0], ['x', 'y', 'width', 'height']);
