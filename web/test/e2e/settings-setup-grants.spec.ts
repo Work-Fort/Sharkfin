@@ -5,7 +5,7 @@ import { mkdirSync } from 'fs';
 import { CREATE, PREVIEW, SetupGrantsServer } from '../setup-grants-server';
 import { routeUntilClosed } from './route';
 import { getConfig } from './scope-host';
-import { openSettings } from './profile-menu';
+import { openSettings as openSettingsDialog } from './profile-menu';
 
 const SHOTS = process.env.SETTINGS_SHOTS_DIR;
 const FLOW = 'service-flow';
@@ -24,7 +24,7 @@ const api = (token: string, path: string) => fetch(`http://${getConfig().daemonA
 async function openSettings(page: Page, token: string) {
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${token}` });
   await page.goto(`http://${getConfig().daemonAddr}/ui/?channel=lounge`);
-  await openSettings(page);
+  await openSettingsDialog(page);
   await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
 }
 
@@ -82,7 +82,7 @@ test('SettingsSetupGrantsOptionAFlow', async ({ page }) => {
   // A thousand teams later.
   for (let i = 0; i < 1200; i++) for (const op of [CREATE, PREVIEW]) server.issue(FLOW, op, `tm_${String(i).padStart(4, '0')}`);
   await page.reload();
-  await openSettings(page);
+  await openSettingsDialog(page);
   await tab(page).click();
   await expect(page.locator('[data-setup-grant]')).toHaveCount(50);
   await shot(page, 'active');
@@ -136,7 +136,7 @@ test('SettingsSetupGrantsOptionAFlow', async ({ page }) => {
 
   server.rule(FLOW, CREATE, 'suspended');
   await page.reload();
-  await openSettings(page);
+  await openSettingsDialog(page);
   await tab(page).click();
   await expect(badge(rule(page, CREATE))).toHaveText('Suspended');
   await expect(panel(page)).toContainText('Automatic grants paused because team history changed.');
