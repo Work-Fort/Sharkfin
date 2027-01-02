@@ -19,6 +19,7 @@ import { SendBlockedError } from '../stores/uploads';
 import { voidEvents } from '../lib/void-events';
 import { getClient } from '../client';
 import { ChannelHeader } from './channel-header';
+import { ChatShapes, LoadingNotice } from './loading-shapes';
 import { MessageArea } from './message-area';
 import { MessageInfoPanel } from './message-info-panel';
 import { ReferencesDialog, type ReferencesTarget } from './references-dialog';
@@ -110,8 +111,25 @@ export function SharkfinChat(props: SharkfinChatProps) {
     return n === 0 ? '' : ` ${n === 1 ? '1 message' : `${n} messages`} will be sent then.`;
   };
 
+  /** Nothing of Chat can be shown yet: its stores load, or it still connects. */
+  const starting = () => !initFailed() && (loading() ? !offline() : connectionState() === 'connecting');
+  /** The page is there, but not yet the channels or the first messages. */
+  const contentLoading = () => {
+    if (initFailed() || loading() || connectionState() === 'connecting') return false;
+    const { channels, messages, permissions } = getStores();
+    if ((channels.activeView?.() ?? 'channel') !== 'channel') return false;
+    if (channels.loaded?.() === false) return true;
+    // The first one is opened in a moment.
+    if (!channels.activeChannel()) return channels.channels().length > 0;
+    return permissions.can('history') && (messages.loading?.() ?? false) && messages.messages().length === 0;
+  };
+  /** Chat has shown a page since it was opened: from then on only the messages of a channel load. */
+  const started = createMemo<boolean>(
+    (was) => Boolean(was) || (!initFailed() && !loading() && connectionState() !== 'connecting' && !contentLoading()),
+  );
+
   return (
-    <div class="sf-main">
+    <div class="sf-main" data-started={started() ? '' : undefined}>
       <Show when={initFailed()}>
         <void-banner color="info">
           <void-banner-description>Sign in to use Chat</void-banner-description>
@@ -120,14 +138,11 @@ export function SharkfinChat(props: SharkfinChatProps) {
       <Show when={offline() && loading()}>
         <OfflineStart retry={start} />
       </Show>
-      <Show when={!initFailed() && !offline() && loading()}>
-        <div class="sf-loading">
-          <void-stack gap="inside">
-            <void-skeleton shape="text" />
-            <void-skeleton shape="rectangular" />
-            <void-skeleton shape="text" />
-          </void-stack>
-        </div>
+      <Show when={starting()}>
+        <ChatShapes />
+      </Show>
+      <Show when={!started() && (starting() || contentLoading())}>
+        <LoadingNotice />
       </Show>
       <Show when={!initFailed() && !loading() && connectionState() !== 'connecting'}>
         <Show when={disconnected()}>
@@ -1218,12 +1233,14 @@ function ChatContent(props: { route?: string; username?: string }) {
       <Show
         when={channels.activeChannel()}
         fallback={
-          <div class="sf-messages sf-messages--center">
-            <void-empty>
-              <h3>No channels yet</h3>
-              <p>Create one with the + button in the sidebar.</p>
-            </void-empty>
-          </div>
+          <Show when={channels.loaded?.() !== false} fallback={<ChatShapes />}>
+            <div class="sf-messages sf-messages--center">
+              <void-empty>
+                <h3>No channels yet</h3>
+                <p>Create one with the + button in the sidebar.</p>
+              </void-empty>
+            </div>
+          </Show>
         }
       >
         <div class="sf-channel-view" data-design={shownDesign() ? '' : undefined}>
@@ -1274,6 +1291,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                   channel={channels.activeChannel()}
                   isDM={isActiveDM()}
                   messages={messages.messages()}
+                  loading={messages.loading?.()}
                   unreadableMentions={messages.unreadableMentions?.()}
                   ephemeral={commandCards()}
                   renderEphemeral={renderCommandCard}

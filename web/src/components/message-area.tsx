@@ -13,6 +13,7 @@ import type { AttachmentShares } from '../stores/attachment-shares';
 import type { LiveDesignStore } from '../stores/live-designs';
 import type { RefreshLink } from './attachments';
 import { parseCommandCard } from '../lib/commands';
+import { MessageShapes } from './loading-shapes';
 import { Message } from './message';
 import { MessageDrawer } from './message-drawer';
 import { PendingMessages } from './pending-messages';
@@ -83,6 +84,8 @@ interface MessageAreaProps {
   unreadCountOnEntry?: number;
   onJumpToLatest?: () => void;
   scrollToBottomTrigger?: number;
+  /** The first messages are on their way: shapes fill the empty list. */
+  loading?: boolean;
   /**
    * Latest feed: messages come from many channels (each carries `channel`).
    * Shows a channel tag per message and never groups across channels.
@@ -929,6 +932,9 @@ export function MessageArea(props: MessageAreaProps) {
 
   return (
     <div class="sf-messages-wrap">
+      <Show when={props.loading && !props.messages.length && !props.ephemeral?.length && !props.pending?.length}>
+        <div class="sf-messages__shapes"><MessageShapes /></div>
+      </Show>
       <div
         class="sf-messages"
         data-image-size={imageSize()}

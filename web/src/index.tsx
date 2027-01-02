@@ -2,6 +2,7 @@
 import { render } from '@solidjs/web';
 import { SharkfinChat } from './components/chat';
 import { ChannelSidebar } from './components/sidebar';
+import { SidebarShapes } from './components/loading-shapes';
 import { CreateChannelDialog, type NewChannelOptions } from './components/create-channel-dialog';
 import { DMDialog } from './components/dm-dialog';
 import { SettingsDialog } from './components/settings-dialog';
@@ -88,16 +89,8 @@ function SidebarContent() {
   useSoundListener();
   return (
     <Show
-      when={!loading()}
-      fallback={
-        <div class="sf-loading">
-          <void-stack gap="tight">
-            <void-skeleton shape="text" />
-            <void-skeleton shape="text" />
-            <void-skeleton shape="text" />
-          </void-stack>
-        </div>
-      }
+      when={!loading() && getStores().channels.loaded?.() !== false}
+      fallback={<SidebarShapes />}
     >
       <SidebarLoaded />
     </Show>

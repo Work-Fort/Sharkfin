@@ -386,6 +386,7 @@ void-drawer .sf-sidebar__order-error {
 
 /* Main content area */
 .sf-main {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -3138,8 +3139,223 @@ void-player.sf-media--unsized > video {
 .sf-typing--empty {
   display: none;
 }
-.sf-loading {
-  padding: var(--void-space-md);
+/* Grey shapes while Chat loads (loading-shapes.tsx), each with the size and place of the element it stands for. Scope
+   has the same rules for its own, so the two change together. */
+.sf-shapes,
+.sf-shapes__messages {
+  --sf-shapes-inline: var(--void-space-lg);
+  --sf-shapes-end: var(--void-space-md);
+  --sf-shapes-header-block: var(--void-space-sm);
+}
+.sf-shapes {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.sf-shapes__header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sf-shapes-header-block) var(--sf-shapes-inline);
+}
+.sf-shapes__buttons {
+  display: flex;
+  gap: var(--void-space-xs);
+}
+.sf-shapes__buttons > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--void-control-height-sm);
+  height: var(--void-control-height-sm);
+}
+/* The newest message is at the bottom; what doesn't fit is cut off at the top. */
+.sf-shapes__messages {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: calc(var(--void-space-sm) + 2px);
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 var(--sf-shapes-inline) var(--sf-shapes-end);
+}
+.sf-shapes__message {
+  display: flex;
+  flex: none;
+  gap: var(--void-space-sm);
+  padding-block: var(--void-space-xs);
+  /* The avatar is at the end of its gutter. */
+  padding-inline: calc(3.5rem - 2.5rem) max(var(--void-space-md), 12px);
+}
+.sf-shapes__shape {
+  border-radius: var(--void-radius-md);
+  background: color-mix(in srgb, var(--void-color-text) 8%, var(--void-color-bg-aside, var(--void-color-bg)));
+  animation: sf-shapes-pulse 1.8s ease-in-out infinite;
+}
+@keyframes sf-shapes-pulse {
+  50% { opacity: 0.4; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf-shapes__shape {
+    animation: none;
+  }
+}
+.sf-shapes__avatar {
+  flex: none;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-top: var(--void-space-1);
+  border-radius: var(--void-radius-full);
+}
+.sf-shapes__body {
+  flex: 1;
+  min-width: 0;
+}
+.sf-shapes__name,
+.sf-shapes__text {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-sm);
+  height: 1.21875rem;
+}
+.sf-shapes__text {
+  height: 1.3125rem;
+  margin-top: 2px;
+}
+.sf-shapes__composer {
+  flex: none;
+  padding: 0 var(--sf-shapes-inline) var(--sf-shapes-end);
+}
+.sf-shapes__composer > div {
+  box-sizing: border-box;
+  height: calc(var(--void-control-height-sm) + 2 * var(--void-space-sm) + 2.5px);
+  border: 1px solid var(--void-color-border);
+  border-radius: var(--void-radius-lg);
+}
+@media (max-width: 640px) {
+  .sf-shapes,
+  .sf-shapes__messages {
+    --sf-shapes-inline: var(--void-space-md);
+    --sf-shapes-end: var(--void-space-sm);
+    --sf-shapes-header-block: var(--void-space-xs);
+  }
+}
+/* Over the empty list of a channel whose messages are on their way. */
+.sf-messages__shapes {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+/* Later channels mostly load at once: wait a moment, so that their shapes don't flash. */
+.sf-main[data-started] .sf-messages__shapes {
+  animation: sf-shapes-in 200ms ease-out 200ms backwards;
+}
+@keyframes sf-shapes-in {
+  from { opacity: 0; }
+}
+.sf-sidebar-shapes {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  padding: var(--void-space-sm) var(--void-space-sm) 0;
+}
+.sf-sidebar-shapes > * {
+  flex: none;
+}
+.sf-sidebar-shapes > .sf-shapes__buttons {
+  justify-content: flex-end;
+  padding-inline-end: calc(var(--void-space-3) + var(--void-space-0h));
+}
+.sf-sidebar-shapes__filter {
+  box-sizing: border-box;
+  height: var(--void-control-height-sm);
+  margin-top: var(--void-space-xs);
+  border: 1px solid var(--void-color-border);
+  border-radius: var(--void-radius-md);
+}
+.sf-sidebar-shapes__pages,
+.sf-sidebar-shapes__footer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--void-space-xs);
+}
+.sf-sidebar-shapes__pages {
+  margin-block: var(--void-space-sm);
+}
+.sf-shapes__row {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-xs);
+  height: var(--void-control-height);
+  padding-inline: var(--void-control-padding);
+}
+.sf-shapes__row > :first-child {
+  flex: none;
+}
+.sf-sidebar-shapes__tabs {
+  display: flex;
+  height: var(--void-control-height-lg);
+}
+.sf-sidebar-shapes__tabs > div {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 1px solid var(--void-color-border-strong);
+}
+.sf-sidebar-shapes__tabs > :first-child {
+  border: 1px solid var(--void-color-border-strong);
+  border-bottom: 0;
+  border-radius: var(--void-radius-md) var(--void-radius-md) 0 0;
+}
+/* Below "New channel" and the heading of the list. */
+.sf-sidebar-shapes__channels {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  margin-top: calc(
+    2 * var(--void-space-sm) + var(--void-control-height-sm) + var(--void-text-xs) * var(--void-leading-normal) + var(--void-space-xs)
+  );
+}
+.sf-sidebar-shapes__footer {
+  margin-top: auto;
+}
+/* On top of the shapes, where Scope has it too. */
+.sf-loading-notice {
+  position: absolute;
+  inset: 128px 0 auto;
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  padding-inline: var(--void-space-lg);
+  pointer-events: none;
+}
+.sf-loading-notice > void-card {
+  width: min(358px, 100%);
+  pointer-events: auto;
+}
+.sf-loading-notice void-card-body > p {
+  margin: 0 0 var(--void-space-md);
+  font-size: max(14px, var(--void-text-sm)); /* a sentence, so never smaller */
+  line-height: var(--void-leading-normal);
+  color: var(--void-color-text);
+}
+.sf-loading-notice void-button {
+  width: 100%;
+}
+@media (max-width: 640px) {
+  .sf-loading-notice {
+    --void-button-height: max(44px, 2.75rem);
+  }
 }
 .sf-read-receipts {
   align-self: flex-end;

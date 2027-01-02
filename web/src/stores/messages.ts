@@ -237,6 +237,10 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     writeMessages((prev) => (listNow = typeof next === 'function' ? next(prev) : next));
   };
   const [hasMore, setHasMore] = createSignal(false);
+  // The channel whose first messages have come, or failed to.
+  const [loadedChannel, setLoadedChannel] = createSignal('');
+  /** The active channel's first messages are on their way: an empty list says nothing yet. */
+  const loading = (): boolean => activeChannel() !== loadedChannel();
   const [loadingOlder, setLoadingOlder] = createSignal(false);
   const [loadingNewer, setLoadingNewer] = createSignal(false);
   const [detachedFromTail, setDetachedFromTail] = createSignal(false);
@@ -335,8 +339,14 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
     jumpKept = false;
     missedId = 0;
     replaceWindow([], false, false);
+    setLoadedChannel('');
     fetchSeq++;
     return true;
+  }
+
+  /** Ends loading(), unless a newer fetch has taken over and will. */
+  function firstLoadDone(ch: string, seq: number): void {
+    if (ch === shownChannel && seq === fetchSeq) setLoadedChannel(ch);
   }
 
   // Load the newest page whenever the active channel changes, unless a deep-link
@@ -354,7 +364,8 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
           setMessages(fetched);
           setHasMore(fetched.length >= PAGE_SIZE);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => firstLoadDone(ch, seq));
     },
   );
 
@@ -562,6 +573,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
       // Still detached, so the view still offers the jump.
     } finally {
       if (current()) paging = false;
+      firstLoadDone(ch, seq);
       resetsInFlight--;
       showHeldSoon();
     }
@@ -749,6 +761,8 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
       } catch {
         return false;
       }
+    } finally {
+      firstLoadDone(ch, seq);
     }
   }
 
@@ -774,6 +788,7 @@ export function createMessageStore(client: SharkfinClient, activeChannel: Access
 
   return {
     messages,
+    loading,
     hasMore,
     loadingOlder,
     loadingNewer,

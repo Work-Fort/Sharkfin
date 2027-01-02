@@ -56,6 +56,8 @@ function reuseChannels(previous: Channel[], next: Channel[]): Channel[] {
 
 export function createChannelStore(client: SharkfinClient) {
   const [channels, setRawChannels] = createSignal<Channel[]>([]);
+  /** Whether the first channel list has come, or failed to. Until then an empty list says nothing. */
+  const [loaded, setLoaded] = createSignal(false);
   const [activeChannel, setRawActiveChannel] = createSignal('');
   const [activeChannelUUID, setActiveChannelUUID] = createSignal('');
   const [archivedPreview, setArchivedPreview] = createSignal<Channel | null>(null);
@@ -249,6 +251,7 @@ export function createChannelStore(client: SharkfinClient) {
     if (seq <= channelsShown) return;
     channelsShown = seq;
     setChannels(next);
+    setLoaded(true);
   }
 
   let dmRequests = 0;
@@ -268,7 +271,7 @@ export function createChannelStore(client: SharkfinClient) {
   }
 
   // Fetch initial data.
-  refreshChannels().catch(() => {});
+  refreshChannels().catch(() => setLoaded(true));
   refreshDms().catch(() => {});
   refreshMyTeams();
 
@@ -360,6 +363,7 @@ export function createChannelStore(client: SharkfinClient) {
 
   return {
     channels,
+    loaded,
     activeChannel,
     setActiveChannel,
     activeView,
