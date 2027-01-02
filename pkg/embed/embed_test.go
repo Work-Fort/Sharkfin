@@ -25,6 +25,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -43,6 +44,7 @@ import (
 	"github.com/Work-Fort/sharkfin/pkg/domain"
 	"github.com/Work-Fort/sharkfin/pkg/embed"
 	"github.com/Work-Fort/sharkfin/pkg/infra"
+	"github.com/Work-Fort/sharkfin/pkg/infra/s3media/s3fake"
 )
 
 // issuer is an OIDC provider with its own signing key.
@@ -534,6 +536,32 @@ func TestEmbedEmbeddedUI(t *testing.T) {
 	requireStatus(t, 200, "GET", serve(t, start(t, cfg).Handler())+"/ui/health", "", "")
 }
 
+// noQuota is a media.UploadQuota without a limit that keeps what it was asked.
+type noQuota struct{ reserved *atomic.Int64 }
+
+func (q noQuota) Reserve(_ context.Context, _ string, size int64) error {
+	q.reserved.Add(size)
+	return nil
+}
+func (noQuota) Commit(context.Context, string) error  { return nil }
+func (noQuota) Release(context.Context, string) error { return nil }
+
+// A Fort without a disk: files go to the object store, and its quota hook is asked.
+func TestEmbedDirectUploads(t *testing.T) {
+	t.Parallel()
+	iss := newIssuer(t, "sharkfin")
+	cfg := config(t, iss, "alice")
+	cfg.Media = &daemon.MediaConfig{Store: s3fake.New(t).Store, DirectOnly: true}
+	quota := noQuota{new(atomic.Int64)}
+	cfg.UploadQuota = quota
+	base := serve(t, start(t, cfg).Handler())
+	alice := iss.token(t, "alice")
+	requireStatus(t, 201, "POST", base+"/api/v1/channels", alice, `{"name":"files","public":true}`)
+	require.Contains(t, requireStatus(t, 200, "GET", base+"/api/v1/media/config", alice, ""), `"direct_upload":true`)
+	requireStatus(t, 201, "POST", base+"/api/v1/channels/files/attachments/direct-uploads", alice, `{"filename":"a","size_bytes":5}`)
+	require.EqualValues(t, 5, quota.reserved.Load())
+}
+
 func TestEmbedRefusesBadConfig(t *testing.T) {
 	t.Parallel()
 	iss := newIssuer(t, "sharkfin")
@@ -550,6 +578,8 @@ func TestEmbedRefusesBadConfig(t *testing.T) {
 		"seed, not local":  {func(c *embed.Config) { c.SeedFile = "seed.json" }, "LocalMode"},
 		"public URL":       {func(c *embed.Config) { c.PublicURL = "chat.example.com" }, "PublicURL"},
 		"media, no store":  {func(c *embed.Config) { c.DataDir, c.Media = "", &daemon.MediaConfig{} }, "Media needs"},
+		"quota, no direct": {func(c *embed.Config) { c.UploadQuota = noQuota{} }, "Quota needs DirectOnly"},
+		"direct to disk":   {func(c *embed.Config) { c.Media = &daemon.MediaConfig{DirectOnly: true} }, "DirectOnly needs"},
 		"relay origin":     {func(c *embed.Config) { c.Push = &daemon.PushConfig{RelayOrigin: "http://push.example.com"} }, "RelayOrigin"},
 		"UI without dist":  {func(c *embed.Config) { c.EmbeddedUI = fstest.MapFS{"index.html": {}} }, "EmbeddedUI"},
 	} {

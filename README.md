@@ -428,11 +428,25 @@ sharkfin emoji delete <name> [--kind emoji|sticker] [--scope all|fort|<team ID>]
 
 Files can be up to the `media_max_upload` server setting (for example `sharkfin admin setting set media_max_upload 100MiB`), or `--media-max-upload` (default `50MiB`) while that is unset.
 
-- **Disk space:** each upload is written to the temp directory (`$TMPDIR`, or `/tmp`) before it is stored. Leave room there for the largest upload times the number of simultaneous uploads: with a 500 MiB limit, 10 uploads at once need about 5 GiB. Avoid a RAM-backed `tmpfs`, where those files use memory. The `fs` backend writes its own copy under `--media-dir` before the temp file is removed.
+- **Disk space:** each upload through the daemon is written to the temp directory (`$TMPDIR`, or `/tmp`) before it is stored. Leave room there for the largest upload times the number of simultaneous uploads: with a 500 MiB limit, 10 uploads at once need about 5 GiB. Avoid a RAM-backed `tmpfs`, where those files use memory. The `fs` backend writes its own copy under `--media-dir` before the temp file is removed.
+- **Where files are kept** (`--media-backend`): `fs` in `--media-dir` (the default), `s3` in an S3 or R2 bucket, `db` in Sharkfin's own SQLite or Postgres database, so that one backup has everything, or `none` to turn uploads off. `db` suits small files: the database grows with all of them.
 - **Look up by ID:** `GET /api/v1/attachments/{id}` returns an `att_...` attachment's `filename`, `content_type`, `size_bytes`, `width`/`height`/`duration_ms`, `inline`, `status`, `channel`/`channel_uuid` and a fresh signed `url` with `url_expires_at` (query `disposition=inline|attachment`, `proxy=true` for the daemon's `/media` route). Callers who can't read it (your own pending uploads, or attached files in channels you can read) get `404`, like unknown IDs. Go client: `RESTClient.GetAttachment`.
 - **3D models:** STL, 3MF, OBJ and STEP files (`.stl`, `.3mf`, `.obj`, `.step`, `.stp`) whose content matches their name get the type `model/stl`, `model/3mf`, `model/obj` or `model/step`; they are always downloads, never served inline. A 3MF file that would unpack to more than 512 MiB, to more than 100 times its size, or into more than 4096 files is kept as `application/zip`, and the web app doesn't open it.
 - **Model pictures:** the web app draws a still picture of a model as it is attached and stores it with `PUT /api/v1/channels/{channel}/attachments/{id}/poster` (WebP or PNG, up to 1 MiB and 2048 pixels a side; your own uploads, before they are sent). `GET /media/{id}/poster` serves it with the query of the file's signed `/media/{id}` link, or answers `404`. Models uploaded with the CLI or the API without one show a card with their format.
 - **Time limits:** an upload, including the copy to storage, gets 15 minutes plus the time its size takes at 1 Mbit/s, up to 2 hours (about 85 minutes for 500 MiB). Downloads through `sharkfind` get the same, but at least 1 hour. A reverse proxy in front needs body-size and timeout limits to match.
+
+### Direct uploads
+
+With the `s3` backend, unless `--media-s3-proxy` is on, `GET /api/v1/media/config` has `"direct_upload": true` and files go straight to the bucket. The web app, the Go and TypeScript clients, `sharkfin send --attach` and `sharkfin live-design` do that by themselves; with other backends they upload through the daemon.
+
+1. `POST /api/v1/channels/{channel}/attachments/direct-uploads` with `filename`, `size_bytes` and optionally `declared_content_type`, `sha256`, `width`, `height` and `duration_ms` returns `upload_id`, `upload_url`, `method`, `headers` and `expires_at` (15 minutes). `413` means too large, `507` over the quota, and `501` that the server has no direct uploads.
+2. Send the file to `upload_url` with exactly those headers and no others of your own. The size is signed, and a second upload to the same URL is refused.
+3. `POST .../direct-uploads/{upload_id}/commit` returns the attachment, as an upload through the daemon does. It can be repeated: `200` instead of `201` means that it was already done. After a `503`, try again; `409` means that the file isn't there or isn't the one announced.
+
+- **Types:** the daemon reads only the first 4 KiB of PNG, JPEG, WebP and GIF pictures, and shows them inline if they are what they claim. It takes the type of other files from the client and the name, and they are always downloads. It doesn't compute a SHA-256 of them.
+- **Bucket CORS:** for the web app, allow `GET`, `HEAD` and `PUT` with the headers `Content-Type` and `If-None-Match` from the origins it is opened at. Where the browser can't reach the bucket, the web app uploads through the daemon.
+- **Cleaning up:** uploads wait under `pending/` and move to `blobs/` when they are committed. The daemon deletes the ones that aren't, and deletes files again later when the bucket didn't answer. A lifecycle rule that expires `pending/` after a few days is a sensible addition; never set one on `blobs/`.
+- **Embedding:** with `DirectOnly` in `embed.Config.Media`, files never pass through the program: uploads through it answer `409`, `/media/` links redirect to the bucket, and HTML files have no preview. `embed.Config.UploadQuota` is then asked to reserve the size of each upload before it starts.
 
 ### Storage use
 

@@ -153,6 +153,12 @@ func (m *MediaService) handleServePoster(w http.ResponseWriter, r *http.Request)
 		http.NotFound(w, r)
 		return
 	}
+	if m.cfg.DirectOnly {
+		// Checked when it was stored. Browsers go by the content of a picture, and a
+		// missing poster is the store's 404.
+		m.redirectToStore(w, r, posterKey(*a), "image/webp", "inline")
+		return
+	}
 	data, err := m.readBlob(r.Context(), posterKey(*a), maxPosterBytes)
 	if err != nil {
 		if errors.Is(err, media.ErrNotFound) {

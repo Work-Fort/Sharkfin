@@ -50,7 +50,8 @@ func isHTMLFile(a *domain.Attachment) bool {
 // An HTML file as a page, for the sandboxed frame of the document viewer. Both
 // take the query of the file's own /media/{id} link, which itself only ever
 // downloads the file. So do these when the browser says that the page is not for
-// a frame: a rewritten link can't show a file's page in a tab of its own.
+// a frame: a rewritten link can't show a file's page in a tab of its own. With
+// DirectOnly there are no pages, only downloads from the store.
 
 func (m *MediaService) handleHTMLPreview(w http.ResponseWriter, r *http.Request) {
 	m.serveHTMLPreview(w, r, htmlPreviewCSP)
@@ -86,7 +87,7 @@ func (m *MediaService) serveHTMLPreview(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	w.Header().Set("Vary", "Sec-Fetch-Dest")
-	if dest := r.Header.Get("Sec-Fetch-Dest"); dest != "" && dest != "iframe" {
+	if dest := r.Header.Get("Sec-Fetch-Dest"); m.cfg.DirectOnly || (dest != "" && dest != "iframe") {
 		m.serveBlob(w, r, a, "attachment", "no-store")
 		return
 	}

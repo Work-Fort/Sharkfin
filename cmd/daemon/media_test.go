@@ -69,6 +69,11 @@ func TestBuildMediaConfig(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, cfg)
 
+	cfg, err = buildMediaConfig(mediaViper(map[string]string{"media-backend": "db"}), state)
+	require.NoError(t, err)
+	require.True(t, cfg.Database)
+	require.Nil(t, cfg.Store)
+
 	for k, v := range map[string]string{"media-backend": "ftp", "media-max-upload": "lots", "media-av-url-ttl": "5s"} {
 		_, err := buildMediaConfig(mediaViper(map[string]string{k: v}), state)
 		require.Error(t, err, k)

@@ -400,6 +400,34 @@ type AttachmentStore interface {
 	DeleteAttachmentRow(id string) error
 }
 
+// DirectUploadStore keeps uploads that go straight to the object store, and the
+// objects to delete once the rows that named them are gone.
+type DirectUploadStore interface {
+	CreateDirectUpload(ctx context.Context, u DirectUpload) error
+	// GetDirectUpload returns ErrDirectUploadNotFound for an unknown upload.
+	GetDirectUpload(ctx context.Context, id string) (*DirectUpload, error)
+	// CommitDirectUpload marks the upload committed and adds its attachment, in one
+	// transaction. ErrDirectUploadCommitted means that another commit did, and
+	// ErrDirectUploadNotFound that the upload is gone or expired.
+	CommitDirectUpload(ctx context.Context, id string, a *Attachment, now time.Time) error
+	// SettleDirectUpload records that the quota knows of the commit.
+	SettleDirectUpload(ctx context.Context, id string) error
+	// ListUnsettledDirectUploads returns committed uploads that aren't settled.
+	ListUnsettledDirectUploads(ctx context.Context, limit int) ([]DirectUpload, error)
+	// DeleteDirectUpload forgets an upload that isn't committed.
+	DeleteDirectUpload(ctx context.Context, id string) error
+	// ExpireDirectUploads forgets up to limit uploads that expired, except committed
+	// ones that aren't settled, and returns how many.
+	ExpireDirectUploads(ctx context.Context, now time.Time, limit int) (int, error)
+
+	// DueObjectDeletions returns objects of the backend to delete, by ID and after
+	// afterID. It forgets those that something refers to. Deleting the row of an
+	// attachment or a direct upload, also by a cascade, queues its objects.
+	DueObjectDeletions(ctx context.Context, backend string, now time.Time, afterID int64, limit int) ([]ObjectDeletion, error)
+	// ForgetObjectDeletions takes an object that was deleted at now off the queue.
+	ForgetObjectDeletions(ctx context.Context, backend, objectKey string, now time.Time) error
+}
+
 // StorageUsageStore accounts for stored files.
 type StorageUsageStore interface {
 	// AttachmentStorage returns every attachment that isn't removed, from one
@@ -451,7 +479,8 @@ type AttachmentCleanupStore interface {
 	ClaimUnusedFiles(ctx context.Context, backend, afterKey string, limit int) ([]UnusedFile, error)
 	// ForgetUnusedFile takes a deleted file off the queue.
 	ForgetUnusedFile(ctx context.Context, backend, objectKey string) error
-	// UnusedFileBytes returns the size of all queued files.
+	// UnusedFileBytes returns the size of all files waiting to be deleted, those of
+	// DueObjectDeletions included.
 	UnusedFileBytes(ctx context.Context) (int64, error)
 }
 
@@ -565,6 +594,7 @@ type Store interface {
 	MentionGroupStore
 	SettingsStore
 	AttachmentStore
+	DirectUploadStore
 	StorageUsageStore
 	AttachmentCleanupStore
 	LiveDesignStore

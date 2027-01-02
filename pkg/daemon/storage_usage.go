@@ -396,13 +396,24 @@ func (m *MediaService) measureFiles(ctx context.Context) {
 		if f.Kind == domain.FilePoster {
 			key, limit = posterKey(domain.Attachment{ObjectKey: f.ObjectKey}), maxPosterBytes
 		}
-		data, err := m.readBlob(ctx, key, limit)
+		size, err := m.blobSize(ctx, key, limit)
 		if err != nil && !errors.Is(err, media.ErrNotFound) {
 			log.Warn("storage: measure file", "kind", f.Kind, "id", f.ID, "err", err)
 			continue
 		}
-		if err := m.store.SetFileBytes(ctx, f.Kind, f.ID, int64(len(data))); err != nil {
+		if err := m.store.SetFileBytes(ctx, f.Kind, f.ID, size); err != nil {
 			log.Warn("storage: record file size", "kind", f.Kind, "id", f.ID, "err", err)
 		}
 	}
+}
+
+// blobSize returns the size of a small object, without reading it when the store
+// can tell. It is 0 with an error.
+func (m *MediaService) blobSize(ctx context.Context, key string, limit int64) (int64, error) {
+	if d := m.directUploader(); d != nil {
+		info, err := d.Head(ctx, key)
+		return info.Size, err
+	}
+	data, err := m.readBlob(ctx, key, limit)
+	return int64(len(data)), err
 }
