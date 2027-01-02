@@ -1879,23 +1879,179 @@ void-drawer .sf-sidebar__order-error {
   user-select: text;
 }
 
-/* Message drawer: reactions, actions and info of the message a finger rested on. */
+/* Message drawer: reactions, actions and info of the message a finger rested on (#workfort-design#1094). As high as its
+   content; the emoji picker takes almost the whole screen. */
 .sf-msg-drawer::part(surface) {
-  height: min(32rem, 75dvh);
+  height: auto;
+  max-height: 90dvh;
+  overflow: hidden;
   padding-bottom: env(safe-area-inset-bottom, 0px);
+  border-start-start-radius: 1.25rem;
+  border-start-end-radius: 1.25rem;
+}
+.sf-msg-drawer--react::part(surface) {
+  height: 90dvh;
+}
+/* The handle. Swiping works on the whole drawer. */
+.sf-msg-drawer::part(surface)::before {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 36px;
+  height: 4px;
+  margin-block: 0.625rem;
+  border-radius: var(--void-radius-full);
+  background: var(--void-color-text-muted);
+}
+/* A swipe, a tap outside and Back close it. The button stays for screen readers, and shows when a keyboard is on it:
+   hide-close would turn the swipe off too. */
+.sf-msg-drawer::part(close):not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
+}
+.sf-msg-drawer void-drawer-title {
+  padding-block: 0.625rem;
+  padding-inline-start: 3.5rem;
+  border-bottom: none;
+}
+/* The message itself is the heading of the panel. */
+.sf-msg-drawer--panel void-drawer-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.sf-msg-drawer .sf-msg-drawer__back {
+  --void-button-height: 2.75rem;
+  position: absolute;
+  top: 1.375rem;
+  inset-inline-start: 0.5rem;
+  width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+}
+.sf-msg-drawer void-drawer-body {
+  min-height: 0;
+  padding: 0 1rem 1rem;
+}
+.sf-msg-drawer--panel void-drawer-body {
+  padding: 0.25rem 12px 0.5rem;
+}
+.sf-msg-drawer--react void-drawer-body {
+  display: flex;
+  flex-direction: column;
 }
 .sf-msg-drawer__picker {
+  flex: 1;
   width: 100%;
+  min-height: 0;
+}
+.sf-msg-drawer__picker .void-emoji-picker-grid {
+  flex: 1;
+  min-height: 0;
+  max-block-size: none;
+}
+.sf-msg-drawer__preview {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding-inline: 0.25rem;
+}
+.sf-msg-drawer__preview void-avatar {
+  flex: none;
+}
+.sf-msg-drawer__preview-text {
+  flex: 1;
+  min-width: 0;
+}
+.sf-msg-drawer__preview-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.sf-msg-drawer__from {
+  overflow: hidden;
+  font-weight: var(--void-weight-semibold, 600);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sf-msg-drawer__time {
+  flex: none;
+  color: var(--void-color-text-secondary);
+  font-size: var(--void-text-sm);
+}
+.sf-msg-drawer__line {
+  overflow: hidden;
+  color: var(--void-color-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Seven circles on one row, also on a 360px screen: there they give up a pixel or two. */
+.sf-msg-drawer__quick {
+  --sf-quick-size: min(46px, calc((100% - 24px) / 7));
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  max-width: 26rem;
+  margin-block: 0.875rem;
+}
+.sf-msg-drawer__quick :is(void-reaction, void-button) {
+  box-sizing: border-box;
+  flex: 0 0 var(--sf-quick-size);
+  width: var(--sf-quick-size);
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: 1;
+  padding: 0;
+  border-radius: 50%;
+}
+.sf-msg-drawer__quick void-reaction {
+  border-width: 1.5px;
+  font-size: 1.5rem;
+}
+.sf-msg-drawer__quick void-reaction:not([pressed]) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--void-color-text) 10%, transparent);
+}
+.sf-msg-drawer__quick void-reaction[pressed] {
+  border-color: var(--void-color-accent);
+  background: color-mix(in srgb, var(--void-color-accent) 18%, transparent);
+}
+.sf-msg-drawer__quick .sf-msg-drawer__more {
+  background: transparent;
+}
+.sf-msg-drawer void-divider {
+  margin: 0.375rem 0.5rem;
 }
 .sf-msg-drawer__actions {
   display: flex;
   flex-direction: column;
+  margin: 0;
 }
-.sf-msg-drawer__actions void-button {
-  --void-button-height: var(--void-hit-target, 2.75rem);
+.sf-msg-drawer__actions .sf-msg-drawer__action {
+  --void-button-height: 50px;
   width: 100%;
-  min-height: var(--void-hit-target, 2.75rem);
+  min-height: 50px;
+  margin: 0;
+  padding-inline: 0.5rem;
+  gap: 1rem;
   justify-content: flex-start;
+  font-size: var(--void-text-base);
+  font-weight: var(--void-weight-normal, 400);
+}
+.sf-msg-drawer__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+}
+.sf-msg-drawer__icon {
+  flex: none;
+  color: var(--void-color-text-secondary);
 }
 .sf-msg--bot {
   --sf-msg-rest: color-mix(in srgb, var(--void-color-info) 10%, transparent);
