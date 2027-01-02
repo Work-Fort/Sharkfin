@@ -46,6 +46,8 @@ async function shots(page: Page, name: string, card: Locator): Promise<void> {
   const before = page.viewportSize()!;
   for (const [vp, size] of Object.entries(VIEWPORTS)) {
     await page.setViewportSize(size);
+    // The desktop sidebar leaves a moment after the resize, and squeezes the card until then.
+    if (vp === 'phone') await expect.poll(async () => (await page.locator('.sf-standalone__main').boundingBox())?.width).toBe(size.width);
     await card.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     const box = await card.evaluate((el) => ({ inner: el.scrollWidth, outer: el.clientWidth }));
     expect(box.inner, `${name} ${vp} overflows`).toBeLessThanOrEqual(box.outer);
@@ -109,13 +111,28 @@ const QUESTION = 'Should every wrong field in a form say below it what is wrong?
 const card = (page: Page, text: string) => page.locator('.sf-decision', { hasText: text });
 const button = (c: Locator, label: string) => c.locator('void-button', { hasText: label });
 
+/** The cards of the running test. */
+const asked: number[] = [];
+// Other specs count the asker's and the reader's open cards, so none may stay open.
+test.afterEach(async () => {
+  for (const id of asked.splice(0)) {
+    const res = await api(`messages/${id}/a2ui-resolve`, asker(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ resolved_by: 'alice', summary: 'done' }),
+    });
+    // 409: the test answered it.
+    expect([200, 409], await res.text()).toContain(res.status);
+  }
+});
+
 /** A channel with the asker in it, and a way to ask there. */
 async function setup(name: string) {
   const channel = `${name}-${Date.now().toString(36)}`;
   await request('channel_create', { name: channel, public: true }, me());
   await request('channel_join', { channel }, asker());
-  const ask = (more: { title?: string; for?: string[]; attachment_ids?: string[] } = {}): Promise<{ id: number }> =>
-    request(
+  const ask = async (more: { title?: string; for?: string[]; attachment_ids?: string[] } = {}): Promise<{ id: number }> => {
+    const sent = await request(
       'ask',
       {
         channel,
@@ -135,8 +152,12 @@ async function setup(name: string) {
       },
       asker(),
     );
+    asked.push(sent.id);
+    return sent;
+  };
   return { channel, ask };
 }
+
 async function open(page: Page, path: string): Promise<void> {
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${me()}` });
   await page.goto(`http://${getConfig().daemonAddr}${path}`);

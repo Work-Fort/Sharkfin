@@ -4792,17 +4792,6 @@ button.sf-decision__toggle:focus-visible {
 .sf-decision__step-label {
   overflow-wrap: anywhere;
 }
-/* On a phone in Chat, three short steps still fit in one row. */
-@container sf-decision (max-width: 20rem) {
-  .sf-decision__steps {
-    gap: var(--void-space-sm) var(--void-space-xs);
-    font-size: var(--void-text-xs);
-  }
-  .sf-decision__step:not(:last-child)::after {
-    min-inline-size: 0.375rem;
-    margin-inline-start: 0;
-  }
-}
 .sf-decision__step[data-state='upcoming'] {
   color: var(--void-color-text-muted);
 }
@@ -4834,6 +4823,24 @@ button.sf-decision__toggle:focus-visible {
   border-radius: 50%;
   background: var(--void-color-accent);
   content: '';
+}
+/* On a phone in Chat, three short steps still fit in one row, with room to spare for a wide system font. */
+@container sf-decision (max-width: 20rem) {
+  .sf-decision__steps {
+    gap: var(--void-space-sm) var(--void-space-xs);
+    font-size: var(--void-text-xs);
+  }
+  .sf-decision__step {
+    gap: 0.1875rem;
+  }
+  .sf-decision__step:not(:last-child)::after {
+    min-inline-size: 0.25rem;
+    margin-inline-start: 0;
+  }
+  .sf-decision__dot {
+    inline-size: 1rem;
+    block-size: 1rem;
+  }
 }
 .sf-decision__controls,
 .sf-decision__picks {
