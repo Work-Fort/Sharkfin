@@ -244,8 +244,8 @@ func (p *promptService) Answer(caller auth.Identity, identity *domain.Identity, 
 		return nil, http.StatusBadRequest, err
 	}
 
-	summary := domain.WithNote(domain.AnswerSummary(prompt, choices, other), strings.ReplaceAll(note, "\n", " "))
-	body := domain.AnswerBody(domain.FormatReplyMentionPrefix(msg.From, domain.ParseReplyToPtr(msg.Metadata)), ch.Name, msg.Seq, domain.WithNote(domain.AnswerText(prompt, choices, other), note))
+	summary := domain.WithNote(prompt, choices, domain.AnswerSummary(prompt, choices, other), strings.ReplaceAll(note, "\n", " "))
+	body := domain.AnswerBody(domain.FormatReplyMentionPrefix(msg.From, domain.ParseReplyToPtr(msg.Metadata)), ch.Name, msg.Seq, domain.WithNote(prompt, choices, domain.AnswerText(prompt, choices, other), note))
 	metadata, err := answerMetadata(sender, msg, choices, other, note)
 	if err != nil {
 		return nil, http.StatusInternalServerError, err
@@ -537,7 +537,7 @@ func (p *promptService) Resolve(caller auth.Identity, identity *domain.Identity,
 	case summary != "":
 		other = &summary
 	default:
-		summary = domain.WithNote(domain.AnswerSummary(prompt, choices, nil), strings.ReplaceAll(note, "\n", " "))
+		summary = domain.WithNote(prompt, choices, domain.AnswerSummary(prompt, choices, nil), strings.ReplaceAll(note, "\n", " "))
 	}
 	answer := domain.NewPromptAnswer{
 		MessageID:           msg.ID,

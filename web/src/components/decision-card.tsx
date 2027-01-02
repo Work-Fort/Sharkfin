@@ -274,7 +274,20 @@ export function DecisionCard(props: QuestionCardProps) {
       <span class="sf-decision__heading">
         <span class="sf-decision__title">{props.prompt.header!.title}</span>
         <Show when={props.prompt.header!.subtitle}>
-          <span class="sf-decision__subtitle">{props.prompt.header!.subtitle}</span>
+          <span class="sf-decision__subtitle">
+            <span class="sf-decision__parts">
+              <For each={props.prompt.header!.subtitle!.split(' · ')}>
+                {(part, i) => (
+                  <span class="sf-decision__part">
+                    <Show when={i() > 0}>
+                      <span class="sf-decision__part-dot"> · </span>
+                    </Show>
+                    {part}
+                  </span>
+                )}
+              </For>
+            </span>
+          </span>
         </Show>
       </span>
     </>
@@ -345,9 +358,6 @@ export function DecisionCard(props: QuestionCardProps) {
         <div class="sf-decision__question sf-question__md">
           <MarkdownContent content={props.prompt.question} renderText={props.renderText} renderCode={props.renderCode} onNavigateDeepLink={props.onNavigateDeepLink} />
         </div>
-        <Show when={response()?.note}>
-          <p class="sf-decision__given">{response()!.note}</p>
-        </Show>
       </Show>
       <Show when={steps().length > 0}>
         <Steps steps={steps()} />
@@ -482,6 +492,9 @@ export function DecisionCard(props: QuestionCardProps) {
           </svg>
           <span>{outcome()}</span>
         </p>
+        <Show when={response()!.note}>
+          <p class="sf-decision__given" data-clamped={expanded() ? undefined : 'true'}>{response()!.note}</p>
+        </Show>
       </Show>
       <Show when={unsent()}>
         <div class="sf-question__unsent" data-unsent-note>

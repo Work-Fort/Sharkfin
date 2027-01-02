@@ -125,6 +125,24 @@ describe('DecisionCard', () => {
     expect(card.querySelector('textarea')!.value).toBe('Nice');
   });
 
+  it('shows the note of an answer below the outcome, in full once opened', async () => {
+    const card = await mount(() => ({ responses: [{ ...answer, note: 'Nice\nwork' }] }));
+    const given = () => card.querySelector<HTMLElement>('.sf-decision__given')!;
+    for (const clamped of ['true', undefined]) {
+      expect(given().textContent).toBe('Nice\nwork');
+      expect(given().previousElementSibling!.classList).toContain('sf-decision__outcome');
+      expect(given().dataset.clamped).toBe(clamped);
+      card.querySelector<HTMLButtonElement>('button.sf-decision__toggle')!.click();
+      await settle();
+    }
+  });
+
+  it('keeps the dots between the parts of the line below the title', async () => {
+    const card = await mount(() => ({ prompt: { ...prompt, header: { ...prompt.header!, subtitle: 'Workflows · Design review · wi_1' } } }));
+    expect(card.querySelector('.sf-decision__subtitle')!.textContent).toBe('Workflows · Design review · wi_1');
+    expect([...card.querySelectorAll('.sf-decision__part')].map((p) => p.querySelector('.sf-decision__part-dot') !== null)).toEqual([false, true, true]);
+  });
+
   it('only says who it waits for when somebody else decides', async () => {
     const card = await mount(() => ({ currentUsername: 'bob', onAnswer: vi.fn() }));
     expect(card.textContent).toContain('Waiting for Kaz');

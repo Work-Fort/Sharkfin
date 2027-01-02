@@ -110,6 +110,9 @@ func (p Prompt) OtherName() string {
 	return DefaultOtherLabel
 }
 
+// IsDecisionCard reports whether the question has a header or steps.
+func (p Prompt) IsDecisionCard() bool { return p.Header != nil || len(p.Steps) > 0 }
+
 // PromptResponse is a stored answer to a question, or its withdrawal.
 type PromptResponse struct {
 	ID             int64     `json:"id"`
@@ -244,7 +247,7 @@ func NormalizePrompt(p Prompt, attachmentIDs []string) (Prompt, error) {
 		opts[i] = o
 	}
 	p.Options = opts
-	if p.Kind == PromptKindChecklist && (p.Header != nil || len(p.Steps) > 0) {
+	if p.Kind == PromptKindChecklist && p.IsDecisionCard() {
 		return bad("a checklist has no header or steps")
 	}
 	var err error
@@ -443,7 +446,8 @@ func boolInt(b bool) int {
 	return 0
 }
 
-// AnswerSummary is the readable answer on one line, e.g. "B - Beside Send".
+// AnswerSummary is the readable answer on one line, e.g. "B - Beside Send", or
+// only "Approve" on a decision card.
 func AnswerSummary(p Prompt, choices []string, other *string) string {
 	if other != nil {
 		line := strings.ReplaceAll(*other, "\n", " ")
@@ -456,7 +460,12 @@ func AnswerSummary(p Prompt, choices []string, other *string) string {
 func AnswerText(p Prompt, choices []string, other *string) string {
 	var parts []string
 	for _, c := range choices {
-		if o, ok := p.Option(c); ok {
+		o, ok := p.Option(c)
+		switch {
+		case !ok:
+		case p.IsDecisionCard():
+			parts = append(parts, o.Label)
+		default:
 			parts = append(parts, o.ID+" - "+o.Label)
 		}
 	}

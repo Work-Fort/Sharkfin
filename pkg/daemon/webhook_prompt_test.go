@@ -113,6 +113,7 @@ func TestPromptWebhook_ChoiceToNonMemberAsker(t *testing.T) {
 		"responder":           "kazw",
 		"responder_type":      "user",
 		"selected_ids":        []any{"A"},
+		"response_id":         float64(resp.ID),
 		"responded_at":        resp.RespondedAt.UTC().Format(time.RFC3339),
 	}
 	got := map[string]any{}

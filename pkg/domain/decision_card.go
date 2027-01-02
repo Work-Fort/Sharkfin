@@ -230,10 +230,20 @@ func ValidateResolveNote(choices []string, note string) (string, error) {
 	return note, err
 }
 
-// WithNote adds the note to a readable answer, after the choice.
-func WithNote(answer, note string) string {
-	if note == "" {
+// WithNote adds the note to a readable answer, after the choices. On a
+// decision card it reads "Approve, with a note: ..." or, when a choice needs
+// its note, "Send back: ...".
+func WithNote(p Prompt, choices []string, answer, note string) string {
+	switch {
+	case note == "":
 		return answer
+	case !p.IsDecisionCard():
+		return answer + ". Note: " + note
 	}
-	return answer + ". Note: " + note
+	for _, c := range choices {
+		if o, ok := p.Option(c); ok && o.RequiresNote {
+			return answer + ": " + note
+		}
+	}
+	return answer + ", with a note: " + note
 }

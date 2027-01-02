@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -166,16 +167,31 @@ func TestDecisionCardPromptAndNoteRules(t *testing.T) {
 		got := f.stored(t, card)
 		require.Equal(t, "Name the field.\nAnd the rule.", got.Note)
 		require.Nil(t, got.OtherText)
+		question, err := f.store.GetMessageByID(card)
+		require.NoError(t, err)
 		reply, err := f.store.GetMessageByID(*got.ReplyMessageID)
 		require.NoError(t, err)
-		require.Contains(t, reply.Body, "B - Send back. Note: Name the field.\nAnd the rule.")
+		require.Contains(t, reply.Body, " Answer to #design#"+strconv.FormatInt(question.Seq, 10)+": Send back: Name the field.\nAnd the rule.")
 		require.Contains(t, *reply.Metadata, `"note":"Name the field.\nAnd the rule."`)
 
-		for _, body := range []string{`{"choices":["A"]}`, `{"choices":["A"],"note":"Looks good"}`} {
+		for body, text := range map[string]string{
+			`{"choices":["A"]}`:                     ": Approve",
+			`{"choices":["A"],"note":"Looks good"}`: ": Approve, with a note: Looks good",
+		} {
 			id := f.askDecision(t)
 			rec = f.doReq(f.kaz, http.MethodPost, answerPath(id), body)
 			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			reply, err := f.store.GetMessageByID(*f.stored(t, id).ReplyMessageID)
+			require.NoError(t, err)
+			require.True(t, strings.HasSuffix(reply.Body, text), reply.Body)
 		}
+
+		// Without a header or steps the text stays as it was.
+		rec = f.doReq(f.kaz, http.MethodPost, answerPath(legacy.Id), `{"choices":["A"],"note":"Nice"}`)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		reply, err = f.store.GetMessageByID(*f.stored(t, legacy.Id).ReplyMessageID)
+		require.NoError(t, err)
+		require.Contains(t, reply.Body, ": A - Approve. Note: Nice")
 	})
 
 	t.Run("note reaches webhooks", func(t *testing.T) {
@@ -195,6 +211,7 @@ func TestDecisionCardPromptAndNoteRules(t *testing.T) {
 		require.Eventually(t, func() bool { return len(hook.events("a2ui.responded")) == 1 }, 2*time.Second, 5*time.Millisecond)
 		got := hook.events("a2ui.responded")[0]
 		require.JSONEq(t, `"why"`, string(got["note"]))
+		require.JSONEq(t, strconv.FormatInt(f.stored(t, res.Id).ID, 10), string(got["response_id"]))
 		require.NotContains(t, got, "other_text")
 	})
 }

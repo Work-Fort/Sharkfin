@@ -4630,7 +4630,7 @@ void-compose-input-suggestions > void-option[active] {
   gap: var(--void-space-md);
   box-sizing: border-box;
   container: sf-decision / inline-size;
-  padding: var(--void-space-md);
+  padding: var(--void-space-lg);
   border: 1px solid var(--void-color-border);
   border-radius: var(--void-radius-lg);
   background: var(--void-color-surface);
@@ -4692,6 +4692,26 @@ button.sf-decision__toggle:focus-visible {
   color: var(--void-color-text-muted);
   overflow-wrap: anywhere;
 }
+/* Each part has its dot in front, in a margin that is cut off: a part that starts a line shows none. */
+.sf-decision__subtitle {
+  overflow: hidden;
+}
+.sf-decision__parts {
+  display: flex;
+  flex-wrap: wrap;
+  margin-inline-start: -1em;
+}
+.sf-decision__part {
+  position: relative;
+  min-inline-size: 0;
+  padding-inline-start: 1em;
+}
+.sf-decision__part-dot {
+  position: absolute;
+  inset-inline-start: 0;
+  inline-size: 1em;
+  text-align: center;
+}
 .sf-decision__open {
   flex: none;
 }
@@ -4731,9 +4751,15 @@ button.sf-decision__toggle:focus-visible {
 .sf-decision__given {
   padding-inline-start: var(--void-space-sm);
   border-inline-start: 2px solid var(--void-color-border);
-  color: var(--void-color-text-secondary);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.sf-decision__given[data-clamped] {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
 }
 .sf-decision__steps {
   display: flex;
@@ -4815,6 +4841,9 @@ button.sf-decision__toggle:focus-visible {
   flex-direction: column;
   gap: var(--void-space-sm);
 }
+.sf-decision__controls {
+  gap: var(--void-space-md);
+}
 .sf-decision__buttons {
   display: grid;
   grid-auto-columns: minmax(0, 1fr);
@@ -4858,6 +4887,27 @@ button.sf-decision__toggle:focus-visible {
   inline-size: 1.25rem;
   block-size: 1.25rem;
   margin-block-start: 0.125rem;
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .sf-decision__controls {
+    --void-button-height: max(2.75rem, 44px);
+  }
+  .sf-decision__controls :is(void-button, textarea) {
+    min-block-size: max(2.75rem, 44px);
+  }
+}
+@media (max-width: 640px) {
+  .sf-decision__header,
+  .sf-decision__toggle {
+    align-items: flex-start;
+  }
+  .sf-decision__title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
 }
 
 /* An answer of several paragraphs or lists, as written: its line breaks show. */

@@ -13,6 +13,35 @@ const asker = () => getConfig().aliceToken;
 const api = (path: string, token: string, init: RequestInit = {}) =>
   fetch(`http://${getConfig().daemonAddr}/api/v1/${path}`, { ...init, headers: { Authorization: `Bearer ${token}`, ...init.headers } });
 
+/** What #workfort-design#1139 asked for: the spacing, and on a phone the long title, the line below it and the sizes. */
+async function layout(card: Locator, name: string, phone: boolean): Promise<void> {
+  const m = await card.evaluate((el) => {
+    const box = (s: string) => el.querySelector(s)?.getBoundingClientRect();
+    const title = el.querySelector('.sf-decision__title')!;
+    const line = parseFloat(getComputedStyle(title).lineHeight);
+    const clip = box('.sf-decision__subtitle')!;
+    const parts = [...el.querySelectorAll('.sf-decision__part')].map((p) => ({ top: p.getBoundingClientRect().top, dot: p.querySelector('.sf-decision__part-dot')?.getBoundingClientRect() }));
+    return {
+      padding: getComputedStyle(el).paddingTop,
+      titleLines: title.getBoundingClientRect().height / line,
+      icon: box('.sf-decision__icon')!.top - title.getBoundingClientRect().top,
+      open: box('.sf-decision__open')!.top - title.getBoundingClientRect().top,
+      // A part's dot shows unless the part starts a line.
+      dots: parts.every((p, i) => i === 0 || (p.top > parts[i - 1]!.top + 1) === (p.dot!.right <= clip.left + 1)),
+      heights: [...el.querySelectorAll('.sf-decision__controls :is(textarea, void-button)')].map((c) => c.getBoundingClientRect().height),
+      gap: box('.sf-decision__buttons') && box('.sf-decision__note') ? box('.sf-decision__buttons')!.top - box('.sf-decision__note')!.bottom : undefined,
+    };
+  });
+  expect(m.padding, name).toBe('16px');
+  expect(m.dots, `${name} dots`).toBe(true);
+  if (m.gap !== undefined) expect(m.gap, `${name} gap`).toBeCloseTo(12, 0);
+  if (!phone) return;
+  expect(m.titleLines, `${name} title`).toBeLessThan(3.1);
+  expect(Math.abs(m.icon), `${name} icon`).toBeLessThan(2);
+  expect(Math.abs(m.open), `${name} open`).toBeLessThan(2);
+  for (const h of m.heights) expect(h, `${name} touch size`).toBeGreaterThanOrEqual(44);
+}
+
 async function shots(page: Page, name: string, card: Locator): Promise<void> {
   const before = page.viewportSize()!;
   for (const [vp, size] of Object.entries(VIEWPORTS)) {
@@ -23,6 +52,7 @@ async function shots(page: Page, name: string, card: Locator): Promise<void> {
     // The steps stay in one row, also on a phone.
     const rows = await card.locator('.sf-decision__step').evaluateAll((els) => new Set(els.map((el) => Math.round(el.getBoundingClientRect().top))).size);
     expect(rows, `${name} ${vp} steps`).toBe(1);
+    await layout(card, `${name} ${vp}`, vp === 'phone');
     if (!SHOTS) continue;
     mkdirSync(SHOTS, { recursive: true });
     for (const theme of ['dark', 'light']) {
@@ -170,6 +200,31 @@ test('approves with a note in Chat, and folds to what it led to', async ({ page 
   await shots(page, 'chat-4-expanded', c);
   await page.reload();
   await expect(c.locator('.sf-decision__outcome')).toHaveText('You approved this. The work moved to Build.');
+});
+
+test('cuts a long note of an answered card to three lines until it is opened', async ({ page }) => {
+  const { channel, ask } = await setup('card-note');
+  const title = `Show what is wrong below each field of every form, and take the message away as soon as the field is right, also on a phone ${channel}`;
+  const q = await ask({ title });
+  const note = 'The message should name the field and say what to type, not only that something is wrong. '.repeat(5).trim();
+  const res = await api(`messages/${q.id}/a2ui-respond`, me(), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ choices: ['A'], note }),
+  });
+  expect(res.ok, await res.text()).toBe(true);
+  expect((await outcome(q.id, (await answerOf(channel, q.id))!.id)).ok).toBe(true);
+  await open(page, `/?channel=${channel}`);
+  const c = card(page, title);
+  const given = c.locator('.sf-decision__given');
+  await expect(given).toHaveText(note);
+  await shots(page, 'chat-7-long-note', c);
+  await page.setViewportSize(VIEWPORTS.phone);
+  const lines = () => given.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
+  expect(await lines()).toBe(3);
+  await c.getByRole('button', { name: title }).click();
+  await expect.poll(lines).toBeGreaterThan(3);
+  await expect(given).toBeInViewport();
 });
 
 test('sends back only with a note, in Chat and in Decisions', async ({ page }) => {

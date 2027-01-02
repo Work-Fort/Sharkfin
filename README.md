@@ -216,10 +216,10 @@ Services register webhooks with `POST /api/v1/webhooks`. Besides `message.new`, 
 ```json
 {"event":"a2ui.responded","channel_id":12,"channel_uuid":"…","channel_name":"design","channel_type":"public",
  "question_message_id":123,"question_seq":45,"reply_message_id":124,"reply_seq":46,
- "responder":"kazw","responder_type":"user","selected_ids":["A"],"other_text":"…","responded_at":"2026-12-18T09:00:00Z"}
+ "responder":"kazw","responder_type":"user","selected_ids":["A"],"other_text":"…","response_id":7,"responded_at":"2026-12-18T09:00:00Z"}
 ```
 
-`selected_ids` is always an array (`[]` for a free-text-only answer); `other_text` is left out when unset, and so is `note`, the note that came with a choice (see [Decision cards](#decision-cards)); `channel_type` is `public`, `private` or `dm`. Services may post question cards themselves with `POST /api/v1/channels/{channel}/ask`.
+`selected_ids` is always an array (`[]` for a free-text-only answer); `other_text` is left out when unset, and so is `note`, the note that came with a choice (see [Decision cards](#decision-cards)); `response_id` is the stored answer, as `a2ui-outcome` takes it; `channel_type` is `public`, `private` or `dm`. Services may post question cards themselves with `POST /api/v1/channels/{channel}/ask`.
 
 A withdrawn question never sends `a2ui.responded`. The same webhooks (except those of whoever withdrew it) get an event of its own, with no answer fields:
 
@@ -825,6 +825,7 @@ A question (`POST /api/v1/channels/{channel}/ask`, or `ask` on `/ws`) can say wh
 - **`header`:** `title` (required, up to 500 bytes), `subtitle` (300), `icon` (`calendar`, `chat`, `code`, `document`, `image`, `mail`, `package`, `server`, `task` or `workflow`), `action_url` (an `https` URL, or a path in the Fort that starts with one `/`) and `action_label` (40, default `Open`). All of it is plain text on one line.
 - **`steps`:** up to 10, each with a `label` (80 bytes) and a `state`: `done`, `current` or `upcoming`.
 - **Notes:** an answer's `note` is separate from `other_text`. With `requires_note` the choice is refused without one (`400`, also from older clients); with `allow_note` it is optional; an option with neither refuses it. `choices` together with `other_text` stay refused, as before. The note is stored, and is in `a2ui.responded` on `/ws` and in webhooks.
+- **The reply in the channel** of a question with a header or steps leaves out the option's ID: `Approve`, `Approve, with a note: <note>`, or `Send back: <note>` when the option needs its note. Other questions keep `A - Approve`.
 - Checklists take none of these.
 
 ### What an answer led to (`a2ui-outcome`)
