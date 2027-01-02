@@ -2252,6 +2252,10 @@ void-drawer .sf-sidebar__order-error {
   display: inline-flex;
   width: fit-content;
 }
+/* As in its tooltip: as a flex item the time would be a block, and its line higher until the tooltip is mounted. */
+.sf-lazy-trigger:has(> .sf-timestamp) {
+  display: inline-block;
+}
 /* As a flex item a mention would be a block: it would wrap differently and be copied as a line of its own. */
 .sf-msg__text :is(void-hover-card, .sf-lazy-trigger--card) {
   display: inline;
@@ -3792,9 +3796,12 @@ void-compose-input-suggestions > void-option > void-status-dot {
   flex-shrink: 1;
 }
 
-/* Channel references. A mention is the shared pill (see MENTION_CLASS).
+/* Mentions and channel references. A mention is the shared pill (see MENTION_CLASS) except for what is under its tint.
    Their tints, and those of the entity pills below, are the subtle ones laid on the page color instead of on what is
    behind them: on a tinted or highlighted row (see .sf-msg) the text would lose too much contrast. */
+.sf-mention.wf-mention:not([data-self]) {
+  background: color-mix(in srgb, var(--void-color-highlight) var(--void-tone-tint, 8%), var(--void-color-page, var(--void-color-bg)));
+}
 .sf-channel-ref {
   display: inline-flex;
   align-items: center;
