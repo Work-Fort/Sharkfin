@@ -159,6 +159,8 @@ export function ChannelHeader(props: ChannelHeaderProps) {
           <void-avatar
             class="sf-dm__avatar"
             size="sm"
+            color="auto"
+            color-key={titleLabel()}
             initials={initialsFor(titleLabel())}
             alt={titleLabel()}
           />

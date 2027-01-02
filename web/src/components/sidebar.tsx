@@ -510,6 +510,8 @@ export function ChannelSidebar(props: SidebarProps) {
       >
         <void-avatar
           class="sf-dm__avatar"
+          color="auto"
+          color-key={other()}
           initials={initialsFor(other())}
           alt={other()}
           size="sm"
