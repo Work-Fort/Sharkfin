@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-import { Show, createSignal, onCleanup, onSettled } from 'solid-js';
+import { Show, onSettled } from 'solid-js';
 import { loadHighlight } from '../lib/highlight';
-import { voidEvents } from '../lib/void-events';
+import { CopyButton } from './copy-button';
 
 export interface CodeBlockProps {
   code: string;
@@ -39,36 +39,12 @@ export function CodeBlock(props: CodeBlockProps) {
 
 /** Voidable card-wrapped code block with horizontal scroll area and clipboard copy. */
 function PlainCodeBlock(props: CodeBlockProps) {
-  const [copied, setCopied] = createSignal(false);
-  let copyTimer: ReturnType<typeof setTimeout> | undefined;
-
-  onCleanup(() => clearTimeout(copyTimer));
-
-  async function handleCopy() {
-    try {
-      await navigator.clipboard?.writeText(props.code);
-      setCopied(true);
-      clearTimeout(copyTimer);
-      copyTimer = setTimeout(() => setCopied(false), 1500);
-    } catch {
-      // Ignore clipboard failures in restricted contexts.
-    }
-  }
-
   return (
     <void-card class="void-code-block" variant="bordered" padding="none">
       <void-card-header class="void-code-block__header">
         <void-card-title class="void-code-block__lang">{props.language || 'code'}</void-card-title>
         <void-spacer />
-        <void-button
-          class="void-code-block__copy"
-          size="sm"
-          variant="ghost"
-          aria-label={copied() ? 'Copied' : 'Copy code'}
-          ref={voidEvents('void-button', { 'void-click': () => void handleCopy() })}
-        >
-          {copied() ? 'Copied' : 'Copy'}
-        </void-button>
+        <CopyButton text={props.code} label="Copy code" />
       </void-card-header>
       <void-card-body>
         <void-scroll-area orientation="horizontal" max-height={props.maxHeight || undefined}>

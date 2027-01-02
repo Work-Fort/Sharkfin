@@ -41,6 +41,17 @@
   position: static;
 }
 
+/* The copy button sits as far from the edge as the one of a <void-code>. */
+.void-md__diff > void-diff-actions {
+  padding-inline-end: var(--void-space-1, 0.25rem);
+}
+.sf-copy-button {
+  color: var(--void-color-text-secondary);
+}
+.sf-copy-button:hover {
+  color: var(--void-color-text);
+}
+
 /* CodeBlock on a host whose Voidable has no <void-code> */
 .void-code-block {
   display: block;

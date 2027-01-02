@@ -204,10 +204,17 @@ test('the copy buttons copy the source without the markup', async ({ page }) => 
   await open(page, channel);
   const msg = row(page, 'Highlighted code:');
   await expect(msg.locator('void-code .void-tok-keyword').first()).toBeVisible({ timeout: 20_000 });
+  // Both are the same icon button, as far from the right edge of their block.
+  const place = (block: string, button: string) =>
+    msg.locator(button).evaluate((el, sel) => {
+      const [b, r] = [el.getBoundingClientRect(), el.closest(sel)!.getBoundingClientRect()];
+      return { width: b.width, height: b.height, end: Math.round(r.right - b.right), colour: getComputedStyle(el).color };
+    }, block);
+  expect(await place('void-diff', 'void-diff-actions void-button')).toEqual(await place('void-code', 'void-code-copy > button'));
   await msg.locator('void-code-copy > button').click();
   await expect(msg.locator('void-code-copy')).toHaveAttribute('copied', '');
   await msg.locator('void-diff-actions void-button').click();
-  await expect(msg.locator('void-diff-actions void-button')).toHaveText('Copied');
+  await expect(msg.locator('void-diff-actions void-button')).toHaveAttribute('aria-label', 'Copied');
   expect(await page.evaluate(() => (window as unknown as { __copied: string[] }).__copied)).toEqual([GO, PATCH]);
 });
 

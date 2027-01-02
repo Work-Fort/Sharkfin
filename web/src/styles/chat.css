@@ -2294,6 +2294,14 @@ void-drawer .sf-sidebar__order-error {
 .sf-msg--cont.sf-msg--picker-open .sf-msg__time--gutter {
   opacity: 1;
 }
+/* A phone has no pointer to bring the faint time out. */
+@media (max-width: 640px) {
+  .sf-msg__time--gutter {
+    font-size: var(--void-text-xs);
+    color: var(--void-color-text-secondary);
+    opacity: 1;
+  }
+}
 .sf-msg__text {
   font-size: var(--void-text-sm);
   line-height: var(--void-leading-normal);
