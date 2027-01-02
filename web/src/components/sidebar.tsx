@@ -18,6 +18,7 @@ import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { SoundToggleButton } from './sound-toggle';
 import { StarButton } from './star-button';
 import { RowMenu } from './row-menu';
+import { symbolOnly } from '../lib/button-state';
 import { stopNativeClick } from '../lib/stop-click';
 import { guardTaps } from '../lib/tap-guard';
 import { createTouchScreen } from '../lib/touch-screen';
@@ -395,6 +396,7 @@ export function ChannelSidebar(props: SidebarProps) {
             aria-label={`New sub-channel in #${ch.name}`}
             title={`New sub-channel in #${ch.name}`}
             ref={[
+              symbolOnly,
               stopNativeClick,
               voidEvents('void-button', {
                 'void-click': (e) => {

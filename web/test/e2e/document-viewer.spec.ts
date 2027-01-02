@@ -213,10 +213,11 @@ async function shoot(page: Page, name: string): Promise<void> {
 
 test.describe('document viewer', () => {
   test('View and Download are inside the card of their file', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 1440, height: 800 });
     await openStandalone(page, await channelWithFiles([MARKDOWN, NOTES, LONG]));
     await expect(card(page, LONG.name).getByRole('button', { name: /^Download / })).toBeVisible();
-    for (const [size, width] of [['desktop', 1280], ['phone', 390], ['narrow', 320]] as const) {
+    // Two cards fit side by side at 1440px also in a wide system font.
+    for (const [size, width] of [['desktop', 1440], ['phone', 390], ['narrow', 320]] as const) {
       await page.setViewportSize({ width, height: 800 });
       if (SHOTS) {
         mkdirSync(SHOTS, { recursive: true });

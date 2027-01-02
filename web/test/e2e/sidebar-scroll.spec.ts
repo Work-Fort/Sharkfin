@@ -89,7 +89,7 @@ const sidebarOf = (page: Page) => shown(page, '.sf-standalone__sidebar .sf-sideb
 async function openStandalone(page: Page, query = '?channel=lounge') {
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${getConfig().aliceToken}` });
   await page.goto(`http://${getConfig().daemonAddr}/ui/${query}`);
-  await expect(page.locator(`.sf-standalone__sidebar [data-channel="${LAST}"]`)).toBeAttached();
+  await expect(page.locator(`.sf-standalone__sidebar [data-channel="${LAST}"]`)).toBeAttached({ timeout: 15_000 }); // hundreds of rows, on a busy machine
 }
 
 /** Elements around the rows that have something to scroll and do so for the user. */
@@ -256,6 +256,14 @@ test.describe('on a touch screen', () => {
       const nameX = async (of: Locator) => (await box(of.locator('.sf-channel__name'))).x;
       const starredRow = sidebar.locator(`[data-section="starred"] [data-channel="${starred}"]`);
       for (const other of [plain, starredRow]) expect(Math.abs((await nameX(parent)) - (await nameX(other)))).toBeLessThanOrEqual(1);
+
+      // A count has room in its pill, and the names in both lists are one size.
+      const counts = await shown(sidebar, '[data-channel] > void-badge').evaluateAll((all) =>
+        all.map((el) => el.getBoundingClientRect().height - parseFloat(getComputedStyle(el).fontSize)));
+      expect(counts.length).toBeGreaterThan(0);
+      for (const room of counts) expect(room).toBeGreaterThanOrEqual(5);
+      const nameSize = (of: Locator) => of.first().evaluate((el) => getComputedStyle(el).fontSize);
+      expect(await nameSize(sidebar.locator('.sf-dm__name'))).toBe(await nameSize(sidebar.locator('.sf-channel__name')));
 
       await shoot(page, `touch-${where}`);
       const arrowButton = parent.locator('.sf-channel__chevron');

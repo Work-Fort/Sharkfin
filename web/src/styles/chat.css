@@ -106,8 +106,10 @@ void-drawer .sf-sidebar {
   font-size: var(--void-text-xs);
 }
 .sf-sidebar__tabs {
-  /* The labels are centered, and need all of their half beside a count. */
+  /* The labels are centered, and need all of their half beside a count. At Voidable's own size for large tabs,
+     "Channels" and a count don't fit in it. */
   --void-tabs-padding: 0px;
+  --void-tabs-font-size: var(--void-text-sm);
 }
 /* The tabs share the whole row evenly, without Voidable's baseline before and after them. */
 .sf-sidebar__tabs void-tabs-trigger {
@@ -221,6 +223,11 @@ void-drawer .sf-sidebar__stats::after {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* As a channel's name. */
+.sf-dm__name {
+  font-size: var(--void-text-sm);
+  line-height: 1.5;
+}
 .sf-channel__name--unjoined {
   font-style: italic;
   opacity: 0.7;
@@ -241,6 +248,10 @@ void-list-item.sf-dm-item {
 /* In a narrow sidebar the name gives way, not the counts. */
 :is(.sf-channel-item, .sf-dm-item) > :is(void-badge, void-status-dot) {
   flex-shrink: 0;
+}
+/* The size of the counts on the tabs. On a touch screen Voidable makes a row's count larger, but not the pill around it. */
+:is(.sf-channel-item, .sf-dm-item) > void-badge {
+  --void-badge-font-size: var(--void-text-2xs);
 }
 void-list-item.sf-channel-item--parent {
   padding-left: 0.125rem;
@@ -992,6 +1003,10 @@ void-drawer .sf-sidebar__order-error {
   flex: 1;
   min-width: 0;
   min-height: 0;
+}
+.sf-decisions > void-tabs {
+  /* The sidebar's size. */
+  --void-tabs-font-size: var(--void-text-sm);
 }
 .sf-decisions > void-tabs > void-tabs-list {
   flex: none;
@@ -2365,7 +2380,8 @@ void-drawer .sf-sidebar__order-error {
 /* A phone has no pointer to bring the faint time out. */
 @media (max-width: 640px) {
   .sf-msg__time--gutter {
-    font-size: var(--void-text-xs);
+    /* In px too: a rem is smaller in Scope. */
+    font-size: max(0.75rem, 12px);
     color: var(--void-color-text-secondary);
     opacity: 1;
   }
@@ -2537,7 +2553,7 @@ void-drawer .sf-sidebar__order-error {
 .sf-messages {
   --sf-pane-padding: var(--void-space-lg);
   --sf-msg-gutter: 3.5rem;
-  --sf-msg-actions: 11.5rem;
+  --sf-msg-actions: 12rem;
   /* An image's largest width as a share of the message pane, the least that width may be, and its largest height. */
   --sf-image-share: 0.4;
   --sf-image-least: 16rem;
@@ -3285,10 +3301,11 @@ void-player.sf-media--unsized > video {
   display: flex;
   align-items: center;
   gap: var(--void-space-sm);
-  height: 1.21875rem;
+  /* A line of the name's text, and one of the message's. */
+  height: calc(var(--void-text-sm) * var(--void-leading-normal));
 }
 .sf-shapes__text {
-  height: 1.3125rem;
+  height: calc(var(--void-text-base) * var(--void-leading-normal));
   margin-top: 2px;
 }
 .sf-shapes__composer {
@@ -3297,7 +3314,11 @@ void-player.sf-media--unsized > video {
 }
 .sf-shapes__composer > div {
   box-sizing: border-box;
-  height: calc(var(--void-control-height-sm) + 2 * var(--void-space-sm) + 2.5px);
+  /* Its button or its line of text, whichever is higher, and its padding and border. */
+  height: calc(
+    max(var(--void-control-height-sm), round(up, var(--void-text-sm) * var(--void-leading-normal) + 2 * var(--void-space-1), 1px)) +
+      2 * var(--void-space-sm) + 2px
+  );
   border: 1px solid var(--void-color-border);
   border-radius: var(--void-radius-lg);
 }
@@ -4817,6 +4838,7 @@ void-compose-input-suggestions > void-option[active] {
 /* "Insert timestamp" and "Send" fit on one line on a phone. */
 @media (max-width: 640px) {
   .sf-question void-a2ui-surface .void-a2ui-row {
+    --void-button-padding: var(--void-space-3);
     column-gap: var(--void-space-2);
   }
 }
@@ -5160,7 +5182,8 @@ button.sf-decision__toggle:focus-visible {
 @container sf-decision (max-width: 20rem) {
   .sf-decision__steps {
     gap: var(--void-space-sm) var(--void-space-xs);
-    font-size: var(--void-text-xs);
+    /* In px too: a rem is smaller in Scope. */
+    font-size: max(0.75rem, 12px);
   }
   .sf-decision__step {
     gap: 0.1875rem;

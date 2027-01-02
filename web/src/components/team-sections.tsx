@@ -4,6 +4,7 @@ import type { JSX } from '@solidjs/web';
 import type { Channel, ChannelTeam } from '@workfort/sharkfin-client';
 import { rankChannelTree, type UnreadLookup } from '../lib/channel-rank';
 import { buildChannelTree, type ChannelTreeNode } from '../lib/channel-tree';
+import { iconOnly } from '../lib/button-state';
 import { stopNativeClick } from '../lib/stop-click';
 import {
   defaultChannels,
@@ -25,6 +26,7 @@ export function Chevron(props: { expanded: boolean; label: string; onToggle: () 
       aria-expanded={props.expanded ? 'true' : 'false'}
       aria-label={`${props.expanded ? 'Collapse' : 'Expand'} ${props.label}`}
       ref={[
+        iconOnly,
         stopNativeClick,
         voidEvents('void-button', {
           'void-click': (e) => {

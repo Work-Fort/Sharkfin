@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal, Show } from 'solid-js';
+import { iconOnly } from '../lib/button-state';
 import { stopNativeClick } from '../lib/stop-click';
 import { voidEvents } from '../lib/void-events';
 
@@ -57,7 +58,7 @@ export function RowMenu(props: RowMenuProps) {
       ]}
     >
       <void-dropdown-menu-trigger>
-        <void-button size="sm" variant="ghost" aria-label={props.label} title={props.label}>
+        <void-button size="sm" variant="ghost" ref={iconOnly} aria-label={props.label} title={props.label}>
           <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
             <circle cx="3" cy="8" r="1.5" />
             <circle cx="8" cy="8" r="1.5" />

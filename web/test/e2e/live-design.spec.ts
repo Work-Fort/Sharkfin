@@ -366,7 +366,8 @@ test('a part that outgrows the view stays in it until the reader moves it, and t
     await shot(page, 'desktop-show-all');
     await showAll.click();
     await expect(showAll).toBeHidden();
-    expect(await camera(page)).not.toBe(before);
+    // The button can go before the view has moved.
+    await expect.poll(() => camera(page)).not.toBe(before);
     await shot(page, 'desktop-shown-all');
   });
 
