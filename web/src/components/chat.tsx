@@ -31,7 +31,7 @@ import { resolveCommand } from '../lib/commands';
 import { getCommandStore } from '../stores/commands';
 import { OfflineStart } from './pending-messages';
 import { connectionProblem } from '../lib/session-identity';
-import type { Outbox } from '../stores/outbox';
+import { OutboxFullError, type Outbox } from '../stores/outbox';
 import { CreateChannelDialog, type NewChannelOptions } from './create-channel-dialog';
 import { InviteDialog } from './invite-dialog';
 import { RenameChannelDialog } from './rename-channel-dialog';
@@ -1154,7 +1154,7 @@ function ChatContent(props: { route?: string; username?: string }) {
   }
 
   const sendFailure = (err: unknown) =>
-    err instanceof SendBlockedError
+    err instanceof SendBlockedError || err instanceof OutboxFullError
       ? err.message
       : customMediaMessage(err) ?? 'Message could not be sent. Please check your connection and try again.';
 

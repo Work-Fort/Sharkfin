@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flush } from 'solid-js';
 import { fakePreferences, fakeSoundBridge } from '../helpers';
 
-const store = new Map<string, string>();
 const w = window as { __WORKFORT_SOUNDS__?: unknown; __WORKFORT_NOTIFICATIONS_MUTED__?: unknown };
 
 /** Scope installs its bridge before the remote loads, so each test loads its own copy. */
@@ -15,19 +14,10 @@ async function loadSound(bridge?: unknown) {
 }
 
 describe('mute kept by Scope', () => {
-  beforeEach(() => {
-    store.clear();
-    vi.stubGlobal('localStorage', {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => void store.set(k, String(v)),
-    });
-  });
-
   afterEach(() => {
     delete w.__WORKFORT_SOUNDS__;
     delete w.__WORKFORT_NOTIFICATIONS_MUTED__;
     delete window.__WORKFORT_PREFERENCES__;
-    vi.unstubAllGlobals();
   });
 
   it('muting goes to Scope for sharkfin only, and is not stored by Sharkfin', async () => {
@@ -42,7 +32,6 @@ describe('mute kept by Scope', () => {
     expect(soundEnabled()).toBe(false);
     expect(playNotificationSound('mention')).toBe(false);
     expect(scope.played).toEqual([]);
-    expect(store.has('sharkfin:sound')).toBe(false);
     expect(prefs.patches).toEqual([]);
     expect(w.__WORKFORT_NOTIFICATIONS_MUTED__).toBeUndefined();
   });
@@ -60,7 +49,6 @@ describe('mute kept by Scope', () => {
   });
 
   it('an old "off" kept by Sharkfin neither silences sounds nor reaches Scope', async () => {
-    store.set('sharkfin:sound', 'off');
     const prefs = fakePreferences({ sound: false });
     window.__WORKFORT_PREFERENCES__ = prefs.bridge;
     const scope = fakeSoundBridge();
@@ -73,7 +61,7 @@ describe('mute kept by Scope', () => {
     expect(playNotificationSound('message')).toBe(true);
     expect(scope.played).toEqual(['sharkfin:default']);
     expect(scope.setCalls).toEqual([]);
-    expect(store.get('sharkfin:sound')).toBe('off');
+    expect(prefs.value()).toEqual({ sound: false });
     release();
   });
 
@@ -121,7 +109,7 @@ describe('mute kept by Scope', () => {
     expect(toggleSound()).toBe(false);
     flush();
     expect(soundEnabled()).toBe(false);
-    expect(store.get('sharkfin:sound')).toBe('off');
+    expect((await import('../../src/lib/preferences')).readPreferences().sound).toBe(false);
     expect(playNotificationSound('mention')).toBe(false);
     expect(play).not.toHaveBeenCalled();
     release();

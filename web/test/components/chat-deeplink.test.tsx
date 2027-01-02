@@ -60,6 +60,7 @@ vi.mock('../../src/client', () => {
 
 import { SharkfinChat } from '../../src/components/chat';
 import { getStores, resetStores } from '../../src/stores';
+import { resetPagePreferences } from '../../src/lib/preferences';
 
 const tick = () => new Promise((r) => setTimeout(r, 50));
 
@@ -291,7 +292,7 @@ describe('SharkfinChat cross-channel deep links (real stores)', () => {
   describe('stale deep-link replay across remounts (#sharkfin#1564, #sharkfin#1565)', () => {
     afterEach(() => {
       window.history.replaceState(null, '', '/');
-      sessionStorage.clear();
+      resetPagePreferences();
     });
 
     async function mountAt(route?: string) {

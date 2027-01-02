@@ -3,6 +3,7 @@ import type { Attachment, LiveDesignSession, MessageMetadata } from '@workfort/s
 import { formatTime } from './date';
 import { documentKind } from './documents';
 import { modelFormat, modelFormatByName } from './models';
+import { patchPreferences, readPreferences } from './preferences';
 
 /** What a design shows, for its icon. */
 export type DesignIcon = 'model' | 'board' | 'page' | 'image';
@@ -89,41 +90,20 @@ export function fileFromHeaders(headers: Headers): DesignFile {
   return { contentType: headers.get('Content-Type') ?? '', filename };
 }
 
-// ---- What this browser remembers ---------------------------------------------
+// ---- What is remembered ------------------------------------------------------
 
-export const PANE_WIDTH_KEY = 'sharkfin:live-design-width';
-export const PANE_HEIGHT_KEY = 'sharkfin:live-design-height';
-const HINT_KEY = 'sharkfin:live-design-hint-done';
-const OPEN_KEY = 'sharkfin:live-design-open';
-
-function read(storage: () => Storage, key: string): string | null {
-  try {
-    return storage().getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function write(storage: () => Storage, key: string, value: string): void {
-  try {
-    storage().setItem(key, value);
-  } catch {
-    // Not remembered, then.
-  }
-}
-
-const local = () => window.localStorage;
-const session = () => window.sessionStorage;
+export type PaneSize = 'liveDesignPaneWidth' | 'liveDesignPaneHeight';
 
 /** A saved size of the pane in pixels, or null for the default. */
-export function loadPaneSize(key: string): number | null {
-  const px = Number(read(local, key));
-  return Number.isFinite(px) && px > 0 ? px : null;
+export function loadPaneSize(name: PaneSize): number | null {
+  const px = readPreferences()[name];
+  return typeof px === 'number' && Number.isFinite(px) && px > 0 ? px : null;
 }
-export const savePaneSize = (key: string, px: number): void => write(local, key, String(Math.round(px)));
+export const savePaneSize = (name: PaneSize, px: number): void =>
+  patchPreferences({ [name]: Math.round(px) }, { immediate: true });
 
-export const hintDone = (): boolean => read(local, HINT_KEY) === '1';
-export const saveHintDone = (): void => write(local, HINT_KEY, '1');
+export const hintDone = (): boolean => readPreferences().liveDesignHintDismissed === true;
+export const saveHintDone = (): void => patchPreferences({ liveDesignHintDismissed: true });
 
 type Point = { x: number; y: number; z: number };
 /** The camera of the 3D view: `fov` is from top to bottom, in degrees. */
@@ -145,15 +125,3 @@ export function fitAbove(camera: ViewCamera, center: Point, radius: number, widt
   const target = move(center, up, -down);
   return { target, position: move(target, back, distance / away), up, fov: camera.fov };
 }
-
-/** Which design is open in each channel (by UUID), in this tab. */
-export function loadOpenDesigns(): Map<string, string> {
-  try {
-    const saved: unknown = JSON.parse(read(session, OPEN_KEY) ?? '{}');
-    return new Map(Object.entries(saved ?? {}).filter((e): e is [string, string] => typeof e[1] === 'string'));
-  } catch {
-    return new Map();
-  }
-}
-export const saveOpenDesigns = (open: ReadonlyMap<string, string>): void =>
-  write(session, OPEN_KEY, JSON.stringify(Object.fromEntries(open)));

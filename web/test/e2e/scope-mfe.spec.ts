@@ -15,6 +15,7 @@ import { installScopeSounds, scopeSounds } from './scope-sounds';
 import { checkSwitcherKeepsSelectionInView, seedManyChannels } from './switcher-scroll';
 import { modelStl } from './model-files';
 import { archiveChannel, channelWith, drawnPng, expectViewerSaves, expireFirstDownloadLinks, postFiles } from './image-viewer';
+import { installPreferences, preferences } from './host-bridges';
 
 // These tests pick files with the paperclip; camera.spec.ts has its menu.
 test.beforeEach(({ page }) => hideCameras(page));
@@ -87,12 +88,13 @@ test.describe('Scope module-federation mount', () => {
 
   test('the Sound toggle shows muted and is inert while Scope mutes notifications, and comes back when it unmutes', async ({ page }) => {
     await installChimeCounter(page);
+    await installPreferences(page);
     await openScopeHost(page, { notificationsMuted: true });
     const chimes = () => page.evaluate(() => (window as unknown as { __chimes: number }).__chimes);
     const toggle = page.locator('#sidebar void-button.sf-sound-toggle');
     const mutedIcon = toggle.locator('line[x1="22"]');
     const soundIcon = toggle.locator('path[d^="M15.54"]');
-    const stored = () => page.evaluate(() => localStorage.getItem('sharkfin:sound'));
+    const stored = async () => (await preferences(page)).sound;
     const storedBefore = await stored();
 
     await expect(toggle).toBeVisible();
@@ -125,7 +127,7 @@ test.describe('Scope module-federation mount', () => {
     // And it toggles again.
     await toggle.click();
     await expect(mutedIcon).toHaveCount(1);
-    expect(await stored()).toBe('off');
+    expect(await stored()).toBe(false);
   });
 
   test("the Sound toggle mutes Sharkfin's sounds in Scope, and only Sharkfin's", async ({ page }) => {
@@ -135,7 +137,7 @@ test.describe('Scope module-federation mount', () => {
       await installChimeCounter(page);
       await installScopeSounds(page);
       // Left from before Scope kept the setting: must not silence what Scope shows as on.
-      await page.addInitScript(() => localStorage.setItem('sharkfin:sound', 'off'));
+      await installPreferences(page, { sound: false });
       await openScopeHost(page);
       const scope = scopeSounds(page);
       const toggle = page.locator('#sidebar void-button.sf-sound-toggle');
@@ -176,7 +178,7 @@ test.describe('Scope module-federation mount', () => {
 
       // Never Scope's global mute, Sharkfin's old setting or a local chime.
       expect(await page.evaluate(() => '__WORKFORT_NOTIFICATIONS_MUTED__' in window)).toBe(false);
-      expect(await page.evaluate(() => localStorage.getItem('sharkfin:sound'))).toBe('off');
+      expect((await preferences(page)).sound).toBe(false);
       expect(await page.evaluate(() => (window as unknown as { __chimes: number }).__chimes)).toBe(0);
 
       expect(await scope.subscribers()).toBe(1);
@@ -195,6 +197,7 @@ test.describe('Scope module-federation mount', () => {
     const channel = await channelWith(config, 'old-mute', [config.aliceToken]);
     try {
       await installScopeSounds(page, { appMute: false });
+      await installPreferences(page);
       await openScopeHost(page);
       const scope = scopeSounds(page);
       const toggle = page.locator('#sidebar void-button.sf-sound-toggle');
@@ -202,7 +205,7 @@ test.describe('Scope module-federation mount', () => {
       await expect(page.locator(`#sidebar void-list-item[data-channel="${channel}"]:not([data-section="mentions"] *)`)).toBeVisible();
       await toggle.click();
       await expect(toggle.locator('line[x1="22"]')).toHaveCount(1);
-      expect(await page.evaluate(() => localStorage.getItem('sharkfin:sound'))).toBe('off');
+      expect((await preferences(page)).sound).toBe(false);
       await postAsAdmin(channel, `@alice on an older Scope ${Date.now()}`);
       await expect(mentionBadge).toHaveText('@1');
       expect(await scope.played()).toEqual([]);

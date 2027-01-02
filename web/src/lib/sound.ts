@@ -6,7 +6,6 @@ import type { BroadcastMessage, NotifyLevel } from '@workfort/sharkfin-client';
 
 export type NotificationSoundKind = 'message' | 'mention' | 'critical';
 
-const SOUND_STORAGE_KEY = 'sharkfin:sound';
 /** Sharkfin's name in Scope's sound bridge. */
 const SOUND_SERVICE = 'sharkfin';
 const COOLDOWN_MS = 1200;
@@ -25,24 +24,11 @@ export function isAndroidShell(): boolean {
   return Boolean((window as { WorkFortAndroid?: unknown }).WorkFortAndroid);
 }
 
-function readInitialSoundEnabled(): boolean {
-  const { sound } = readPreferences();
-  if (typeof sound === 'boolean') return sound;
-  if (typeof localStorage === 'undefined' || typeof localStorage.getItem !== 'function') return true;
-  try {
-    const raw = localStorage.getItem(SOUND_STORAGE_KEY);
-    if (raw === 'off' || raw === 'false' || raw === '0') return false;
-    return true;
-  } catch {
-    return true;
-  }
-}
-
 /**
  * The preference as of the last write. The signal is for the UI; a read of it lags a write until the next flush, so
  * toggling and playing read this instead.
  */
-let enabledNow = readInitialSoundEnabled();
+let enabledNow = readPreferences().sound !== false;
 const [ownSoundEnabled, setSoundEnabledSignal] = createSignal<boolean>(enabledNow);
 function setRawSoundEnabled(enabled: boolean): void {
   enabledNow = enabled;
@@ -80,7 +66,7 @@ watchPreferences(({ sound }) => {
 
 /**
  * Turns Sharkfin's notification sounds on or off: in Scope where it keeps the setting, else as Sharkfin's own
- * preference, saved in the host's preferences and localStorage.
+ * preference.
  */
 export function setSoundEnabled(enabled: boolean): void {
   const bridge = getMuteBridge();
@@ -91,13 +77,6 @@ export function setSoundEnabled(enabled: boolean): void {
   }
   setRawSoundEnabled(enabled);
   patchPreferences({ sound: enabled });
-  if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
-    try {
-      localStorage.setItem(SOUND_STORAGE_KEY, enabled ? 'on' : 'off');
-    } catch {
-      // Ignore storage access failures.
-    }
-  }
 }
 
 /**

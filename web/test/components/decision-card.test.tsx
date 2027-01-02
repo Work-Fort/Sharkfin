@@ -6,6 +6,7 @@ import '@voidable/ui';
 
 vi.mock('@voidable/a2ui/styles.css', () => ({}));
 import type { Prompt, PromptResponse } from '@workfort/sharkfin-client';
+import { resetDrafts } from '../../src/lib/drafts';
 import { QuestionCard } from '../../src/components/question-card';
 
 const prompt: Prompt = {
@@ -29,7 +30,7 @@ let dispose: (() => void) | undefined;
 afterEach(() => {
   dispose?.();
   document.body.innerHTML = '';
-  localStorage.clear();
+  resetDrafts();
 });
 
 async function mount(props: () => Partial<Parameters<typeof QuestionCard>[0]> = () => ({})) {

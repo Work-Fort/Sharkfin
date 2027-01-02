@@ -3,8 +3,6 @@
 import { For, Show, createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
 import type { LiveDesignSession } from '@workfort/sharkfin-client';
 import {
-  PANE_HEIGHT_KEY,
-  PANE_WIDTH_KEY,
   designIcon,
   designStatus,
   fileFromHeaders,
@@ -48,13 +46,13 @@ export function LiveDesignPane(props: LiveDesignPaneProps) {
 
   /** Saves the size the pane really got. */
   function saveSize(): void {
-    if (pane) savePaneSize(phone() ? PANE_HEIGHT_KEY : PANE_WIDTH_KEY, sizeOf(pane.getBoundingClientRect()));
+    if (pane) savePaneSize(phone() ? 'liveDesignPaneHeight' : 'liveDesignPaneWidth', sizeOf(pane.getBoundingClientRect()));
   }
 
   onSettled(() => {
     const parent = box();
-    const width = loadPaneSize(PANE_WIDTH_KEY);
-    const height = loadPaneSize(PANE_HEIGHT_KEY);
+    const width = loadPaneSize('liveDesignPaneWidth');
+    const height = loadPaneSize('liveDesignPaneHeight');
     if (width) parent?.style.setProperty('--sf-design-width', `${width}px`);
     if (height) parent?.style.setProperty('--sf-design-height', `${height}px`);
 

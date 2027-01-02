@@ -7,6 +7,7 @@ import '@voidable/ui';
 vi.mock('@voidable/a2ui/styles.css', () => ({}));
 import type { Attachment, ChecklistItemState, Prompt, PromptResponse } from '@workfort/sharkfin-client';
 import { QuestionCard, loadQuestionSurface } from '../../src/components/question-card';
+import { readPreferences } from '../../src/lib/preferences';
 import { clearNote } from '../../src/lib/question-note';
 
 const prompt: Prompt = {
@@ -361,7 +362,7 @@ describe('QuestionCard: Enter in Other', () => {
   });
 });
 
-const DRAFTS = 'sharkfin:drafts';
+const draft = () => JSON.stringify(readPreferences().drafts ?? {});
 /** Types in the card's Other field, as the field reports it. */
 function type(el: HTMLElement, value: string) {
   const field = el.querySelector('void-a2ui-surface void-textarea') as HTMLElement & { value: string };
@@ -376,7 +377,6 @@ const WARNING = 'You typed text in Other. Press Send to submit your note, or cle
 describe('QuestionCard: an option pressed with unsent text in Other', () => {
   const answered = (r: Partial<PromptResponse>): PromptResponse => ({ messageId: 7, responder: 'kazw', respondedAt: '2026-12-16T12:00:00Z', ...r }) as PromptResponse;
   const state = (el: HTMLElement) => el.querySelector('.sf-question')?.getAttribute('data-question-state');
-  const draft = () => sessionStorage.getItem(DRAFTS) ?? '';
   afterEach(() => clearNote(7));
 
   it('choose: sends nothing, starts no Undo time, keeps the text and says why', async () => {
@@ -1185,7 +1185,7 @@ describe('QuestionCard gallery actions', () => {
       expect(el.querySelector('[data-question-waiting]')).toBeNull();
       expect(bar(el, 'p1').querySelector('[role="alert"]')?.textContent).toBe(WARNING);
       expect(typedText(el)).toBe('Neither is right');
-      expect(sessionStorage.getItem(DRAFTS)).toContain('Neither is right');
+      expect(draft()).toContain('Neither is right');
       dispose?.();
       el.remove();
       clearNote(7);

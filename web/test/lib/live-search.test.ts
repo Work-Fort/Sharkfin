@@ -1,35 +1,33 @@
 // SPDX-License-Identifier: Apache-2.0
 import { flush } from 'solid-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakePreferences } from '../helpers';
 
-const KEY = 'sharkfin:live-search';
 const load = () => import('../../src/lib/live-search');
 
 beforeEach(() => {
   vi.resetModules();
-  localStorage.clear();
 });
 afterEach(() => {
   delete window.__WORKFORT_PREFERENCES__;
 });
 
 describe('the live search setting', () => {
-  it('is off until someone turns it on, and is kept on this device', async () => {
+  it("is off until someone turns it on, and is kept in the user's preferences", async () => {
+    window.__WORKFORT_PREFERENCES__ = fakePreferences({}).bridge;
     const first = await load();
     expect(first.liveSearch()).toBe(false);
     first.setLiveSearch(true);
-    expect(localStorage.getItem(KEY)).toBe('on');
     vi.resetModules();
     expect((await load()).liveSearch()).toBe(true);
   });
 
-  it.each(['true', '1', '', 'yes'])('stays off for an unknown stored value: "%s"', async (raw) => {
-    localStorage.setItem(KEY, raw);
+  it.each(['true', 1, '', 'on'])('stays off for an unknown stored value: "%s"', async (liveSearch) => {
+    window.__WORKFORT_PREFERENCES__ = fakePreferences({ liveSearch }).bridge;
     expect((await load()).liveSearch()).toBe(false);
   });
 
-  it("uses and saves the host's preference, which wins over this device's", async () => {
-    localStorage.setItem(KEY, 'on');
+  it("uses and saves the host's preference, and follows it", async () => {
     const patch = vi.fn(async () => {});
     let tell: (v: Record<string, unknown>) => void = () => {};
     window.__WORKFORT_PREFERENCES__ = {

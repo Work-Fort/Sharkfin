@@ -6,6 +6,9 @@ import { join } from 'path';
 import WebSocket from 'ws';
 import { openScopeHost } from './scope-host';
 import { sweepHover } from './sidebar-metrics';
+import { installPreferences } from './host-bridges';
+
+test.beforeEach(({ page }) => installPreferences(page));
 
 interface Config {
   daemonAddr: string;

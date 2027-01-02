@@ -2,7 +2,7 @@
 import { For, Show, createMemo, onCleanup } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import { voidEvents } from '../lib/void-events';
-import { getOutbox, type OutboxItem } from '../stores/outbox';
+import { getOutbox, hasHostOutbox, type OutboxItem } from '../stores/outbox';
 
 interface PendingMessagesProps {
   items: readonly OutboxItem[];
@@ -25,7 +25,9 @@ export function PendingMessages(props: PendingMessagesProps) {
             ? `Failed to send: ${item().error || 'the server refused it'}`
             : item().status === 'sending'
               ? 'Sending…'
-              : 'Queued — will send when connected';
+              : hasHostOutbox()
+                ? 'Queued — will send when connected'
+                : 'Not sent yet. Keep this page open.';
         return (
           <div class="sf-pending" data-pending={item().status}>
             {props.renderMessage(item())}

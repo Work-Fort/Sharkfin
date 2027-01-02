@@ -58,6 +58,7 @@ vi.mock('../../src/client', () => {
 import { SharkfinChat } from '../../src/components/chat';
 import { getStores, resetStores } from '../../src/stores';
 import { NAV_STATE_KEY } from '../../src/lib/nav-history';
+import { resetPagePreferences } from '../../src/lib/preferences';
 
 const tick = () => new Promise((r) => setTimeout(r, 50));
 const here = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
@@ -86,7 +87,7 @@ describe('SharkfinChat browser Back/Forward (#sharkfin#1684)', () => {
     resetStores();
     document.body.innerHTML = '';
     window.history.replaceState(null, '', '/');
-    sessionStorage.clear();
+    resetPagePreferences();
   });
 
   async function mountAt(url: string, route?: string, state: unknown = null) {

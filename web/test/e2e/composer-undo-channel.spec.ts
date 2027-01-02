@@ -3,13 +3,15 @@
 import { test, expect, type Page } from '@playwright/test';
 import { getConfig, openScopeHost } from './scope-host';
 import { request } from './files';
+import { installPreferences, savedDrafts } from './host-bridges';
 
 const userToken = () => getConfig().typistTokens[test.info().project.name]!;
 
 let from = '';
 let to = '';
 
-test.beforeEach(async () => {
+test.beforeEach(async ({ page }) => {
+  await installPreferences(page);
   const run = Date.now().toString(36);
   from = `undo-from-${run}`;
   to = `undo-to-${run}`;
@@ -24,9 +26,6 @@ test.afterEach(async () => {
 });
 
 const box = (page: Page) => page.locator('void-compose-input textarea');
-
-const drafts = (page: Page) =>
-  page.evaluate(() => JSON.parse(sessionStorage.getItem('sharkfin:drafts') ?? '{}') as Record<string, string>);
 
 /** Lets everything a channel switch or an undo queued run. */
 const settle = (page: Page) =>
@@ -94,7 +93,7 @@ for (const [where, open] of Object.entries(mounts)) {
       await pressLeaves(page, UNDO, 'for the first channel');
       await pressLeaves(page, REDO, 'for the first channel');
 
-      expect(await drafts(page)).toEqual({ [from]: 'for the first channel', [to]: 'second' });
+      expect(await savedDrafts(page)).toEqual({ [from]: 'for the first channel', [to]: 'second' });
     });
   }
 

@@ -7,8 +7,6 @@ export interface ChannelTreeNode {
   autoExpand: boolean;
 }
 
-const COLLAPSED_STORAGE_KEY = 'sharkfin:collapsed-parents';
-
 /** Returns the concise sub-channel display label when a channel belongs to a parent. */
 export function channelShortName(ch: Channel): string {
   if (ch.displayName) return ch.displayName;
@@ -89,32 +87,4 @@ export function buildChannelTree(channels: Channel[], searchTerm = ''): ChannelT
   }
 
   return nodes;
-}
-
-/** Loads persisted collapsed parent channel names from localStorage safely. */
-export function loadCollapsedParents(): Set<string> {
-  try {
-    if (typeof localStorage === 'undefined' || typeof localStorage.getItem !== 'function') {
-      return new Set();
-    }
-    const raw = localStorage.getItem(COLLAPSED_STORAGE_KEY);
-    if (!raw) return new Set();
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return new Set();
-    return new Set(parsed.filter((v): v is string => typeof v === 'string'));
-  } catch {
-    return new Set();
-  }
-}
-
-/** Persists collapsed parent channel names to localStorage safely. */
-export function saveCollapsedParents(names: ReadonlySet<string>): void {
-  try {
-    if (typeof localStorage === 'undefined' || typeof localStorage.setItem !== 'function') {
-      return;
-    }
-    localStorage.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify(Array.from(names)));
-  } catch {
-    // Ignore storage quota / SSR failures.
-  }
 }

@@ -6,6 +6,7 @@ import type { Channel, DM } from '@workfort/sharkfin-client';
 import { NO_TEAM_CHANNELS, teamData } from '../team-data';
 import { getConfig, openScopeHost } from './scope-host';
 import { textX } from './sidebar-metrics';
+import { installPreferences } from './host-bridges';
 
 /** Set to a directory to save pictures of the sidebar in both color schemes. */
 const SHOTS = process.env.TEAM_SHOTS;
@@ -119,6 +120,7 @@ const BUSY: Counts = {
 };
 
 test('the current team is open, the others closed with their counts, and choices are remembered', async ({ page }) => {
+  await installPreferences(page);
   await addTeams(page, { counts: { ...BUSY } });
   const sidebar = await openStandalone(page);
   await expect.poll(() => titles(sidebar)).toEqual([
@@ -468,7 +470,7 @@ test('at 180 px long names give way to the counts', async ({ page }) => {
   const channels = data.channels.map((c) =>
     c.team?.slug === 'onyx-1' ? { ...c, team: { ...c.team, name: 'Onyx customer support and field operations' } } : c,
   );
-  await page.addInitScript(() => localStorage.setItem('sharkfin:sidebar-width', '180'));
+  await installPreferences(page, { sidebarWidth: 180 });
   await addTeams(page, { channels, counts: { ...BUSY, 'onyx-1-general': [12, 0] } });
   const sidebar = await openStandalone(page);
   await expect(team(sidebar, 'onyx-1').locator('void-badge')).toHaveText('15');

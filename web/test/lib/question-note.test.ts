@@ -2,6 +2,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { formatVideoTime, insertAtSelection, loadNote, saveNote, clearNote, MAX_NOTE_BYTES, noteBytes, noteLimit, isSendKey } from '../../src/lib/question-note';
 import { resetDrafts } from '../../src/lib/drafts';
+import { readPreferences } from '../../src/lib/preferences';
 
 describe('formatVideoTime', () => {
   it('formats m:ss and h:mm:ss, whole seconds rounded down', () => {
@@ -38,7 +39,7 @@ describe('note drafts', () => {
     saveNote(5, 'trim 0:07');
     saveNote(6, 'other');
     expect(loadNote(5)).toBe('trim 0:07');
-    expect(sessionStorage.getItem('sharkfin:drafts')).toContain('trim 0:07');
+    expect(readPreferences().drafts).toMatchObject({ 'question-note:5': { text: 'trim 0:07' } });
     clearNote(5);
     expect(loadNote(5)).toBe('');
     expect(loadNote(6)).toBe('other');

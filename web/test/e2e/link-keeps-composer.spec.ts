@@ -3,6 +3,9 @@
 import { test, expect, type Page } from '@playwright/test';
 import { getConfig } from './scope-host';
 import { request } from './files';
+import { installPreferences } from './host-bridges';
+
+test.beforeEach(({ page }) => installPreferences(page));
 
 type Room = { name: string; seq: number; body: string };
 let home: Room;

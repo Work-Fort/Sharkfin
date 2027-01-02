@@ -6,6 +6,9 @@ import { join } from 'path';
 import { archiveChannel, channelWith, drawnPng, request, type ViewerFile } from './image-viewer';
 import { modelStand } from './model-files';
 import { getConfig } from './scope-host';
+import { installPreferences } from './host-bridges';
+
+test.beforeEach(({ page }) => installPreferences(page));
 
 const tokens = () => getConfig().designTokens[test.info().project.name]!;
 const DESKTOP = { width: 1440, height: 900 };
@@ -239,7 +242,8 @@ test('LiveDesignPaneOpensFromCardUpdatesLiveAndPreservesView', async ({ page }) 
     const after = await box(pane(page));
     expect(after.width).toBeCloseTo(before.width - 150, 0);
     await page.reload();
-    // Still open: only the reader closes it.
+    // Which design is open is not kept.
+    await card(page, 'Phone stand').getByRole('button', { name: 'Open' }).click();
     await rendered(page);
     expect((await box(pane(page))).width).toBeCloseTo(after.width, 0);
     await expect(pane(page).getByText('Drag to turn')).toHaveCount(0);

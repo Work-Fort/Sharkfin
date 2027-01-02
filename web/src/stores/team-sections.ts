@@ -2,42 +2,21 @@
 // Which team sections are open. Shared by every mounted sidebar: the standalone
 // page has two, one of them in the phone drawer.
 import { createSignal, untrack } from 'solid-js';
+import { loadLastChannel } from '../lib/last-channel';
+import { parseFlags, patchFlag, readPreferences, watchPreference } from '../lib/preferences';
 
-const OPEN_KEY = 'sharkfin:team-sections';
-/** The channel whose section was opened last in this tab, so a reload does not reopen a section closed by hand. */
-const SHOWN_KEY = 'sharkfin:team-section-channel';
-
-function read(storage: () => Storage, key: string): unknown {
-  try {
-    return JSON.parse(storage().getItem(key) ?? 'null');
-  } catch {
-    return null;
-  }
-}
-
-function write(storage: () => Storage, key: string, value: unknown): void {
-  try {
-    storage().setItem(key, JSON.stringify(value));
-  } catch {
-    // Without storage the choice lasts until the page is closed.
-  }
-}
-
-const local = () => localStorage;
-const session = () => sessionStorage;
-
-function loadChosen(): Map<string, boolean> {
-  const saved = read(local, OPEN_KEY);
-  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return new Map();
-  return new Map(Object.entries(saved).filter((e): e is [string, boolean] => typeof e[1] === 'boolean'));
-}
+const loadChosen = (): Map<string, boolean> => parseFlags(readPreferences().openTeamSections);
 
 /** Sections the person opened (true) or closed (false) themselves. */
 const [chosen, setChosen] = createSignal(loadChosen());
+// Changed here, in another window or on another device.
+watchPreference('openTeamSections', (value) => setChosen(parseFlags(value)));
 /** Sections opened because a channel in them was. */
 const [opened, setOpened] = createSignal<ReadonlySet<string>>(new Set());
 let shownChannel: string | undefined;
 let shownKey: string | undefined;
+/** The channel that was open before this page: showing it again does not reopen a section closed by hand. */
+let before = loadLastChannel();
 
 export const isSectionOpen = (key: string): boolean => opened().has(key) || chosen().get(key) === true;
 
@@ -46,9 +25,9 @@ function choose(key: string, open: boolean | undefined): void {
     const next = new Map(prev);
     if (open === undefined) next.delete(key);
     else next.set(key, open);
-    write(local, OPEN_KEY, Object.fromEntries(next));
     return next;
   });
+  patchFlag('openTeamSections', key, open);
 }
 
 /** Opens or closes a section and remembers it. */
@@ -66,10 +45,9 @@ export function setSectionOpen(key: string, open: boolean): void {
 /** Opens the section of a channel that became the current one, or of the current one when it went to another team. `ref` is the channel's UUID, or its name. */
 export function showSectionOf(ref: string, key: string): void {
   if (ref === shownChannel && key === shownKey) return;
-  const reloaded = shownChannel === undefined && read(session, SHOWN_KEY) === ref;
+  const reloaded = shownChannel === undefined && before === ref;
   shownChannel = ref;
   shownKey = key;
-  write(session, SHOWN_KEY, ref);
   const closedByHand = untrack(chosen).get(key) === false;
   if (!(reloaded && closedByHand)) {
     setOpened((prev) => new Set(prev).add(key));
@@ -81,6 +59,7 @@ export function showSectionOf(ref: string, key: string): void {
 export function resetTeamSections(): void {
   shownChannel = undefined;
   shownKey = undefined;
+  before = loadLastChannel();
   setChosen(loadChosen());
   setOpened(new Set<string>());
 }

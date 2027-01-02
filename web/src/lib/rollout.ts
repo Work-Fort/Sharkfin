@@ -166,13 +166,21 @@ export function setQueuedFiles(count: number): void {
   queuedFiles = count;
 }
 
+const keptInPage = new Set<string>();
+
+/** Says whether something unsent is kept in memory only, in any channel: a reload would lose it. */
+export function setKeptInPage(what: 'messages' | 'drafts', kept: boolean): void {
+  if (kept) keptInPage.add(what);
+  else keptInPage.delete(what);
+}
+
 /**
- * Returns true while reloading the page would disrupt the user (unsent text or files, text being composed,
+ * Returns true while reloading the page would disrupt the user (unsent text, messages or files, text being composed,
  * an answer typed into a card or the focus in one of its text fields, playing media, an open
  * modal/drawer/lightbox, or an open Live Design pane).
  */
 export function isUnsafeToReload(): boolean {
-  if (queuedFiles > 0) return true;
+  if (queuedFiles > 0 || keptInPage.size > 0) return true;
   if (typeof document !== 'undefined') {
     const players = document.querySelectorAll<HTMLMediaElement>('void-player > :is(audio, video)');
     if ([...players].some((m) => !m.paused && !m.ended)) return true;

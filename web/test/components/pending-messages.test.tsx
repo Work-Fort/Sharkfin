@@ -4,6 +4,7 @@ import { createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
 import { OfflineStart, PendingMessages } from '../../src/components/pending-messages';
 import { getOutbox, resetOutbox, type OutboxItem } from '../../src/stores/outbox';
+import { fakeOutboxHost } from '../helpers';
 
 let dispose: (() => void) | undefined;
 function mount(ui: () => any) {
@@ -20,10 +21,10 @@ const click = (row: Element, name: string) =>
   [...row.querySelectorAll('void-button')].find((b) => b.textContent!.trim() === name)!.dispatchEvent(new CustomEvent('void-click'));
 
 beforeEach(() => {
-  localStorage.clear();
   resetOutbox();
 });
 afterEach(() => {
+  delete window.__WORKFORT_OUTBOX__;
   dispose?.();
   dispose = undefined;
   resetOutbox();
@@ -38,7 +39,7 @@ describe('PendingMessages', () => {
     const el = mount(() => <PendingMessages items={items()} onCancel={onCancel} onRetry={onRetry} renderMessage={(i) => <p>{i.body}</p>} />);
     const rows = () => [...el.querySelectorAll('.sf-pending')];
     expect(rows().map((r) => r.querySelector('void-badge')!.textContent)).toEqual([
-      'Queued — will send when connected', 'Sending…', 'Failed to send: channel is archived',
+      'Not sent yet. Keep this page open.', 'Sending…', 'Failed to send: channel is archived',
     ]);
     expect(rows().map(buttons)).toEqual([['Cancel'], [], ['Retry', 'Cancel']]);
     click(rows()[0]!, 'Cancel');
@@ -52,6 +53,20 @@ describe('PendingMessages', () => {
     flush();
     expect(rows()).toEqual([first]);
     expect(first!.querySelector('void-badge')!.textContent).toBe('Sending…');
+  });
+});
+
+describe('TestWebOutboxOfflineNotice', () => {
+  const notice = () =>
+    mount(() => <PendingMessages items={[item('a')]} onCancel={() => {}} onRetry={() => {}} renderMessage={(i) => <p>{i.body}</p>} />).querySelector('void-badge')!.textContent;
+
+  it('asks to keep the page open in a browser', () => {
+    expect(notice()).toBe('Not sent yet. Keep this page open.');
+  });
+
+  it('never does in the WorkFort apps, which keep the message', () => {
+    window.__WORKFORT_OUTBOX__ = fakeOutboxHost().bridge;
+    expect(notice()).toBe('Queued — will send when connected');
   });
 });
 

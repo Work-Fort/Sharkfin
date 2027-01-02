@@ -4,6 +4,9 @@ import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { getConfig } from './scope-host';
 import { request } from './files';
+import { installPreferences, savedDrafts } from './host-bridges';
+
+test.beforeEach(({ page }) => installPreferences(page));
 
 const tokens = () => getConfig().askTokens[test.info().project.name]!;
 const SHOTS = process.env.QUESTION_SHOTS_DIR;
@@ -184,5 +187,5 @@ test('a sent note does not come back when the next item is ticked, and a failed 
   await expect.poll(async () => (await checkedOf(page))[0]).toBe(true);
   await settled(page);
   expect(await value()).toBe('');
-  expect(await page.evaluate(() => sessionStorage.getItem('sharkfin:drafts') ?? '')).not.toContain('image build');
+  expect(JSON.stringify(await savedDrafts(page))).not.toContain('image build');
 });
