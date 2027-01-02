@@ -9,7 +9,7 @@ const SHOTS = process.env.DECISIONS_SHOTS_DIR;
 const VIEWPORTS = { desktop: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } };
 
 const me = () => getConfig().superAdminToken;
-const asker = () => getConfig().aliceToken;
+const asker = () => getConfig().decisionAskerTokens[test.info().project.name]!;
 const api = (path: string, token: string, init: RequestInit = {}) =>
   fetch(`http://${getConfig().daemonAddr}/api/v1/${path}`, { ...init, headers: { Authorization: `Bearer ${token}`, ...init.headers } });
 
@@ -119,7 +119,7 @@ test.afterEach(async () => {
     const res = await api(`messages/${id}/a2ui-resolve`, asker(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ resolved_by: 'alice', summary: 'done' }),
+      body: JSON.stringify({ resolved_by: `decision-asker-${test.info().project.name}`, summary: 'done' }),
     });
     // 409: the test answered it.
     expect([200, 409], await res.text()).toContain(res.status);

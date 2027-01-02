@@ -124,6 +124,45 @@ test.describe('on a phone', () => {
   });
 });
 
+test.describe('the message box on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+
+  test('its buttons are drawn 44px high (#workfort-design#946)', async ({ page }) => {
+    await openStandalone(page, await seededChannel());
+    const actions = page.locator('void-compose-input-actions');
+    const buttons = [
+      actions.locator('.sf-attach-btn:not(.sf-format-btn)'),
+      actions.getByRole('button', { name: 'Toggle formatting toolbar' }),
+      actions.getByRole('button', { name: 'Send message' }),
+    ];
+    const drawn: Box[] = [];
+    for (const button of buttons) {
+      await expect(button).toBeVisible();
+      drawn.push((await button.boundingBox())!);
+    }
+    if (await isCoarse(page)) {
+      for (const [i, b] of drawn.entries()) {
+        expect(b.height, `button ${i} is 44px high`).toBeCloseTo(44, 0);
+        expect(b.width, `button ${i} is at least 44px wide`).toBeGreaterThanOrEqual(43.5);
+      }
+    }
+    expectNoOverlap(drawn, 'message box buttons');
+    for (const b of drawn) expectInsideViewport(page, b, 'a message box button');
+    await shoot(page, 'composer-phone');
+  });
+
+  test('its placeholder is only "Message", and its name is still the whole one (#workfort-design#1202)', async ({ page }) => {
+    const channel = await seededChannel();
+    await openStandalone(page, channel);
+    const box = page.locator('void-compose-input textarea');
+    await expect(box).toHaveAttribute('placeholder', 'Message');
+    await expect(box).toHaveAccessibleName(`Message #${channel}`);
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await expect(box).toHaveAttribute('placeholder', `Message #${channel}`);
+    await expect(box).toHaveAccessibleName(`Message #${channel}`);
+  });
+});
+
 test.describe('with a mouse on a desktop', () => {
   test.use({ viewport: { width: 1280, height: 720 }, hasTouch: false });
 

@@ -144,7 +144,7 @@ export function DecisionsPage(props: DecisionsPageProps) {
           </div>
           <Show when={isBotType(sender().type)}>
             <div class="sf-decisions__sender">
-              <SenderAvatar username={sender().name} type={sender().type} user={sender().user} size="sm" alt="" aria-hidden="true" />
+              <SenderAvatar username={sender().name} type={sender().type} user={sender().user} size="sm" aria-hidden="true" />
               <span class="sf-decisions__sender-name">{senderName(sender().name, sender().type, sender().user)}</span>
               <IdentityBadge type={sender().type} />
             </div>

@@ -38,6 +38,7 @@ declare module '@solidjs/web' {
       };
       'void-model-viewer': JSX.HTMLAttributes<VoidModelViewer> & {
         format?: string;
+        live?: boolean;
         'prop:model'?: VoidModelViewer['model'];
       };
       'void-model-viewer-actions': JSX.HTMLAttributes<HTMLElement>;

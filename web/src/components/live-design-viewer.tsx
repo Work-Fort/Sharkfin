@@ -43,8 +43,6 @@ export function LiveDesignViewer(props: LiveDesignViewerProps) {
   const [model, setModel] = createSignal<Model | null>(null);
   const [image, setImage] = createSignal<string | null>(null);
   const [page, setPage] = createSignal<string | null>(null);
-  /** A still of the last good revision, over the 3D view while that comes back. */
-  const [still, setStill] = createSignal<string | null>(null);
   /** The last picture of an ended page can't be shown. */
   const [noSnapshot, setNoSnapshot] = createSignal(false);
   const [hint, setHint] = createSignal(!hintDone());
@@ -193,39 +191,31 @@ export function LiveDesignViewer(props: LiveDesignViewerProps) {
       throw new DesignError('FETCH_FAILED', 'The 3D view could not be loaded.');
     }
     if (disposed) return;
-    const last = model();
-    // The 3D view takes the old part away when it can't read the new one.
-    const picture = last ? await viewer?.toBlob().catch(() => null) : null;
-    if (disposed) return;
-    const pictureUrl = picture ? newUrl(picture) : null;
-    onModelError = () => setStill(pictureUrl);
     // A picture or page on show stays over the 3D view until the model is drawn.
     const before = shown();
     if (!before) setShown('model');
     const error = await load(next);
-    onModelError = () => {};
-    if (!disposed && error) {
-      if (last) await load({ ...last });
-      else {
+    if (disposed) return;
+    if (!error) setShown('model');
+    else {
+      // A 3D view that has a part keeps it.
+      if (before !== 'model') {
         setModel(null);
         setShown(before);
       }
-    } else if (!disposed) setShown('model');
-    setStill(null);
-    dropUrl(pictureUrl);
-    if (error) throw error;
+      throw error;
+    }
   }
-  let onModelError = () => {};
 
-  function settled(error: DesignError | null): void {
-    const resolve = settle;
+  function settled(data: VoidModelViewerLoadDetail['model'], error: DesignError | null): void {
+    // The last good part is loaded again when the browser gives a lost context back: that says nothing about the new one.
+    if (data !== model()?.data) return;
+    settle?.(error);
     settle = undefined;
-    if (error && resolve) onModelError();
-    resolve?.(error);
   }
 
   // While the hint is on show, the part is fitted above it, until the reader moves the view.
-  let fitted: { center: ViewCamera['target']; radius: number } | undefined;
+  let fitted: { center: ViewCamera['target']; radius: number; top: number } | undefined;
   let sizes: ResizeObserver | undefined;
   onCleanup(() => sizes?.disconnect());
 
@@ -243,14 +233,20 @@ export function LiveDesignViewer(props: LiveDesignViewerProps) {
     viewer.camera = fitAbove(camera, fitted.center, fitted.radius, viewer.clientWidth, viewer.clientHeight, HINT_ROOM);
   }
 
-  function loaded(size: { x: number; y: number; z: number }): void {
+  function loaded({ size, model }: VoidModelViewerLoadDetail): void {
     const camera = viewer?.camera;
-    // Later revisions keep the view.
+    const radius = Math.hypot(size.x, size.y, size.z) / 2;
     if (hint() && camera && !fitted) {
-      fitted = { center: camera.target, radius: Math.hypot(size.x, size.y, size.z) / 2 };
+      fitted = { center: camera.target, radius, top: size.z };
+      fit();
+    } else if (fitted && radius > fitted.radius) {
+      // Later revisions keep the view, unless they outgrow it. The 3D view sees to that itself, but not once its camera
+      // was set, as it is here. A part grows up from the plate.
+      const { center, top } = fitted;
+      fitted = { center: { ...center, z: center.z + (size.z - top) / 2 }, radius, top: size.z };
       fit();
     }
-    settled(null);
+    settled(model, null);
   }
 
   function touched(): void {
@@ -286,22 +282,26 @@ export function LiveDesignViewer(props: LiveDesignViewerProps) {
             ]}
           >
             <void-model-viewer
+              live
               hide-dimensions
               format={m().format}
               aria-label={`${props.design.title} in 3D`}
               prop:model={m().data}
               ref={[
                 adopt,
-                domEvent('void-load' as 'load', (e) => loaded((e as unknown as CustomEvent<VoidModelViewerLoadDetail>).detail.size)),
+                domEvent('void-load' as 'load', (e) => loaded((e as unknown as CustomEvent<VoidModelViewerLoadDetail>).detail)),
                 // Not fired for a camera set here: the reader moved it, with the keyboard too.
                 domEvent('void-camera-change' as 'change', () => (fitted = undefined)),
                 domEvent('void-error', (e) => {
                   // The view comes back by itself after the browser took its context away.
-                  if (e.detail.code !== 'CONTEXT_LOST') settled(new DesignError(e.detail.code, e.detail.message));
+                  if (e.detail.code !== 'CONTEXT_LOST') settled(e.detail.model, new DesignError(e.detail.code, e.detail.message));
                 }),
               ]}
-            />
-            <Show when={still()}>{(src) => <img class="sf-design-view__still" src={src()} alt="" />}</Show>
+            >
+              <void-model-viewer-actions>
+                <button type="button" data-action="frame" data-when="outside">Show all</button>
+              </void-model-viewer-actions>
+            </void-model-viewer>
             <Show when={hint()}>
               <p class="sf-design-view__hint">{coarsePointer() ? 'Drag to turn, pinch to zoom' : 'Drag to turn, scroll to zoom'}</p>
             </Show>

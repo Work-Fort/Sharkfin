@@ -894,7 +894,7 @@ export function InputBar(props: InputBarProps) {
             </For>
           </void-alert-description>
           <void-alert-close>
-            <button type="button" aria-label="Dismiss" onClick={() => setRefusals([])}>×</button>
+            <button type="button" aria-label="Dismiss" onClick={() => setRefusals([])}></button>
           </void-alert-close>
         </void-alert>
       </Show>
@@ -1060,7 +1060,7 @@ export function InputBar(props: InputBarProps) {
                 max-rows={maxRows()}
                 prop:maxRows={maxRows()}
                 aria-label={`Message ${props.displayTarget ?? `#${props.channel}`}`}
-                placeholder={`Message ${props.displayTarget ?? `#${props.channel}`}`}
+                placeholder={isNarrowViewport() ? 'Message' : `Message ${props.displayTarget ?? `#${props.channel}`}`}
                 open={isOpen()}
                 prop:open={isOpen()}
                 enterkeyhint={isTouchInput() ? 'enter' : undefined}

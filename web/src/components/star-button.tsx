@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { iconOnly } from '../lib/button-state';
 import { stopNativeClick } from '../lib/stop-click';
 import { voidEvents } from '../lib/void-events';
 import { StarIcon } from './star-icon';
@@ -22,6 +23,7 @@ export function StarButton(props: StarButtonProps) {
       aria-pressed={props.starred ? 'true' : 'false'}
       title={action()}
       ref={[
+        iconOnly,
         stopNativeClick,
         voidEvents('void-button', {
           'void-click': (e) => {

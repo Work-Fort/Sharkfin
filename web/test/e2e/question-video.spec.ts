@@ -71,11 +71,14 @@ async function noOverflow(page: Page, what: string): Promise<void> {
 
 /** As dark behind the open lightbox as a message's gallery: the conversation doesn't read through. */
 async function opaqueScrim(page: Page): Promise<void> {
-  const scrim = await lightbox(page).evaluate((el) => ({
-    strength: getComputedStyle(el).getPropertyValue('--void-scrim-strength').trim(),
-    parent: el.parentElement?.tagName.toLowerCase() + '.' + (el.parentElement?.className ?? ''),
-  }));
-  expect(scrim.strength, `scrim (dialog in ${scrim.parent})`).toBe('1');
+  const scrim = await lightbox(page).evaluate((el) => {
+    const probe = el.appendChild(document.createElement('span'));
+    probe.style.opacity = 'var(--void-scrim-alpha)';
+    const alpha = Number(getComputedStyle(probe).opacity);
+    probe.remove();
+    return { alpha, parent: el.parentElement?.tagName.toLowerCase() + '.' + (el.parentElement?.className ?? '') };
+  });
+  expect(scrim.alpha, `scrim (dialog in ${scrim.parent})`).toBeGreaterThanOrEqual(0.94);
 }
 
 /** The element is inside the viewport, whole. */

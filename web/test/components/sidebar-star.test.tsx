@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { render } from '@solidjs/web';
 import { createSignal, flush } from 'solid-js';
 import type { Channel, DM, UnreadCount } from '@workfort/sharkfin-client';
@@ -338,6 +338,42 @@ describe('ChannelSidebar stars', () => {
     tabs.dispatchEvent(new CustomEvent('void-change', { detail: { value: 'dms' } }));
     t.setChannels((prev) => prev.map((c) => (c.name === 'gamma' ? { ...c, starred: true } : c)));
     expect(tab()).toBe('dms');
+    t.cleanup();
+  });
+});
+
+describe('ChannelSidebar with a touch screen', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('has one menu in each row, with the star and the new sub-channel in it', () => {
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      matches: media === '(any-pointer: coarse)',
+      media,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    const t = setup();
+    expect(t.el.querySelectorAll('.sf-channel__star, .sf-channel__add-sub')).toHaveLength(0);
+    const rows = [...t.el.querySelectorAll('.sf-channel-item, .sf-dm-item')];
+    for (const row of rows) expect(row.querySelectorAll('.sf-channel__menu')).toHaveLength(1);
+    const menu = (row: Element) => row.querySelector('.sf-channel__menu')!;
+    const items = (row: Element) => {
+      menu(row).dispatchEvent(new CustomEvent('void-open', { detail: { reason: 'trigger' } }));
+      flush();
+      return [...menu(row).querySelectorAll('void-dropdown-menu-item')].map((i) => i.textContent);
+    };
+    const channel = (name: string) => t.el.querySelector(`[data-channel="${name}"]`)!;
+    const dm = t.el.querySelector('.sf-dm-item')!;
+    expect(items(channel('beta'))).toEqual(['Unstar', 'New sub-channel']);
+    expect(items(channel('gamma-sub'))).toEqual(['Star']);
+    expect(items(dm)).toEqual(['Star']);
+    const choose = (row: Element, value: string) =>
+      menu(row).dispatchEvent(new CustomEvent('void-select', { bubbles: true, detail: { value } }));
+    choose(channel('beta'), 'star');
+    expect(t.onStar).toHaveBeenLastCalledWith('beta', false);
+    choose(dm, 'star');
+    expect(t.onStar).toHaveBeenLastCalledWith('dm-1', true);
+    expect(t.onSelect).not.toHaveBeenCalled();
     t.cleanup();
   });
 });

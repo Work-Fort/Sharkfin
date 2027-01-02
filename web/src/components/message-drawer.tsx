@@ -141,7 +141,7 @@ export function MessageDrawer(props: MessageDrawerProps) {
   const panel = (msg: () => Message) => (
     <>
       <div class="sf-msg-drawer__preview">
-        <SenderAvatar size="sm" username={msg().from} type={msg().fromType} user={props.sender} alt="" />
+        <SenderAvatar size="sm" username={msg().from} type={msg().fromType} user={props.sender} aria-hidden="true" />
         <div class="sf-msg-drawer__preview-text">
           <div class="sf-msg-drawer__preview-head">
             <span class="sf-msg-drawer__from">{senderName(msg().from, msg().fromType, props.sender)}</span>

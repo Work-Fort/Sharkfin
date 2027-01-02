@@ -216,6 +216,11 @@ export default async function globalSetup() {
       bystander: await signJWT(`ask-bystander-${i}-id`, `bystander-${browser}`, 'Bystander', 'user'),
     };
   }
+  // Who sends the decision cards, in each browser: their uploads would use up alice's per-minute limit for decisions.spec.ts, which runs next.
+  const decisionAskerTokens: Record<string, string> = {};
+  for (const [i, browser] of ['chromium', 'webkit'].entries()) {
+    decisionAskerTokens[browser] = await signJWT(`decision-asker-${i}-id`, `decision-asker-${browser}`, 'Decision Asker', 'user');
+  }
   // Videos in questions: an asker and answerer of their own, so these uploads do not use up the askTokens asker's per-minute upload limit before question.spec.ts runs.
   // The questions with a note have a second asker, for the same limit.
   const askVideoTokens: Record<string, { asker: string; noteAsker: string; answerer: string }> = {};
@@ -450,7 +455,7 @@ export default async function globalSetup() {
 
   // 9. Write config for tests.
   const configPath = join(tmpdir(), 'sharkfin-e2e-config.json');
-  writeFileSync(configPath, JSON.stringify({ daemonAddr, holdsDaemonAddr, passportUrl: `http://127.0.0.1:${jwksPort}`, adminToken, aliceToken, agentToken, superAdminToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, askVideoTokens, askGalleryTokens, docTokens, htmlTokens, modelTokens, designTokens, videoTokens, teamMediaTokens, statsTokens, newcomerTokens, serviceTokens, flowUrl: flow.url, xdgDir }));
+  writeFileSync(configPath, JSON.stringify({ daemonAddr, holdsDaemonAddr, passportUrl: `http://127.0.0.1:${jwksPort}`, adminToken, aliceToken, agentToken, superAdminToken, uploaderTokens, cardTokens, tooltipTokens, widthTokens, syncTokens, typistTokens, notifTokens, deskLeadToken, replyHolderTokens, everydayTokens, viewerTokens, askTokens, decisionAskerTokens, askVideoTokens, askGalleryTokens, docTokens, htmlTokens, modelTokens, designTokens, videoTokens, teamMediaTokens, statsTokens, newcomerTokens, serviceTokens, flowUrl: flow.url, xdgDir }));
   process.env.SHARKFIN_E2E_CONFIG = configPath;
 
   // Return teardown.

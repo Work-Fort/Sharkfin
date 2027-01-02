@@ -1405,7 +1405,7 @@ function ChatContent(props: { route?: string; username?: string }) {
                   <void-alert class="sf-send-error" color="error">
                     <void-alert-description>{sendError()}</void-alert-description>
                     <void-alert-close>
-                      <button type="button" aria-label="Dismiss" onClick={() => setSendError('')}>×</button>
+                      <button type="button" aria-label="Dismiss" onClick={() => setSendError('')}></button>
                     </void-alert-close>
                   </void-alert>
                 </Show>
