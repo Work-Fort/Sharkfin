@@ -5,6 +5,7 @@ import { attachmentSummary } from '../lib/attachments';
 import { formatTime } from '../lib/date';
 import { buildMessagePermalink, formatReplyReference, parseReplyTo, repliesGoElsewhere, type DeepLinkTarget } from '../lib/deeplink';
 import { flattenBlocks, flattenInlines, parseMarkdown } from '../lib/markdown';
+import { hasLinkPreviews } from '../lib/link-previews';
 import { QUICK_REACTIONS } from '../lib/reactions';
 import { voidEvents } from '../lib/void-events';
 import type { CustomMediaStore } from '../stores/custom-media';
@@ -29,6 +30,8 @@ interface MessageDrawerProps {
   onInsertReference?: (ref: string) => void;
   /** Lists the later messages that link to this one. */
   onShowReferences?: (messageId: number) => void;
+  /** Removes the cards of the message's links for everyone. Offered only on the viewer's own message. */
+  onRemovePreviews?: (messageId: number) => void;
   /** Latest feed: offers to open the message in its channel. */
   onViewInChannel?: (target: DeepLinkTarget) => void;
   onClose: () => void;
@@ -227,6 +230,12 @@ export function MessageDrawer(props: MessageDrawerProps) {
             },
             'elsewhere',
           )}
+        </Show>
+        <Show when={props.onRemovePreviews && msg().id != null && msg().from === props.currentUsername && hasLinkPreviews(msg())}>
+          {action('trash', () => 'Remove preview', () => {
+            props.onRemovePreviews?.(msg().id!);
+            props.onClose();
+          })}
         </Show>
         {action('info-circle', () => 'Message info', () => show('info'), 'info')}
       </div>

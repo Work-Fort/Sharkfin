@@ -2593,6 +2593,13 @@ void-drawer .sf-sidebar__order-error {
 .sf-messages[data-narrow-pane][data-image-size="large"] {
   --sf-image-share: 1;
 }
+/* The cards of a message's links, one below the other. */
+.sf-msg__previews {
+  display: grid;
+  gap: var(--void-space-sm);
+  min-inline-size: 0;
+  margin-block: var(--void-space-sm);
+}
 /* As wide as the text. The pane itself can't be the container: where that implies layout containment, the fixed
    toolbar of a message would be placed in the pane and not in the window. */
 .sf-msg__files-box {

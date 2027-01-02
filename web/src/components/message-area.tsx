@@ -57,6 +57,8 @@ interface MessageAreaProps {
   infoMessageId?: number | null;
   /** Lists the later messages that link to a message. */
   onShowReferences?: (messageId: number) => void;
+  /** Removes the link previews of the viewer's own message for everyone. */
+  onRemovePreviews?: (messageId: number) => void;
   canReact?: boolean;
   onToggleReaction?: (messageId: number, emoji: ReactionSelector) => void;
   /** The custom emojis to react with. */
@@ -166,7 +168,11 @@ interface ScrollAnchor {
   el: HTMLElement;
   topFraction: number;
   relTop: number;
+  /** For a row cut off by the top edge: the height of its link previews, how much is cut off, and the row after it, if in view. */
+  previews?: { height: number; hidden: number; next: { id: number | null; el: HTMLElement; relTop: number } | null };
 }
+
+const previewsHeight = (row: HTMLElement) => row.querySelector('.sf-msg__previews')?.getBoundingClientRect().height ?? 0;
 
 export function MessageArea(props: MessageAreaProps) {
   let messagesEl!: HTMLDivElement;
@@ -423,11 +429,20 @@ export function MessageArea(props: MessageAreaProps) {
       }
     }
     const rows = scroller.querySelectorAll<HTMLElement>('.sf-msg');
-    for (const row of rows) {
+    for (const [i, row] of rows.entries()) {
       const rect = row.getBoundingClientRect();
       if (rect.height <= 0) continue;
       if (rect.bottom > scrollerRect.top + 1) {
         scrollAnchor = anchorAt(row, rect.top - scrollerRect.top, rect.height);
+        if (scrollAnchor.topFraction > 0) {
+          const next = rows[i + 1];
+          const relTop = next ? next.getBoundingClientRect().top - scrollerRect.top : Infinity;
+          scrollAnchor.previews = {
+            height: previewsHeight(row),
+            hidden: scrollerRect.top - rect.top,
+            next: next && relTop < scrollerRect.height ? { id: Number(next.dataset.messageId) || null, el: next, relTop } : null,
+          };
+        }
         return;
       }
     }
@@ -441,11 +456,23 @@ export function MessageArea(props: MessageAreaProps) {
     const scrollerRect = scroller.getBoundingClientRect();
     const rowRect = row.getBoundingClientRect();
     if (scrollerRect.height <= 0 || rowRect.height <= 0) return;
-    const targetRelTop =
+    let targetRelTop =
       scrollAnchor.topFraction > 0
         ? -(scrollAnchor.topFraction * rowRect.height)
         : scrollAnchor.relTop;
-    const currentRelTop = rowRect.top - scrollerRect.top;
+    let currentRelTop = rowRect.top - scrollerRect.top;
+    const { previews } = scrollAnchor;
+    if (previews && Math.abs(previewsHeight(row) - previews.height) >= 0.5) {
+      // A card came or went at the end of the row: the part of the row that is out of view says nothing about what the
+      // reader sees, which is the rows after it.
+      const next = previews.next && (previews.next.id === null ? previews.next.el : rowById(previews.next.id));
+      if (next && scroller.contains(next)) {
+        targetRelTop = previews.next!.relTop;
+        currentRelTop = next.getBoundingClientRect().top - scrollerRect.top;
+      } else {
+        targetRelTop = -previews.hidden;
+      }
+    }
     const delta = currentRelTop - targetRelTop;
     if (Math.abs(delta) < 0.5) return;
     if (hold) {
@@ -1160,6 +1187,10 @@ export function MessageArea(props: MessageAreaProps) {
                     customMedia={props.customMedia}
                     metadata={row().metadata}
                     serviceCard={row().serviceCard}
+                    linkPreviews={row().linkPreviews}
+                    linkPreviewsPending={row().linkPreviewsPending}
+                    linkPreviewsRemoved={row().linkPreviewsRemoved}
+                    onRemovePreviews={props.onRemovePreviews}
                     promptResponses={row().promptResponses}
                     checklistState={row().checklistState}
                     onAnswer={props.onAnswer}
@@ -1258,6 +1289,7 @@ export function MessageArea(props: MessageAreaProps) {
         customMedia={props.customMedia}
         onInsertReference={props.onInsertReference}
         onShowReferences={props.onShowReferences}
+        onRemovePreviews={props.onRemovePreviews}
         onViewInChannel={props.feedMode ? props.onNavigateDeepLink : undefined}
         onClose={closeDrawer}
       />

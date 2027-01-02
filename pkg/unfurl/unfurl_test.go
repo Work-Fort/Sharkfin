@@ -33,14 +33,14 @@ import (
 // fixtureHTML has the head of a page that was shared in chat: a large picture, a
 // theme color and only an SVG icon.
 const fixtureHTML = `<!doctype html><html lang="en"><head><meta charset="utf-8">
-<title>AI Game Jam</title>
+<title>Bolt Bikes</title>
 <meta name="description" content="Short description">
 <meta name="theme-color" content="#0c0b19">
 <link rel="icon" href="/assets/cup.svg" type="image/svg+xml">
-<meta property="og:site_name" content="AI Game Jam">
-<meta property="og:title" content="Asmongold&#39;s $100,000 AI Game Jam">
-<meta property="og:description" content="Build a game with AI.
- Win   prizes.">
+<meta property="og:site_name" content="Bolt Bikes">
+<meta property="og:title" content="Bolt Bikes: the new city bike">
+<meta property="og:description" content="Light and quiet.
+ Order   now.">
 <meta property="og:image" content="/assets/og.png">
 <meta property="og:image:width" content="9999">
 <meta property="og:image:alt" content="A golden cup">
@@ -130,7 +130,7 @@ func (w *web) connected() []string {
 func TestPreviewPublicDialAndRedirects(t *testing.T) {
 	t.Run("a shared page", func(t *testing.T) {
 		w := newWeb(t)
-		w.file("/jam", "text/html; charset=utf-8", []byte(fixtureHTML))
+		w.file("/bikes", "text/html; charset=utf-8", []byte(fixtureHTML))
 		w.file("/assets/og.png", "image/png", pngOf(t, 1200, 630))
 		w.file("/assets/cup.svg", "image/svg+xml", []byte(cupSVG))
 		var mu sync.Mutex
@@ -144,11 +144,11 @@ func TestPreviewPublicDialAndRedirects(t *testing.T) {
 			rw.Header().Set("Set-Cookie", "track=1")
 			old.ServeHTTP(rw, r)
 		})
-		p, err := w.fetcher(t, nil).Fetch(t.Context(), "https://Example.com:443/jam#top", true)
+		p, err := w.fetcher(t, nil).Fetch(t.Context(), "https://Example.com:443/bikes#top", true)
 		require.NoError(t, err)
-		require.Equal(t, "Asmongold's $100,000 AI Game Jam", p.Title)
-		require.Equal(t, "AI Game Jam", p.SiteName)
-		require.Equal(t, "Build a game with AI. Win prizes.", p.Description)
+		require.Equal(t, "Bolt Bikes: the new city bike", p.Title)
+		require.Equal(t, "Bolt Bikes", p.SiteName)
+		require.Equal(t, "Light and quiet. Order now.", p.Description)
 		require.Equal(t, "#0c0b19", p.ThemeColor)
 		require.Equal(t, CardLarge, p.CardType)
 		require.Equal(t, "A golden cup", p.ImageAlt)

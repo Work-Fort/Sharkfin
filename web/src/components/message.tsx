@@ -6,6 +6,7 @@ import type {
   CustomEmojiSpan,
   CustomMediaRef,
   Handle,
+  LinkPreview,
   MessageMetadata,
   PromptResponse,
   ChecklistItemState,
@@ -38,6 +39,8 @@ import { MessageAttachments, type RefreshLink } from './attachments';
 import type { AttachmentShares } from '../stores/attachment-shares';
 import type { LiveDesignStore } from '../stores/live-designs';
 import { announcedDesign } from '../lib/live-design';
+import { LinkPreviews } from './link-previews';
+import { hasLinkPreviews } from '../lib/link-previews';
 import { LiveDesignCard } from './live-design-card';
 import { QuestionCard } from './question-card';
 import { SenderAvatar, senderName } from './sender-avatar';
@@ -168,6 +171,12 @@ interface MessageProps {
   metadata?: MessageMetadata;
   /** Drawn in place of the body, which says the same in plain text. */
   serviceCard?: ServiceCard;
+  /** Cards of the links in the body; see Message in the client. */
+  linkPreviews?: LinkPreview[];
+  linkPreviewsPending?: boolean;
+  linkPreviewsRemoved?: boolean;
+  /** Removes the cards for everyone. Offered only on the viewer's own message. */
+  onRemovePreviews?: (messageId: number) => void;
   /** Answers to this question (history or the a2ui.responded push). */
   promptResponses?: PromptResponse[];
   /** The viewer's identity type, to decide who may answer. */
@@ -323,6 +332,8 @@ export function Message(props: MessageProps) {
   const hasFiles = () => listedFiles().length > 0;
   const hasText = () => props.body.trim() !== '' || !hasFiles();
   const alert = createMemo(() => (serviceCard() ? null : parseAlertBody(props.body)));
+  const canRemovePreviews = () =>
+    Boolean(props.onRemovePreviews && props.messageId != null && props.currentUsername && props.from === props.currentUsername && hasLinkPreviews(props));
   const canInteractReactions = () => Boolean(props.canReact && props.messageId != null && props.onToggleReaction);
 
   const renderTimestamp = (extraClass?: string) => {
@@ -781,6 +792,7 @@ export function Message(props: MessageProps) {
             onNavigateDeepLink={props.onNavigateDeepLink}
           />
         </Show>
+        <LinkPreviews previews={props.linkPreviews} pending={props.linkPreviewsPending} removed={props.linkPreviewsRemoved} />
         <Show when={props.unreadableMentions?.length ? props.unreadableMentions : undefined}>
           {(names) => (
             <div class="sf-msg__unreadable" role="status">
@@ -923,6 +935,8 @@ export function Message(props: MessageProps) {
                             props.onShowInfo?.(props.messageId!);
                           } else if (action === 'references') {
                             props.onShowReferences?.(props.messageId!);
+                          } else if (action === 'remove-previews') {
+                            props.onRemovePreviews?.(props.messageId!);
                           }
                         },
                       })}
@@ -940,6 +954,9 @@ export function Message(props: MessageProps) {
                         </Show>
                         <Show when={props.onShowInfo}>
                           <void-menu-item value="info">Message info</void-menu-item>
+                        </Show>
+                        <Show when={canRemovePreviews()}>
+                          <void-menu-item value="remove-previews">Remove preview</void-menu-item>
                         </Show>
                       </void-menu-content>
                     </void-menu>

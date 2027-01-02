@@ -95,7 +95,7 @@ func (w *fakeWeb) RoundTrip(r *http.Request) (*http.Response, error) {
 		rec.WriteHeader(http.StatusNotFound)
 	default:
 		rec.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = rec.WriteString(`<title>Asmongold's $100,000 AI Game Jam</title><meta property="og:site_name" content="AI Game Jam">
+		_, _ = rec.WriteString(`<title>Bolt Bikes: the new city bike</title><meta property="og:site_name" content="Bolt Bikes">
 			<meta name="theme-color" content="#0c0b19"><meta name="twitter:card" content="summary_large_image">
 			<meta property="og:image" content="/og.png"><link rel="icon" href="/cup.svg">`)
 	}
@@ -251,7 +251,7 @@ func TestPreviewHistoryLiveRemoveRace(t *testing.T) {
 		}
 
 		// Pending, then ready.
-		id := s.post("ann", "studio", "look: https://jam.example/gated-1")
+		id := s.post("ann", "studio", "look: https://bikes.example/gated-1")
 		require.Equal(t, previewState{Pending: true}, bob.until("new", id))
 		same(id, previewState{Pending: true})
 		web.open("/gated-1")
@@ -259,8 +259,8 @@ func TestPreviewHistoryLiveRemoveRace(t *testing.T) {
 		require.False(t, ready.Pending)
 		require.Len(t, ready.Previews, 1)
 		p := ready.Previews[0]
-		require.Equal(t, "https://jam.example/gated-1", p.Url)
-		require.Equal(t, "Asmongold's $100,000 AI Game Jam", p.Title)
+		require.Equal(t, "https://bikes.example/gated-1", p.Url)
+		require.Equal(t, "Bolt Bikes: the new city bike", p.Title)
 		require.Equal(t, "large", p.CardType)
 		require.Equal(t, "#0c0b19", p.ThemeColor)
 		require.Equal(t, previewPath(id)+"/0/image", p.ImageUrl)
@@ -271,11 +271,11 @@ func TestPreviewHistoryLiveRemoveRace(t *testing.T) {
 		ann.until("previews", id)
 		ok, out := s.who["bob"].mcp(t)("history", map[string]any{"channel": "studio"})
 		require.True(t, ok, out)
-		require.Contains(t, out, "jam.example/gated-1")
+		require.Contains(t, out, "bikes.example/gated-1")
 		require.NotContains(t, out, "link_previews", "agents get no text of strangers")
 
 		// All links read already: the previews come with the message.
-		hit := s.post("ann", "studio", "again https://jam.example/gated-1")
+		hit := s.post("ann", "studio", "again https://bikes.example/gated-1")
 		got := bob.until("new", hit)
 		require.False(t, got.Pending)
 		require.Len(t, got.Previews, 1)
@@ -284,31 +284,31 @@ func TestPreviewHistoryLiveRemoveRace(t *testing.T) {
 		require.Equal(t, 1, web.count("/gated-1"))
 
 		// Pending, then nothing to show.
-		empty := s.post("ann", "studio", "https://jam.example/gated-empty")
+		empty := s.post("ann", "studio", "https://bikes.example/gated-empty")
 		require.True(t, bob.until("new", empty).Pending)
 		web.open("/gated-empty")
 		require.Equal(t, previewState{}, bob.until("previews", empty))
 		same(empty, previewState{})
 
 		// A page without a preview keeps its place among others.
-		mixed := s.post("ann", "studio", "https://jam.example/x-empty https://jam.example/two")
+		mixed := s.post("ann", "studio", "https://bikes.example/x-empty https://bikes.example/two")
 		got = bob.until("previews", mixed)
 		require.Len(t, got.Previews, 1)
 		require.Equal(t, previewPath(mixed)+"/1/image", got.Previews[0].ImageUrl)
 
 		// Nothing to preview.
-		for _, body := range []string{"plain", "<https://jam.example/no>", "`https://jam.example/no`", "https://chat.example.com/s/abc"} {
+		for _, body := range []string{"plain", "<https://bikes.example/no>", "`https://bikes.example/no`", "https://chat.example.com/s/abc"} {
 			none := s.post("ann", "studio", body)
 			require.Equal(t, previewState{}, bob.until("new", none))
 		}
 		require.Zero(t, web.count("/no"))
 
 		// Removed while the page is read: the result never arrives.
-		late := s.post("ann", "studio", "https://jam.example/gated-late")
+		late := s.post("ann", "studio", "https://bikes.example/gated-late")
 		require.True(t, bob.until("new", late).Pending)
 		s.call("ann", "DELETE", previewPath(late), "", 204)
 		require.Equal(t, previewState{Removed: true}, bob.until("previews", late))
-		waiting := s.post("ann", "studio", "https://jam.example/gated-late") // settles after the same read
+		waiting := s.post("ann", "studio", "https://bikes.example/gated-late") // settles after the same read
 		web.open("/gated-late")
 		require.Len(t, bob.until("previews", waiting).Previews, 1)
 		for range 2 {
@@ -327,7 +327,7 @@ func TestPreviewHistoryLiveRemoveRace(t *testing.T) {
 		// Removed at the very moment that the page arrives.
 		var ids []int64
 		for i := range 8 {
-			ids = append(ids, s.post("ann", "studio", fmt.Sprintf("https://jam.example/gated-race-%d", i)))
+			ids = append(ids, s.post("ann", "studio", fmt.Sprintf("https://bikes.example/gated-race-%d", i)))
 		}
 		var wg sync.WaitGroup
 		codes := make([]int, len(ids))
@@ -336,7 +336,7 @@ func TestPreviewHistoryLiveRemoveRace(t *testing.T) {
 			wg.Go(func() { codes[i], _, _ = s.who["ann"].do("DELETE", previewPath(id), "") })
 		}
 		wg.Wait()
-		last := s.post("ann", "studio", "https://jam.example/last https://jam.example/gated-race-7")
+		last := s.post("ann", "studio", "https://bikes.example/last https://bikes.example/gated-race-7")
 		for bob.until("new", last).Pending {
 			bob.next()
 		}
@@ -383,7 +383,7 @@ func TestPreviewMessageAccessAndSignedMedia(t *testing.T) {
 	// preview posts a link and waits for its preview.
 	preview := func(s *liveDesignServer, who, channel string) int64 {
 		s.t.Helper()
-		id := s.post(who, channel, "https://jam.example/page")
+		id := s.post(who, channel, "https://bikes.example/page")
 		require.Eventually(s.t, func() bool { return len(s.history(who, channel, id).Previews) == 1 }, 10*time.Second, 10*time.Millisecond)
 		return id
 	}
