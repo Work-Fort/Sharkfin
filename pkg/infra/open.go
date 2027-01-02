@@ -15,8 +15,13 @@ import (
 //   - postgres://... or postgresql://...  → PostgreSQL
 //   - Any file path or :memory:           → SQLite
 func Open(dsn string) (domain.Store, error) {
-	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+	if IsPostgres(dsn) {
 		return postgres.Open(dsn)
 	}
 	return sqlite.Open(dsn)
+}
+
+// IsPostgres reports whether Open takes dsn for a PostgreSQL database.
+func IsPostgres(dsn string) bool {
+	return strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://")
 }

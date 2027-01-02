@@ -51,9 +51,26 @@ import (
 type issuer struct {
 	url, audience string
 	key           jwk.Key
+	public        atomic.Value // the jwk.Set it serves
 }
 
 func newIssuer(t *testing.T, audience string) *issuer {
+	t.Helper()
+	i := &issuer{audience: audience}
+	i.rotate(t)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(auth.DiscoveryDoc{Issuer: i.url, AuthorizationEndpoint: i.url + "/authorize", JWKSURI: i.url + "/jwks"})
+	})
+	mux.HandleFunc("GET /jwks", func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(i.public.Load()) })
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	i.url = srv.URL
+	return i
+}
+
+// rotate replaces the signing key.
+func (i *issuer) rotate(t *testing.T) {
 	t.Helper()
 	raw, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
@@ -66,17 +83,8 @@ func newIssuer(t *testing.T, audience string) *issuer {
 	require.NoError(t, private.AddKey(key))
 	public, err := jwk.PublicSetOf(private)
 	require.NoError(t, err)
-
-	i := &issuer{audience: audience, key: key}
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(auth.DiscoveryDoc{Issuer: i.url, AuthorizationEndpoint: i.url + "/authorize", JWKSURI: i.url + "/jwks"})
-	})
-	mux.HandleFunc("GET /jwks", func(w http.ResponseWriter, _ *http.Request) { _ = json.NewEncoder(w).Encode(public) })
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	i.url = srv.URL
-	return i
+	i.key = key
+	i.public.Store(public)
 }
 
 func (i *issuer) token(t *testing.T, username string) string {
@@ -569,19 +577,24 @@ func TestEmbedRefusesBadConfig(t *testing.T) {
 		change func(*embed.Config)
 		want   string
 	}{
-		"no database":      {func(c *embed.Config) { c.DatabaseDSN = " " }, "DatabaseDSN is required"},
-		"no sign-in":       {func(c *embed.Config) { c.OIDC = nil }, "authentication provider"},
-		"OIDC no issuer":   {func(c *embed.Config) { c.OIDC = &auth.OIDCConfig{} }, "no issuer"},
-		"required policy":  {func(c *embed.Config) { c.PolicyFile, c.RequirePolicy = "", true }, "no policy is loaded"},
-		"bad policy":       {func(c *embed.Config) { c.PolicyFile = "/nonexistent/policy" }, "policy"},
-		"local and policy": {func(c *embed.Config) { c.LocalMode = true }, "PolicyFile"},
-		"seed, not local":  {func(c *embed.Config) { c.SeedFile = "seed.json" }, "LocalMode"},
-		"public URL":       {func(c *embed.Config) { c.PublicURL = "chat.example.com" }, "PublicURL"},
-		"media, no store":  {func(c *embed.Config) { c.DataDir, c.Media = "", &daemon.MediaConfig{} }, "Media needs"},
-		"quota, no direct": {func(c *embed.Config) { c.UploadQuota = noQuota{} }, "Quota needs DirectOnly"},
-		"direct to disk":   {func(c *embed.Config) { c.Media = &daemon.MediaConfig{DirectOnly: true} }, "DirectOnly needs"},
-		"relay origin":     {func(c *embed.Config) { c.Push = &daemon.PushConfig{RelayOrigin: "http://push.example.com"} }, "RelayOrigin"},
-		"UI without dist":  {func(c *embed.Config) { c.EmbeddedUI = fstest.MapFS{"index.html": {}} }, "EmbeddedUI"},
+		"no database":       {func(c *embed.Config) { c.DatabaseDSN = " " }, "DatabaseDSN is required"},
+		"no sign-in":        {func(c *embed.Config) { c.OIDC = nil }, "authentication provider"},
+		"OIDC no issuer":    {func(c *embed.Config) { c.OIDC = &auth.OIDCConfig{} }, "no issuer"},
+		"required policy":   {func(c *embed.Config) { c.PolicyFile, c.RequirePolicy = "", true }, "no policy is loaded"},
+		"bad policy":        {func(c *embed.Config) { c.PolicyFile = "/nonexistent/policy" }, "policy"},
+		"local and policy":  {func(c *embed.Config) { c.LocalMode = true }, "PolicyFile"},
+		"seed, not local":   {func(c *embed.Config) { c.SeedFile = "seed.json" }, "LocalMode"},
+		"public URL":        {func(c *embed.Config) { c.PublicURL = "chat.example.com" }, "PublicURL"},
+		"media, no store":   {func(c *embed.Config) { c.DataDir, c.Media = "", &daemon.MediaConfig{} }, "Media needs"},
+		"quota, no direct":  {func(c *embed.Config) { c.UploadQuota = noQuota{} }, "Quota needs DirectOnly"},
+		"direct to disk":    {func(c *embed.Config) { c.Media = &daemon.MediaConfig{DirectOnly: true} }, "DirectOnly needs"},
+		"relay origin":      {func(c *embed.Config) { c.Push = &daemon.PushConfig{RelayOrigin: "http://push.example.com"} }, "RelayOrigin"},
+		"stateless, SQLite": {func(c *embed.Config) { c.Stateless, c.DataDir = true, "" }, "Stateless needs"},
+		"stateless, data":   {func(c *embed.Config) { c.Stateless, c.DatabaseDSN = true, "postgres://db.invalid/x" }, "DataDir"},
+		"stateless, cache": {func(c *embed.Config) {
+			c.Stateless, c.DatabaseDSN, c.DataDir, c.OIDC.CacheFile = true, "postgres://db.invalid/x", "", "/keys.json"
+		}, "CacheFile"},
+		"UI without dist": {func(c *embed.Config) { c.EmbeddedUI = fstest.MapFS{"index.html": {}} }, "EmbeddedUI"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

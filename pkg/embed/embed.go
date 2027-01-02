@@ -47,6 +47,11 @@ type Config struct {
 	// DataDir holds attachments and cached OIDC keys. Without it, keys are not
 	// cached on disk, and attachments are off unless Media has a store.
 	DataDir string
+	// Stateless keeps this module from writing to the host's disk. It needs a
+	// postgres:// DatabaseDSN and takes neither DataDir nor OIDC.CacheFile: sign-in
+	// keys stay in memory, also those of OIDCIssuersFile, and are fetched again at
+	// each start. It implies DirectOnly for Media.
+	Stateless bool
 	// FortID names the Fort in this module's log lines.
 	FortID string
 	// PublicURL is where browsers reach Handler, with the path it is mounted at.
@@ -233,6 +238,16 @@ func (cfg *Config) validate() error {
 	if strings.TrimSpace(cfg.DatabaseDSN) == "" {
 		return errors.New("DatabaseDSN is required")
 	}
+	if cfg.Stateless {
+		switch {
+		case !infra.IsPostgres(cfg.DatabaseDSN):
+			return errors.New("Stateless needs a postgres:// DatabaseDSN")
+		case cfg.DataDir != "":
+			return errors.New("Stateless cannot be combined with DataDir")
+		case cfg.OIDC != nil && cfg.OIDC.CacheFile != "":
+			return errors.New("Stateless cannot be combined with OIDC.CacheFile")
+		}
+	}
 	if cfg.OIDC == nil && !cfg.LocalMode && cfg.OIDCIssuersFile != "" {
 		return errors.New("OIDCIssuersFile requires OIDC")
 	}
@@ -268,7 +283,7 @@ func (cfg *Config) serverConfig(store domain.Store) (daemon.ServerConfig, error)
 		if cfg.DataDir == "" {
 			// The default names would be in the working directory.
 			for i := range extraOIDC {
-				if !filepath.IsAbs(extraOIDC[i].CacheFile) {
+				if cfg.Stateless || !filepath.IsAbs(extraOIDC[i].CacheFile) {
 					extraOIDC[i].CacheFile = ""
 				}
 			}
@@ -388,6 +403,7 @@ func (cfg *Config) mediaConfig() (*daemon.MediaConfig, error) {
 	if cfg.UploadQuota != nil {
 		out.Quota = cfg.UploadQuota
 	}
+	out.DirectOnly = out.DirectOnly || cfg.Stateless
 	if out.Store == nil && !out.Database {
 		if cfg.DataDir == "" {
 			if cfg.Media != nil {
