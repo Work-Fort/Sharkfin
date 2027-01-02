@@ -200,7 +200,7 @@ for (const [view, size] of Object.entries(SIZES)) {
     const { channel, seqs, admin } = await open(page, `comment-${view}`, COMMENTS, size);
     const [short, long] = [page.locator('.sf-service-card').first(), page.locator('.sf-service-card').last()];
     await expect(page.locator('.sf-service-pings')).toHaveCount(0);
-    await expect(short.locator('.sf-mention--self')).toHaveText('@admin');
+    await expect(short.locator('.sf-mention[data-self]')).toHaveText('@admin');
     await expect(short.locator('li')).toHaveCount(2);
     const text = await short.locator('void-prose').evaluate((el) => getComputedStyle(el).fontSize);
     await expect(short.locator('.sf-service-card__title')).toHaveCSS('font-size', text);

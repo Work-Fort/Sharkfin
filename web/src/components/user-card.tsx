@@ -2,14 +2,13 @@
 import { For, Show, createMemo, createSignal, createUniqueId } from 'solid-js';
 import type { JSX } from '@solidjs/web';
 import type { Handle, User, UserMetadata } from '@workfort/sharkfin-client';
-import { formatFullTimestamp, formatLocalizedTimestamp } from '../lib/date';
-import { userPresenceStatus } from '../lib/dm';
-import { presenceLabel, runtimeDetails } from '../lib/user-card';
-import { holdStateLabel, holdTargetOf, isOpenHold } from '../lib/holds';
+import type { IdentityCard, ProfileCardProps } from '@workfort/ui/profile';
+import { isBotType, sharedIdentityType } from '../lib/identity-type';
+import { liveRuntime, runtimeDetails } from '../lib/user-card';
+import { holdTargetOf, isOpenHold } from '../lib/holds';
 import type { HoldStore } from '../stores/holds';
 import { AgentHold } from './agent-hold';
-import { IdentityBadge } from './identity-badge';
-import { SenderAvatar } from './sender-avatar';
+import { SharedProfile } from './shared-profile';
 import { carryHover } from '../lib/carry-hover';
 import { domEvent, voidEvents } from '../lib/void-events';
 
@@ -24,18 +23,26 @@ interface UserCardProps {
   agentControl?: HoldStore;
   /** The message this card is on, which a hold refers to. */
   messageId?: number;
-  /** The card is for someone mentioned in a message, not for its sender. */
-  mentioned?: boolean;
-  /** Role handle this user was mentioned by. */
-  heldHandle?: string;
 }
 
-/** Identity, live presence, and the model and runtime behind a message. */
-export function UserCard(props: UserCardProps) {
-  const type = () => {
-    const t = props.type ?? props.user?.type;
-    return t === 'id-token' ? 'user' : t;
+/** What the shared card shows about someone. Only a service has a picture of its own. */
+function identityCard(username: string, type: string | undefined, user: User | undefined, more: Partial<IdentityCard> = {}): ProfileCardProps {
+  // Who they are now: an admin can change the type, and presence has different words for each.
+  const current = user?.type || type;
+  if (!current && !user) return { kind: 'unknown', name: username };
+  return {
+    type: sharedIdentityType(current),
+    username,
+    avatarUrl: isBotType(current) ? user?.avatarUrl : undefined,
+    presence: user && { online: user.online, state: user.state },
+    workItem: user?.workItem,
+    lastSeen: user?.lastSeen,
+    ...more,
   };
+}
+
+/** The shared card of a message's sender, with what only Chat knows: the hold, and the model and runtime behind the message. */
+export function UserCard(props: UserCardProps) {
   // Only what the message itself recorded: workers share a username, so it cannot tell which one to hold.
   const holdTarget = () => (props.agentControl?.visible() && props.messageId != null ? holdTargetOf(props.recordedMetadata) : undefined);
   const openHold = () => {
@@ -43,41 +50,17 @@ export function UserCard(props: UserCardProps) {
     const hold = target && props.agentControl?.view(target)?.hold;
     return hold && isOpenHold(hold) ? hold : undefined;
   };
+  const card = () => {
+    const user = props.user;
+    return identityCard(props.username, props.type, user, {
+      presence: user && { online: user.online, state: user.state, holdState: openHold()?.state },
+    });
+  };
   const details = createMemo(() => runtimeDetails(props.recordedMetadata, props.user?.metadata));
 
   return (
     <div class="sf-user-card">
-      <div class="sf-user-card__head">
-        <SenderAvatar size="sm" username={props.username} type={type()} user={props.user} aria-hidden="true" />
-        <span class="sf-user-card__name">{props.username}</span>
-        <IdentityBadge type={type()} showUsers />
-      </div>
-      <Show when={props.heldHandle}>
-        {(slug) => <div class="sf-user-card__handle sf-muted">Holds @{slug()}</div>}
-      </Show>
-      <Show when={props.user}>
-        {(user) => (
-          <div class="sf-user-card__presence">
-            <div class="sf-user-card__status">
-              <void-status-dot status={openHold() ? 'away' : userPresenceStatus(user())} aria-hidden="true" />
-              <span>{openHold() ? holdStateLabel(openHold()!.state) : presenceLabel(user())}</span>
-              <Show when={user().workItem}>
-                <span class="sf-user-card__work-item">{user().workItem}</span>
-              </Show>
-            </div>
-            <Show when={formatLocalizedTimestamp(user().lastSeen ?? '')}>
-              {(seen) => (
-                <div class="sf-muted">
-                  Last seen{' '}
-                  <time datetime={user().lastSeen} title={formatFullTimestamp(user().lastSeen!)}>
-                    {seen()}
-                  </time>
-                </div>
-              )}
-            </Show>
-          </div>
-        )}
-      </Show>
+      <SharedProfile card={card()} />
       <Show when={holdTarget()} keyed>
         {(target) => <AgentHold control={props.agentControl!} target={target} messageId={props.messageId!} username={props.username} />}
       </Show>
@@ -85,11 +68,7 @@ export function UserCard(props: UserCardProps) {
         {(d) => (
           <div class="sf-user-card__runtime" data-source={d().source}>
             <div class="sf-muted">
-              {d().source === 'message'
-                ? 'When this message was sent'
-                : props.mentioned
-                  ? 'Current'
-                  : 'Current, not recorded for this message'}
+              {d().source === 'message' ? 'When this message was sent' : 'Current, not recorded for this message'}
             </div>
             <dl class="sf-user-card__rows">
               <For each={d().rows}>
@@ -183,29 +162,19 @@ interface MentionHoverCardProps extends HoverCardProps {
   usersByName?: ReadonlyMap<string, User>;
 }
 
-/** The card of a mentioned user, or of the current holder of a mentioned role handle. */
+/** The shared card of a mentioned user, or of the current holder of a mentioned role handle. */
 export function MentionHoverCard(props: MentionHoverCardProps) {
-  const username = () => (props.handle ? props.handle.holder : props.name);
+  const card = (): ProfileCardProps => {
+    const username = props.handle ? props.handle.holder : props.name;
+    if (!username) return { kind: 'unheld', handle: props.name };
+    const user = props.usersByName?.get(username);
+    return identityCard(username, undefined, user, { heldHandle: props.handle?.slug, live: liveRuntime(user?.metadata) });
+  };
   return (
     <HoverCard trigger={props.trigger} ready={props.ready}>
-      <Show
-        when={username()}
-        fallback={
-          <div class="sf-user-card">
-            <span class="sf-user-card__name">@{props.name}</span>
-            <div class="sf-muted">Nobody holds this role right now</div>
-          </div>
-        }
-      >
-        {(name) => (
-          <UserCard
-            username={name()}
-            user={props.usersByName?.get(name())}
-            mentioned
-            heldHandle={props.handle?.slug}
-          />
-        )}
-      </Show>
+      <div class="sf-user-card">
+        <SharedProfile card={card()} />
+      </div>
     </HoverCard>
   );
 }

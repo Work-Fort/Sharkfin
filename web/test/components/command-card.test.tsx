@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from '@solidjs/web';
+import { syncHostTime } from '../helpers';
 import { CommandCard, CommandCardRow } from '../../src/components/command-card';
 import { Message } from '../../src/components/message';
-import { formatLocalizedTimestamp, syncHostHourCycle, syncHostTimeZone } from '../../src/lib/date';
+import { formatLocalizedTimestamp } from '../../src/lib/date';
 import { createSignal, flush } from 'solid-js';
 import {
   buildCommandCardMetadata,
@@ -57,15 +58,13 @@ describe('CommandCard /quotas', () => {
     vi.useRealTimers();
     delete (window as any).__WORKFORT_TIME_ZONE__;
     delete (window as any).__WORKFORT_HOUR_CYCLE__;
-    syncHostTimeZone();
-    syncHostHourCycle();
+    syncHostTime();
   });
 
   it("shows Allot's Antigravity windows by full name, with when each resets in local time", () => {
     (window as any).__WORKFORT_TIME_ZONE__ = 'America/Edmonton';
     (window as any).__WORKFORT_HOUR_CYCLE__ = 'h12';
-    syncHostTimeZone();
-    syncHostHourCycle();
+    syncHostTime();
     // In June, Edmonton is UTC-6 both before and after its 2026 rule change, whatever zone data Node has.
     const JUNE = Date.UTC(2026, 5, 18, 10, 0);
     vi.setSystemTime(JUNE);
@@ -104,7 +103,7 @@ describe('CommandCard /quotas', () => {
     expect(texts('.sf-meters__resets')[3]).toBe('Reset 4:04 AM');
 
     (window as any).__WORKFORT_HOUR_CYCLE__ = 'h23';
-    syncHostHourCycle();
+    syncHostTime();
     expect(texts('.sf-meters__resets')[3]).toBe('Reset 04:04');
     expect((el.querySelectorAll('.sf-meters__resets')[1] as HTMLElement).title).toContain('03:00');
   });

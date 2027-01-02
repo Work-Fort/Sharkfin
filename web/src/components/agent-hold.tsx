@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 import { Show, onSettled } from 'solid-js';
 import type { Hold } from '@workfort/sharkfin-client';
+import { holdStateLabel } from '@workfort/ui/profile';
 import { formatFullTimestamp, formatLocalizedTimestamp } from '../lib/date';
-import { describeActor, describeDelivery, holdStateLabel, isOpenHold } from '../lib/holds';
+import { describeActor, describeDelivery, isOpenHold } from '../lib/holds';
 import { voidEvents } from '../lib/void-events';
 import type { HoldStore } from '../stores/holds';
 

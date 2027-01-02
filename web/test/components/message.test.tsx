@@ -2,13 +2,13 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createSignal, flush } from 'solid-js';
 import { render } from '@solidjs/web';
+import { syncHostTime } from '../helpers';
 import { Message } from '../../src/components/message';
 import {
   formatFullTimestamp,
   formatLocalizedTimestamp,
   formatTime,
   formatTimestampTooltip,
-  syncHostHourCycle,
 } from '../../src/lib/date';
 
 function renderInto(component: () => any) {
@@ -250,8 +250,8 @@ describe('Message', () => {
       />
     ));
     expect(selfEl.querySelector('.sf-msg--mentioned')).toBeTruthy();
-    expect(selfEl.querySelector('.sf-mention--self')?.textContent).toBe('@kazw');
-    expect(selfEl.querySelectorAll('.sf-mention--self').length).toBe(1);
+    expect(selfEl.querySelector('.sf-mention[data-self]')?.textContent).toBe('@kazw');
+    expect(selfEl.querySelectorAll('.sf-mention[data-self]').length).toBe(1);
 
     const otherEl = renderInto(() => (
       <Message
@@ -264,7 +264,7 @@ describe('Message', () => {
       />
     ));
     expect(otherEl.querySelector('.sf-msg--mentioned')).toBeFalsy();
-    expect(otherEl.querySelector('.sf-mention--self')).toBeFalsy();
+    expect(otherEl.querySelector('.sf-mention[data-self]')).toBeFalsy();
   });
 
   it('updates @self highlighting when currentUsername resolves after render', () => {
@@ -279,12 +279,12 @@ describe('Message', () => {
         knownUsers={new Set(['kazw', 'bob'])}
       />
     ));
-    expect(el.querySelector('.sf-mention--self')).toBeFalsy();
+    expect(el.querySelector('.sf-mention[data-self]')).toBeFalsy();
     expect(el.querySelector('.sf-msg--mentioned')).toBeFalsy();
 
     setMe('kazw');
     flush();
-    expect(el.querySelector('.sf-mention--self')?.textContent).toBe('@kazw');
+    expect(el.querySelector('.sf-mention[data-self]')?.textContent).toBe('@kazw');
     expect(el.querySelector('.sf-msg--mentioned')).toBeTruthy();
   });
 
@@ -300,7 +300,7 @@ describe('Message', () => {
       />
     ));
     expect(el.querySelector('.sf-msg--mentioned')).toBeTruthy();
-    const selfPills = el.querySelectorAll('.sf-mention.sf-mention--self');
+    const selfPills = el.querySelectorAll('.sf-mention[data-self]');
     expect(selfPills).toHaveLength(1);
     expect(selfPills[0].textContent).toBe('@all');
     expect(el.querySelector('void-prose code')?.textContent).toBe('@all');
@@ -706,9 +706,9 @@ describe('Message', () => {
     const pills = Array.from(el.querySelectorAll('.sf-mention')) as HTMLElement[];
     expect(pills).toHaveLength(2);
     expect(pills[0].textContent).toBe('@sharkfin');
-    expect(pills[0].classList.contains('sf-mention--self')).toBe(true);
+    expect(pills[0].hasAttribute('data-self')).toBe(true);
     expect(pills[1].textContent).toBe('@hive');
-    expect(pills[1].classList.contains('sf-mention--self')).toBe(false);
+    expect(pills[1].hasAttribute('data-self')).toBe(false);
     // The card says who holds a handle.
     expect(el.querySelector('.sf-mention[title]')).toBeNull();
   });
@@ -727,17 +727,17 @@ describe('Message', () => {
       />
     ));
     const pill = () => el.querySelector('.sf-mention') as HTMLElement;
-    expect(pill().classList.contains('sf-mention--self')).toBe(false);
+    expect(pill().hasAttribute('data-self')).toBe(false);
 
     // Late load: handle held by the current user.
     setHandles(new Map([['sharkfin', { slug: 'sharkfin', mode: 'exclusive', holder: 'agent-sharkfin-claude', holderOnline: true }]]));
     flush();
-    expect(pill().classList.contains('sf-mention--self')).toBe(true);
+    expect(pill().hasAttribute('data-self')).toBe(true);
 
     // Live handle.changed: holder moves to someone else.
     setHandles(new Map([['sharkfin', { slug: 'sharkfin', mode: 'exclusive', holder: 'agent-sharkfin-antigravity', holderOnline: false }]]));
     flush();
-    expect(pill().classList.contains('sf-mention--self')).toBe(false);
+    expect(pill().hasAttribute('data-self')).toBe(false);
   });
 
   it('hides reaction pickers and disables reaction pills in read-only mode', () => {
@@ -785,11 +785,11 @@ describe('Message inline timestamps', () => {
     const el = renderBody(`at ${iso}`);
     for (const hc of ['h23', 'h12'] as const) {
       document.documentElement.dataset.hourCycle = hc;
-      syncHostHourCycle();
+      syncHostTime();
       expect(el.querySelector('time.sf-timestamp')?.textContent).toBe(formatLocalizedTimestamp(iso, undefined, hc));
     }
     delete document.documentElement.dataset.hourCycle;
-    syncHostHourCycle();
+    syncHostTime();
   });
 
   it('leaves code, URLs and bare dates as written', () => {
@@ -826,10 +826,10 @@ describe('Message inline timestamps', () => {
     for (const mentions of [undefined, ['bob']]) {
       const el = render(mentions);
       expect(el.querySelector('.sf-msg--mentioned')).toBeFalsy();
-      expect(el.querySelector('.sf-mention--self')).toBeFalsy();
+      expect(el.querySelector('.sf-mention[data-self]')).toBeFalsy();
     }
     const listed = render(['sharkfin']);
-    expect([...listed.querySelectorAll('.sf-mention--self')].map((e) => e.textContent)).toEqual(['@sharkfin']);
+    expect([...listed.querySelectorAll('.sf-mention[data-self]')].map((e) => e.textContent)).toEqual(['@sharkfin']);
     expect(render(['kazw']).querySelector('.sf-msg--mentioned')).toBeTruthy();
   });
 });
@@ -848,7 +848,7 @@ describe('Message scoped package paths', () => {
       <Message from="alice" body="update @kazw/auth, @kazw" sentAt="2026-03-15T09:14:00Z" currentUsername="kazw" />
     ));
     expect(el.querySelectorAll('.sf-mention').length).toBe(1);
-    expect(el.querySelector('.sf-mention--self')?.textContent).toBe('@kazw');
+    expect(el.querySelector('.sf-mention[data-self]')?.textContent).toBe('@kazw');
     expect(el.querySelector('.sf-msg--mentioned')).toBeTruthy();
   });
 });

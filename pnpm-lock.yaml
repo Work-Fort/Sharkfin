@@ -56,6 +56,9 @@ importers:
       '@workfort/sharkfin-client':
         specifier: workspace:*
         version: link:../client/ts
+      '@workfort/ui':
+        specifier: 0.82.1
+        version: 0.82.1(@solidjs/web@2.0.6(solid-js@2.0.6))(@voidable/theme@0.95.0)(@voidable/ui@0.95.0(@solidjs/web@2.0.6(solid-js@2.0.6))(lit@3.3.3)(solid-js@2.0.6))(lit@3.3.3)(solid-js@2.0.6)
       dompurify:
         specifier: ^3.5.3
         version: 3.5.3
@@ -1133,8 +1136,20 @@ packages:
       vue:
         optional: true
 
+  '@workfort/proto@0.203.0':
+    resolution: {integrity: sha512-KrL3dyvFnmCpzpe57qKXlJIaX1lEyPikHvYrHb5yyrK26KIv1Eh4c/RzRIvSdJbvOHsOiOBWMxcbiy40Rs/cDQ==}
+
   '@workfort/proto@0.219.0':
     resolution: {integrity: sha512-iDj7Nhon9MQTy7JhwUDU5PWXLmsEhDys+2sPP4yT3eEv5zsbSdYJBVBDj2Eisjgs7sSBoNMxXIO5OlOr1E3muA==}
+
+  '@workfort/ui@0.82.1':
+    resolution: {integrity: sha512-N9ptibdV8PWA+AulcHWb36q5y6jth53yznYAfav2ouzBcj9VDzXaazc0i/h875gCTXYa5pPbq5Ox70jyXptlTw==}
+    peerDependencies:
+      '@solidjs/web': ^2.0.5
+      '@voidable/theme': '>=0.79.0 <1.0.0'
+      '@voidable/ui': '>=0.79.0 <1.0.0'
+      lit: ^3.3.0
+      solid-js: ^2.0.5
 
   '@xmldom/xmldom@0.8.15':
     resolution: {integrity: sha512-/5NV/vDALVFDXgLmfsy9TRCBlKwO2LNBFzpzvb9iIj+jR+eSc6DLYYvVOdivT/jm7MtU6TebYuRmzEOI7w40UA==}
@@ -2835,9 +2850,23 @@ snapshots:
       '@solidjs/web': 2.0.6(solid-js@2.0.6)
       solid-js: 2.0.6
 
+  '@workfort/proto@0.203.0':
+    dependencies:
+      '@bufbuild/protobuf': 2.17.0
+
   '@workfort/proto@0.219.0':
     dependencies:
       '@bufbuild/protobuf': 2.17.0
+
+  '@workfort/ui@0.82.1(@solidjs/web@2.0.6(solid-js@2.0.6))(@voidable/theme@0.95.0)(@voidable/ui@0.95.0(@solidjs/web@2.0.6(solid-js@2.0.6))(lit@3.3.3)(solid-js@2.0.6))(lit@3.3.3)(solid-js@2.0.6)':
+    dependencies:
+      '@bufbuild/protobuf': 2.17.0
+      '@solidjs/web': 2.0.6(solid-js@2.0.6)
+      '@voidable/theme': 0.95.0
+      '@voidable/ui': 0.95.0(@solidjs/web@2.0.6(solid-js@2.0.6))(lit@3.3.3)(solid-js@2.0.6)
+      '@workfort/proto': 0.203.0
+      lit: 3.3.3
+      solid-js: 2.0.6
 
   '@xmldom/xmldom@0.8.15': {}
 

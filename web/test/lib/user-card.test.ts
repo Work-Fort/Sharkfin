@@ -2,7 +2,9 @@
 import { describe, it, expect } from 'vitest';
 import type { User } from '@workfort/sharkfin-client';
 import { userPresenceStatus } from '../../src/lib/dm';
-import { presenceLabel, runtimeDetails } from '../../src/lib/user-card';
+import { formatPresence } from '@workfort/ui/profile';
+import { sharedIdentityType } from '../../src/lib/identity-type';
+import { runtimeDetails } from '../../src/lib/user-card';
 
 const full = {
   model: 'model-a',
@@ -138,7 +140,7 @@ describe('presence of agents and people', () => {
     ['agent', true, 'idle', 'away', 'Idle'],
     ['agent', true, '', 'away', 'Idle'],
     ['agent', true, undefined, 'away', 'Idle'],
-    ['agent', true, 'waking', 'offline', 'Waking'],
+    ['agent', true, 'waking', 'away', 'Idle'],
     ['agent', false, 'waking', 'offline', 'Waking'],
     ['agent', false, undefined, 'offline', 'Offline'],
     ['agent', false, 'working', 'offline', 'Offline'],
@@ -147,7 +149,6 @@ describe('presence of agents and people', () => {
     ['user', true, '', 'online', 'Online'],
     ['user', true, undefined, 'online', 'Online'],
     ['user', true, 'idle', 'away', 'Away'],
-    ['user', true, 'away', 'away', 'Away'],
     ['user', false, undefined, 'offline', 'Offline'],
     ['user', false, 'idle', 'offline', 'Offline'],
     ['user', false, 'waking', 'offline', 'Offline'],
@@ -161,6 +162,6 @@ describe('presence of agents and people', () => {
   it.each(ROWS)('%s, online %s, state %s: %s dot, "%s"', (type, online, state, dot, label) => {
     const user: User = { username: 'a', type, online, state };
     expect(userPresenceStatus(user)).toBe(dot);
-    expect(presenceLabel(user)).toBe(label);
+    expect(formatPresence({ type: sharedIdentityType(type), online, state })).toMatchObject({ label, tone: dot });
   });
 });

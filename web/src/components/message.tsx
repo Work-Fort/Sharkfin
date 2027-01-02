@@ -56,6 +56,7 @@ import { parseQuestion, questionMediaIds, type AnswerInput, type AnswerOutcome }
 import { IdentityBadge } from './identity-badge';
 import { MarkdownContent } from './markdown-content';
 import { renderEntityCode, renderEntityText } from './entity-pill';
+import { MENTION_CLASS } from './shared-profile';
 import { MentionHoverCard, UserHoverCard } from './user-card';
 import type { HoldStore } from '../stores/holds';
 
@@ -456,7 +457,8 @@ export function Message(props: MessageProps) {
               !BROADCAST_MENTIONS.has(seg.value.toLowerCase()) && (isUser() || Boolean(handle()));
             const pill = (card?: { describedBy: () => string | undefined }) => (
               <span
-                class={isSelf() ? 'sf-mention sf-mention--self' : 'sf-mention'}
+                class={MENTION_CLASS}
+                data-self={isSelf() ? '' : undefined}
                 tabindex={card ? 0 : undefined}
                 aria-describedby={card?.describedBy()}
               >

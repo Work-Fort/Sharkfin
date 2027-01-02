@@ -270,7 +270,7 @@ for (const [where, mount] of Object.entries(mounts)) {
       await expect(badges).toHaveCount(0);
       await expect(page.locator('.sf-unread-divider')).toBeVisible();
       await expect(message(page, 'have a look')).toHaveClass(/sf-msg--mentioned/);
-      await expect(message(page, 'have a look').locator('.sf-mention--self')).toHaveText(`@${reader()}`);
+      await expect(message(page, 'have a look').locator('.sf-mention[data-self]')).toHaveText(`@${reader()}`);
       if (where === 'on its own page') await expect(page).not.toHaveTitle(/^\(/);
 
       // A message in the open channel counts for nothing.

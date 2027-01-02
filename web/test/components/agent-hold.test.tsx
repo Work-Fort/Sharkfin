@@ -120,7 +120,7 @@ describe('hold state on the card', () => {
       client._emit('hold.changed', hold({ state }));
       expect(card.querySelector('.sf-hold__state')?.textContent).toBe(label);
       // The presence pill follows an open hold and goes back to presence after it.
-      expect(card.querySelector('.sf-user-card__status')?.textContent).toContain(state === 'released' ? 'Working' : label);
+      expect(card.querySelector('.wf-profile-status')?.textContent).toContain(state === 'released' ? 'Working' : label);
       if (state === 'paused_unconfirmed') expect(card.textContent).not.toContain('Stopped');
     });
   }

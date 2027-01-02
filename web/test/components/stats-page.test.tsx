@@ -2,13 +2,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render } from '@solidjs/web';
 import type { MessageStats } from '@workfort/sharkfin-client';
-import { flushPromises } from '../helpers';
+import { flushPromises, syncHostTime } from '../helpers';
 
 const h = vi.hoisted(() => ({ messageStats: vi.fn() }));
 vi.mock('../../src/client', () => ({ getClient: () => ({ messageStats: h.messageStats }) }));
 
 import { StatsPage } from '../../src/components/stats-page';
-import { formatCalendarDate, syncHostHourCycle, syncHostTimeZone } from '../../src/lib/date';
+import { formatCalendarDate } from '../../src/lib/date';
 
 function stats(days = 30, over: Partial<MessageStats> = {}): MessageStats {
   return {
@@ -44,8 +44,7 @@ afterEach(() => {
   h.messageStats.mockReset();
   delete win.__WORKFORT_HOUR_CYCLE__;
   delete win.__WORKFORT_TIME_ZONE__;
-  syncHostHourCycle();
-  syncHostTimeZone();
+  syncHostTime();
 });
 
 async function mount(onSelectChannel = vi.fn()) {
@@ -120,11 +119,11 @@ describe('StatsPage', () => {
   it("writes the hours in the host's 12 or 24-hour format", async () => {
     h.messageStats.mockResolvedValue(stats());
     win.__WORKFORT_HOUR_CYCLE__ = 'h23';
-    syncHostHourCycle();
+    syncHostTime();
     await mount();
     expect(chart('Messages per hour').labels[15]).toBe('15:00');
     win.__WORKFORT_HOUR_CYCLE__ = 'h12';
-    syncHostHourCycle();
+    syncHostTime();
     await flushPromises();
     expect(chart('Messages per hour').labels[15]).toMatch(/^3\sPM$/);
   });
@@ -141,7 +140,7 @@ describe('StatsPage', () => {
 
   it("asks for the chosen range in the viewer's time zone, and ignores a late answer for another range", async () => {
     win.__WORKFORT_TIME_ZONE__ = 'Asia/Tokyo';
-    syncHostTimeZone();
+    syncHostTime();
     h.messageStats.mockResolvedValueOnce(stats());
     await mount();
     expect(h.messageStats).toHaveBeenLastCalledWith({ days: 30, timeZone: 'Asia/Tokyo' });
