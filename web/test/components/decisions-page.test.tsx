@@ -54,26 +54,36 @@ describe('DecisionsPage', () => {
   it('shows where a card is, and jumps to it', () => {
     const { container, button, onNavigateDeepLink } = show({ items: () => [decision] });
     expect(container.querySelector('h2')!.textContent).toBe('Decisions');
-    const link = container.querySelector<HTMLAnchorElement>('.sf-decisions__channel')!;
-    expect(link.textContent).toBe('#dev');
-    link.click();
-    expect(onNavigateDeepLink).toHaveBeenLastCalledWith({ channel: 'dev' });
+    // Inside the card, at its top.
+    const sender = container.querySelector('.sf-question > .sf-card-sender')!;
+    expect(sender.querySelector('.sf-card-sender__name')!.textContent).toBe('bot');
+    expect(sender.querySelector('.sf-card-sender__place')!.textContent).toBe('#dev');
+    expect(sender.querySelector('time')!.getAttribute('datetime')).toBe('2026-12-14T10:00:00Z');
     click(button('View in channel')!);
     expect(onNavigateDeepLink).toHaveBeenLastCalledWith({ channel: 'dev', seq: 4 });
     expect(container.querySelector('.sf-question')).not.toBeNull();
   });
 
-  it('shows which service sent a card, and nothing for other senders', () => {
+  it('shows a service by its name and icon with a badge, and others without one', () => {
     const from = (fromType: string) => ({ items: () => [{ ...decision, message: { ...decision.message, from: 'service-x', fromType } }] });
     const user = { username: 'service-x', displayName: 'App X', online: true, type: 'service', avatarUrl: '/a/x' };
     const { container } = show(from('service'), { usersByName: new Map([['service-x', user]]) });
-    const sender = container.querySelector('.sf-decisions__sender')!;
-    expect(sender.querySelector('.sf-decisions__sender-name')!.textContent).toBe('App X');
+    const sender = container.querySelector('.sf-card-sender')!;
+    expect(sender.querySelector('.sf-card-sender__name')!.textContent).toBe('App X');
     expect(sender.querySelector('void-badge')!.textContent).toBe('bot');
     const avatar = sender.querySelector('void-avatar') as HTMLElement & { src?: string };
     expect(avatar.src ?? avatar.getAttribute('src')).toBe('/a/x');
     cleanup();
-    expect(show(from('agent')).container.querySelector('.sf-decisions__sender')).toBeNull();
+    const agent = show(from('agent')).container.querySelector('.sf-card-sender')!;
+    expect(agent.querySelector('.sf-card-sender__name')!.textContent).toBe('service-x');
+    expect(agent.querySelector('void-badge')).toBeNull();
+  });
+
+  it('stands above a card that has a header of its own', () => {
+    const own = { ...metadata, a2ui_prompt: { ...metadata.a2ui_prompt, header: { title: 'The work' } } };
+    const { container } = show({ items: () => [{ ...decision, message: { ...decision.message, metadata: own } }] });
+    expect(container.querySelectorAll('.sf-card-sender')).toHaveLength(1);
+    expect(container.querySelector('.sf-decisions__body > .sf-card-sender')).not.toBeNull();
   });
 
   it('has a text for no cards in each tab', () => {

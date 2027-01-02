@@ -205,7 +205,7 @@ test('approves with a note in Chat, and folds to what it led to', async ({ page 
   await expect(c).toHaveAttribute('data-question-state', 'answered');
   const answer = (await answerOf(channel, q.id))!;
   expect(answer).toMatchObject({ choices: ['A'], note: 'Nice' });
-  await expect(c.locator('.sf-decision__outcome')).toContainText(': Approve');
+  await expect(c.locator('.sf-decision__outcome')).toContainText('You answered Approve');
 
   // The service moves its work, and says so: the card changes while it is on screen.
   expect((await outcome(q.id, answer.id)).ok).toBe(true);

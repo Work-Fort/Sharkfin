@@ -3,17 +3,13 @@ import { For, Show, createEffect, createMemo, createSignal, onSettled, untrack }
 import type { Channel, DM, DecisionItem, DecisionsScope, User } from '@workfort/sharkfin-client';
 import { watchBottomList } from '../lib/bottom-list';
 import { channelLabelOf } from '../lib/channel-tree';
-import { formatLocalizedTimestamp, formatTimestampForSpeech, formatTimestampTooltip } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
-import { navUrl } from '../lib/nav-history';
 import { parseQuestion, questionMediaIds } from '../lib/question';
-import { isBotType } from '../lib/identity-type';
 import { voidEvents } from '../lib/void-events';
 import type { DecisionsStore } from '../stores/decisions';
 import { MessageAttachments, type RefreshLink } from './attachments';
-import { IdentityBadge } from './identity-badge';
+import { CardSender } from './card-parts';
 import { QuestionCard } from './question-card';
-import { SenderAvatar, senderName } from './sender-avatar';
 
 interface DecisionsPageProps {
   store: DecisionsStore;
@@ -93,37 +89,15 @@ export function DecisionsPage(props: DecisionsPageProps) {
       channel: message().channel,
       ...(message().seq != null ? { seq: message().seq } : { messageId: message().id }),
     });
-    return (
-      <div
-        class="sf-decisions__item"
-        role="listitem"
-        data-message-id={message().id}
-        data-leaving={props.store.leaving().has(message().id!) ? 'true' : undefined}
-        inert={props.store.leaving().has(message().id!) || undefined}
-      >
-        <div class="sf-decisions__body">
-          <div class="sf-decisions__context">
-            <a
-              class="sf-decisions__channel"
-              href={navUrl({ view: 'channel', channel: message().channel }, window.location)}
-              onClick={(e) => {
-                // Leave "open in a new tab" to the browser.
-                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                e.preventDefault();
-                props.onNavigateDeepLink({ channel: message().channel });
-              }}
-            >
-              {label(p.decision)}
-            </a>
-            <time
-              class="sf-muted"
-              datetime={message().sentAt}
-              title={formatTimestampTooltip(message().sentAt)}
-              aria-label={formatTimestampForSpeech(message().sentAt)}
-            >
-              {formatLocalizedTimestamp(message().sentAt)}
-            </time>
-            <void-spacer />
+    const From = () => (
+      <CardSender
+        username={sender().name}
+        type={sender().type}
+        user={sender().user}
+        place={label(p.decision)}
+        sentAt={message().sentAt}
+        actions={
+          <>
             <void-button
               size="sm"
               variant="outline"
@@ -141,13 +115,22 @@ export function DecisionsPage(props: DecisionsPageProps) {
                 Withdraw
               </void-button>
             </Show>
-          </div>
-          <Show when={isBotType(sender().type)}>
-            <div class="sf-decisions__sender">
-              <SenderAvatar username={sender().name} type={sender().type} user={sender().user} size="sm" aria-hidden="true" />
-              <span class="sf-decisions__sender-name">{senderName(sender().name, sender().type, sender().user)}</span>
-              <IdentityBadge type={sender().type} />
-            </div>
+          </>
+        }
+      />
+    );
+    return (
+      <div
+        class="sf-decisions__item"
+        role="listitem"
+        data-message-id={message().id}
+        data-leaving={props.store.leaving().has(message().id!) ? 'true' : undefined}
+        inert={props.store.leaving().has(message().id!) || undefined}
+      >
+        <div class="sf-decisions__body">
+          {/* A card with a header of its own says there what it is about: who sent it stands above it. */}
+          <Show when={!prompt() || prompt()!.header}>
+            <From />
           </Show>
           <Show when={withdrawFailed()}>
             <div class="sf-decisions__notice" role="alert">Could not withdraw decision.</div>
@@ -156,6 +139,7 @@ export function DecisionsPage(props: DecisionsPageProps) {
             {(q) => (
               <QuestionCard
                 messageId={message().id}
+                header={q().header ? undefined : <From />}
                 prompt={q()}
                 responses={message().promptResponses}
                 checklistState={message().checklistState}

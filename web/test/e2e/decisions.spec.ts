@@ -257,7 +257,8 @@ for (const host of ['standalone', 'scope'] as const) {
       await expect(items(page).last()).toContainText(next);
       await expect(item(page, next)).toBeInViewport({ ratio: 1 });
       await expect.poll(() => fromBottom(page)).toBe(0);
-      expect(await under(page)).toBe(room);
+      // Scope's rem is 14px, so a card's height can end in a fraction: the rounded room may differ by one.
+      expect(Math.abs((await under(page)) - room)).toBeLessThanOrEqual(1);
     }
     await expect(badge(page)).toHaveText('57');
 
@@ -634,10 +635,14 @@ for (const host of ['standalone', 'scope'] as const) {
       for (const img of await pictures.all()) await imageLoaded(img);
       for (const [vp, size] of Object.entries(VIEWPORTS)) {
         await page.setViewportSize(size);
-        // 88 and 72 px where the root font is 16 px; the Scope host's is smaller.
-        const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
-        const side = (vp === 'phone' ? 4.5 : 5.5) * rem;
-        await expect.poll(async () => (await small.first().boundingBox())!.width).toBeCloseTo(side, 0);
+        // The three share the card's width with the large one, and each shows whole.
+        await expect
+          .poll(async () => {
+            const [l, a, z] = [(await pictures.first().boundingBox())!, (await small.first().boundingBox())!, (await small.last().boundingBox())!];
+            return Math.max(Math.abs(a.x - l.x), Math.abs(z.x + z.width - l.x - l.width));
+          })
+          .toBeLessThan(1.5);
+        for (const img of await small.all()) await expect(img).toHaveCSS('object-fit', 'contain');
         const outer = (await question.boundingBox())!;
         const first = (await pictures.first().boundingBox())!;
         expect(first.width).toBeGreaterThan(outer.width * 0.8);
@@ -647,7 +652,7 @@ for (const host of ['standalone', 'scope'] as const) {
         for (const img of await small.all()) {
           const box = (await img.boundingBox())!;
           expect(box.y).toBeCloseTo(top, 0);
-          expect(box.height).toBeCloseTo(side, 0);
+          expect(box.width / box.height).toBeCloseTo(3 / 2, 1);
           expect(box.x + box.width).toBeLessThanOrEqual(outer.x + outer.width);
           expect(box.y + box.height).toBeLessThanOrEqual(option.y);
         }

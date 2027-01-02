@@ -35,7 +35,7 @@ export const ATTACHMENT_SCHEME = 'sharkfin-attachment:';
 export interface AnswerInput {
   choices?: string[];
   otherText?: string;
-  /** Goes with the chosen option; never the free text answer. */
+  /** Goes with the chosen option, such as text left in the free text field; never an answer by itself. */
   note?: string;
 }
 
@@ -76,7 +76,10 @@ export const takesNote = (o: PromptOption): boolean => Boolean(o.allowNote || o.
 
 /** Whether a question is drawn as the structured decision card. */
 export function isDecisionCard(prompt: Prompt): boolean {
-  return prompt.kind === 'question' && Boolean(prompt.header || prompt.steps?.length || prompt.options.some(takesNote));
+  return (
+    prompt.kind === 'question' &&
+    Boolean(prompt.header || prompt.steps?.length || prompt.options.some((o) => o.requiresNote || (o.allowNote && !prompt.other)))
+  );
 }
 
 /**
@@ -198,16 +201,53 @@ export function otherLabel(prompt: Prompt): string {
   return prompt.otherLabel || DEFAULT_OTHER_LABEL;
 }
 
+/** What the free text field of a card says while it is empty. */
+export function ownAnswerHint(prompt: Prompt): string {
+  return prompt.otherLabel || (isChecklist(prompt) ? DEFAULT_OTHER_LABEL : 'Or write your own answer');
+}
+
+/**
+ * An option's label as a title and a line of detail, when it has both: "Title. Detail", "Title — detail" or
+ * "Title - detail". Markdown that would be cut in two, and short forms such as "e.g. ", keep it whole. `sep` is what
+ * stood between them.
+ */
+export function splitOptionLabel(label: string): { title: string; sep: string; detail: string } {
+  const whole = { title: label, sep: '', detail: '' };
+  for (const m of label.matchAll(/([.!?]) +(?=[\p{Lu}\d`*_[])| +[\u2014\u2013-] +/gu)) {
+    const title = label.slice(0, m.index) + (m[1] && m[1] !== '.' ? m[1] : '');
+    const detail = label.slice(m.index + m[0].length);
+    if (m[1] === '.' && /(^|[\s(])(\p{L}|\p{L}\.\p{L}|vs|etc|approx|incl|no)$/iu.test(title)) continue;
+    const even = (c: string) => title.split(c).length % 2 === 1;
+    const closed = even('`') && even('**') && even('*') && even('_') && title.split('[').length === title.split(']').length && title.split('(').length === title.split(')').length;
+    if (title.trim() && detail.trim() && closed) return { title, sep: m[1] && m[1] !== '.' ? ' ' : m[0], detail };
+  }
+  return whole;
+}
+
+/** The most characters of a label that fits a button in a row of up to three. */
+const SHORT_LABEL = 24;
+
+/**
+ * How a question's options are laid out: `grid` under the pictures to compare, `buttons` in one row under a large
+ * picture when they are few and short, else `list`, one under the other with their IDs.
+ */
+export type OptionLayout = 'grid' | 'buttons' | 'list';
+export function optionLayout(prompt: Prompt, media: PromptMedia): OptionLayout {
+  if (prompt.options.some(optionMediaId)) return 'grid';
+  const short = prompt.options.length <= 3 && prompt.options.every((o) => o.label.length <= SHORT_LABEL);
+  return media.primary && short && prompt.mode === 'single' ? 'buttons' : 'list';
+}
+
 /** What an attachment on the card is drawn as. */
 export type QuestionMediaKind = 'image' | 'video';
 /** Whether an attachment is a picture or a video; unknown attachments are treated by how they are linked. */
 export type QuestionMediaKindOf = (id: string) => QuestionMediaKind | undefined;
 
-/** Readable summary of an answer, e.g. "A: Ship it, Other: later". */
-export function describeAnswer(prompt: Prompt, response: PromptResponse): string {
+/** Readable summary of an answer, e.g. "A: Ship it, Other: later"; `brief` leaves out the options' lines of detail. */
+export function describeAnswer(prompt: Prompt, response: PromptResponse, brief = false): string {
   const parts = response.choices.map((c) => {
     const o = prompt.options.find((x) => x.id === c);
-    return o ? `${o.id}: ${o.label}` : c;
+    return o ? `${o.id}: ${brief ? splitOptionLabel(o.label).title : o.label}` : c;
   });
   if (response.otherText) parts.push(`${otherLabel(prompt)}: ${response.otherText}`);
   return parts.join(', ');
@@ -220,6 +260,8 @@ export interface QuestionState {
   chosen: ReadonlySet<string>;
   /** Offer "Insert timestamp" beside Send: the card has a video (a question with a note, not a checklist). */
   timestamp?: boolean;
+  /** Only the question: an answered card that is closed. */
+  compact?: boolean;
 }
 
 /** The "Insert timestamp" button's component ID and action name. */
@@ -228,17 +270,10 @@ export const TIMESTAMP_ACTION = 'timestamp';
 
 type Component = Record<string, unknown> & { id: string; component: string };
 
-/** The note: a field of several lines as wide as the card, and a row with its buttons under it. */
+/** The free text answer: a field as wide as the card, whose renderer draws its send button, and a row under it for Insert timestamp. */
 function noteComponents(prompt: Prompt, timestamp: boolean): Component[] {
   const out: Component[] = [
-    { id: OTHER_FIELD_ID, component: 'TextField', variant: 'longText', label: otherLabel(prompt), value: { path: '/other' } },
-    { id: 'other-send-text', component: 'Text', text: 'Send' },
-    {
-      id: 'other-send',
-      component: 'Button',
-      child: 'other-send-text',
-      action: { event: { name: 'other', context: { other_text: { path: '/other' } } } },
-    },
+    { id: OTHER_FIELD_ID, component: 'TextField', variant: 'longText', label: ownAnswerHint(prompt), value: { path: '/other' } },
   ];
   if (timestamp) {
     out.push(
@@ -249,14 +284,9 @@ function noteComponents(prompt: Prompt, timestamp: boolean): Component[] {
         child: 'other-timestamp-text',
         action: { event: { name: TIMESTAMP_ACTION, context: {} } },
       },
+      { id: 'other-row', component: 'Row', children: [TIMESTAMP_BUTTON_ID], justify: 'end' },
     );
   }
-  out.push({
-    id: 'other-row',
-    component: 'Row',
-    children: timestamp ? [TIMESTAMP_BUTTON_ID, 'other-send'] : ['other-send'],
-    justify: 'end',
-  });
   return out;
 }
 
@@ -288,7 +318,8 @@ function promptMediaComponents(prompt: Prompt, media: PromptMedia, kindOf?: Ques
 
 /**
  * The card's A2UI messages: one button per option (pick one), checkboxes and Submit (several),
- * and a note field with its Send button under it (other). A picture sits above its option's button,
+ * and a field for an answer of one's own (other). A large picture stands above the question; with a row of buttons
+ * under it, the field comes before them. A picture sits above its option's button,
  * outside it, so looking at it never chooses. A video is a strict v0.9 `Video` (url and accessibility only), which
  * the card draws as a player that opens in the question's gallery; `kindOf` tells videos from pictures. `media` is
  * what stands above the options (see `promptMedia`).
@@ -310,6 +341,7 @@ export function buildQuestionSurface(
     !picture && kindOf?.(attachment) !== 'image'
       ? { id, component: 'Video', url: ATTACHMENT_SCHEME + attachment, accessibility: { label } }
       : { id, component: 'Image', url: ATTACHMENT_SCHEME + attachment, description: label };
+  if (state.compact) return surfaceMessages([...components, { id: 'body', component: 'Column', children: ['question'] }], {});
   const shown = promptMediaComponents(prompt, media, kindOf);
   components.push(...shown.components);
   const optionIds: string[] = [];
@@ -352,7 +384,15 @@ export function buildQuestionSurface(
     component: hasMedia ? 'Row' : 'Column',
     children: optionIds,
   });
-  const children = ['question', ...shown.children, QUESTION_OPTIONS_ID];
+  const children = media.primary ? [...shown.children, 'question'] : ['question', ...shown.children];
+  const own: string[] = [];
+  if (prompt.other && state.interactive) {
+    components.push(...noteComponents(prompt, Boolean(state.timestamp)));
+    own.push(OTHER_FIELD_ID, ...(state.timestamp ? ['other-row'] : []));
+  }
+  const ownFirst = optionLayout(prompt, media) === 'buttons';
+  if (ownFirst) children.push(...own);
+  children.push(QUESTION_OPTIONS_ID);
   if (multi && state.interactive) {
     components.push(
       { id: 'submit-text', component: 'Text', text: 'Submit' },
@@ -366,17 +406,19 @@ export function buildQuestionSurface(
     );
     children.push('submit');
   }
-  if (prompt.other && state.interactive) {
-    components.push(...noteComponents(prompt, Boolean(state.timestamp)));
-    children.push(OTHER_FIELD_ID, 'other-row');
-  }
+  if (!ownFirst) children.push(...own);
   components.push({ id: 'body', component: 'Column', children });
   const choices: Record<string, boolean> = {};
   for (const o of prompt.options) choices[o.id!] = false;
+  return surfaceMessages(components, { choices });
+}
+
+/** A new surface with these components and this data, and an empty free text answer. */
+function surfaceMessages(components: Component[], value: Record<string, unknown>): unknown[] {
   return [
     { version: 'v0.9', createSurface: { surfaceId: QUESTION_SURFACE_ID, catalogId: QUESTION_CATALOG_ID } },
     { version: 'v0.9', updateComponents: { surfaceId: QUESTION_SURFACE_ID, components } },
-    { version: 'v0.9', updateDataModel: { surfaceId: QUESTION_SURFACE_ID, path: '/', value: { choices, other: '' } } },
+    { version: 'v0.9', updateDataModel: { surfaceId: QUESTION_SURFACE_ID, path: '/', value: { ...value, other: '' } } },
   ];
 }
 
@@ -532,15 +574,11 @@ function buildChecklistSurface(prompt: Prompt, state: QuestionState, kindOf: Que
   components.push({ id: QUESTION_OPTIONS_ID, component: hasMedia ? 'Row' : 'Column', children: itemIds });
   children.push(QUESTION_OPTIONS_ID);
   if (prompt.other && state.interactive) {
-    components.push(...noteComponents(prompt, Boolean(state.timestamp)));
-    children.push(OTHER_FIELD_ID, 'other-row');
+    components.push(...noteComponents(prompt, false));
+    children.push(OTHER_FIELD_ID);
   }
   components.push({ id: 'body', component: 'Column', children });
-  return [
-    { version: 'v0.9', createSurface: { surfaceId: QUESTION_SURFACE_ID, catalogId: QUESTION_CATALOG_ID } },
-    { version: 'v0.9', updateComponents: { surfaceId: QUESTION_SURFACE_ID, components } },
-    { version: 'v0.9', updateDataModel: { surfaceId: QUESTION_SURFACE_ID, path: '/', value: { items, other: '' } } },
-  ];
+  return surfaceMessages(components, { items });
 }
 
 /** The locked note of a checklist: "Completed" with the items, or the resolution's summary. */

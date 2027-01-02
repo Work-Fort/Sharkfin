@@ -1072,6 +1072,52 @@ void-drawer .sf-sidebar__order-error {
 .sf-decisions__content:has(> .sf-decisions__empty) {
   margin-block: auto;
 }
+/* Who sent a card, where and when: the avatar, two lines, and the buttons at the end. */
+.sf-card-sender {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-sm);
+  min-inline-size: 0;
+}
+.sf-card-sender > void-avatar {
+  flex: none;
+}
+.sf-card-sender__who {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+.sf-card-sender__line {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-xs);
+  min-inline-size: 0;
+}
+.sf-card-sender__name {
+  min-inline-size: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.sf-card-sender__where {
+  font-size: var(--void-text-sm);
+  /* A whole number of pixels: the list keeps its place as cards come and go. */
+  line-height: 1.25rem;
+  color: var(--void-color-text-muted);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.sf-card-sender__where time {
+  white-space: nowrap;
+}
+.sf-card-sender__actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--void-space-sm);
+  max-inline-size: 50%;
+}
 /* A closed card gives up its room, with that below it, as it fades: the cards above it come down. */
 .sf-decisions__item {
   display: grid;
@@ -1100,38 +1146,6 @@ void-drawer .sf-sidebar__order-error {
 }
 .sf-decisions__item[data-leaving] > .sf-decisions__body {
   overflow: hidden;
-}
-.sf-decisions__context {
-  display: flex;
-  align-items: center;
-  gap: var(--void-space-sm);
-  font-size: var(--void-text-sm);
-}
-.sf-decisions__channel {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: 600;
-  color: var(--void-color-text);
-}
-.sf-decisions__context time {
-  flex-shrink: 0;
-}
-.sf-decisions__sender {
-  display: flex;
-  align-items: center;
-  gap: var(--void-space-sm);
-  min-width: 0;
-  font-size: var(--void-text-sm);
-}
-.sf-decisions__sender > void-avatar {
-  flex-shrink: 0;
-}
-.sf-decisions__sender-name {
-  min-width: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
 }
 .sf-decisions__notice {
   display: flex;
@@ -4870,6 +4884,10 @@ void-compose-input-suggestions > void-option[active] {
 .sf-question__options > .void-a2ui-column > .void-a2ui-item:not(:last-child) {
   margin-block-end: var(--void-space-3);
 }
+/* A picture that is alone has nothing beside it to compare. */
+.sf-question__options > .void-a2ui-column:only-child {
+  grid-column: 1 / -1;
+}
 /* The buttons of a row are as tall as its tallest, whose label wraps to more lines. */
 .sf-question__options > .void-a2ui-column > .void-a2ui-item:has(> void-button) {
   display: grid;
@@ -4977,24 +4995,157 @@ void-compose-input-suggestions > void-option[active] {
   font: inherit;
   font-size: var(--void-text-sm);
 }
-/* The structured decision card: a question with a header, steps or option notes. */
+/* The frame of a card: a question, and the structured decision card (a question with a header, steps or option notes). */
+.sf-question--card,
 .sf-decision {
   display: flex;
   flex-direction: column;
   gap: var(--void-space-md);
   box-sizing: border-box;
-  container: sf-decision / inline-size;
   padding: var(--void-space-lg);
   border: 1px solid var(--void-color-border);
   border-radius: var(--void-radius-lg);
   background: var(--void-color-surface);
   color: var(--void-color-text);
 }
+.sf-decision {
+  container: sf-decision / inline-size;
+}
+.sf-question--card:focus,
 .sf-decision:focus {
   outline: none;
 }
+.sf-question--card > p,
+.sf-question__ended > p,
 .sf-decision p {
   margin: 0;
+}
+.sf-question--card > .sf-question__waiting {
+  margin: 0;
+}
+/* The options of a question without pictures to compare: in one row under a large picture, else one under the other. */
+.sf-question__buttons > .void-a2ui-column {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--void-space-sm);
+}
+.sf-question__buttons .void-a2ui-column > .void-a2ui-item,
+.sf-question__buttons .void-a2ui-column {
+  display: grid;
+}
+.sf-question__buttons .void-a2ui-column .void-a2ui-column {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sf-question :is(.sf-question__buttons, .sf-question__options) void-button {
+  justify-content: center;
+  text-align: center;
+}
+.sf-question__list > .void-a2ui-column {
+  gap: var(--void-space-sm);
+}
+.sf-question__list void-button {
+  block-size: auto;
+  padding: var(--void-space-sm) var(--void-space-md);
+}
+.sf-option {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-md);
+  min-inline-size: 0;
+}
+/* Its letters are centred by the line, not as a grid: the ID and the colon after it stay one word when read aloud. */
+.sf-option__id {
+  flex: none;
+  box-sizing: border-box;
+  min-inline-size: 2rem;
+  padding-inline: var(--void-space-xs);
+  border: 1px solid var(--void-color-border);
+  border-radius: var(--void-radius-md);
+  font-size: var(--void-text-sm);
+  font-weight: 600;
+  line-height: calc(2rem - 2px);
+  text-align: center;
+  white-space: nowrap;
+}
+/* Read aloud and copied, but not seen. */
+.sf-option__sep {
+  font-size: 0;
+}
+.sf-option__text {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.sf-option__title {
+  font-weight: 600;
+}
+.sf-option__detail {
+  display: block;
+  margin-block-start: 4px;
+  font-size: var(--void-text-sm);
+  font-weight: 400;
+  color: var(--void-color-text-muted);
+}
+/* The answer of one's own: one line that grows, with its send button inside at the end. */
+.sf-question__own {
+  /* The field's own height and its limit of lines follow from this. */
+  --void-control-height: 3rem;
+  position: relative;
+}
+.sf-question__own .void-field-label {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.sf-question__own textarea {
+  padding-inline: var(--void-space-md) 3.25rem;
+}
+.sf-question .sf-question__own > .sf-question__send {
+  position: absolute;
+  inset-block-end: 0.375rem;
+  inset-inline-end: 0.375rem;
+  justify-content: center;
+  inline-size: 2.25rem;
+  block-size: 2.25rem;
+  min-block-size: 0;
+  padding: 0;
+  border-color: transparent;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--void-color-text) 12%, transparent);
+}
+.sf-question__send svg {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+}
+/* An answered question, closed: what was asked, in three lines at most, and the answer. */
+.sf-question--compact .sf-question__surface .void-a2ui-item {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+.sf-question__ended {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--void-space-sm);
+}
+.sf-question__ended > .sf-decision__outcome {
+  flex: 1;
+  min-inline-size: 0;
+}
+.sf-question__toggle {
+  flex: none;
+  margin-block: -0.25rem;
+}
+.sf-question__toggle svg {
+  inline-size: 1rem;
+  block-size: 1rem;
+}
+.sf-question__toggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
 }
 .sf-decision__header {
   display: flex;
@@ -5089,15 +5240,28 @@ button.sf-decision__toggle:focus-visible {
   max-block-size: 24rem;
   object-fit: contain;
 }
-.sf-decision__thumbs {
+/* The small pictures of a card, whole: up to four share its width, the rest go into the next row. */
+.sf-decision__thumbs,
+.sf-question__strip {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: var(--void-space-sm);
 }
-.sf-decision__thumbs void-image > img {
+.sf-decision__thumbs:has(> :last-child:nth-child(1)),
+.sf-question__strip:has(> :last-child:nth-child(1)),
+.sf-decision__thumbs:has(> :last-child:nth-child(2)),
+.sf-question__strip:has(> :last-child:nth-child(2)) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.sf-decision__thumbs:has(> :last-child:nth-child(3)),
+.sf-question__strip:has(> :last-child:nth-child(3)) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.sf-decision__thumbs void-image > img,
+.sf-question__strip void-image > img {
   block-size: auto;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
+  aspect-ratio: 3 / 2;
+  object-fit: contain;
 }
 .sf-decision__question {
   overflow-wrap: anywhere;
@@ -5244,6 +5408,9 @@ button.sf-decision__toggle:focus-visible {
 .sf-decision__outcome[data-tone='success'] {
   color: var(--void-color-success);
 }
+.sf-decision__outcome[data-tone='danger'] {
+  color: var(--void-color-error);
+}
 .sf-decision__outcome > svg {
   flex: none;
   inline-size: 1.25rem;
@@ -5255,6 +5422,9 @@ button.sf-decision__toggle:focus-visible {
     --void-button-height: max(2.75rem, 44px);
   }
   .sf-decision__controls :is(void-button, textarea) {
+    min-block-size: max(2.75rem, 44px);
+  }
+  .sf-question__surface :is(.sf-question__buttons, .sf-question__options, .sf-question__list) void-button {
     min-block-size: max(2.75rem, 44px);
   }
 }
@@ -5304,37 +5474,19 @@ button.sf-decision__toggle:focus-visible {
   object-fit: contain;
 }
 /* The message's other pictures, small, in a row under the question's large one. */
-.sf-question__strip {
-  --sf-thumb: 5.5rem;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--void-space-sm);
-}
-@media (max-width: 40rem) {
-  .sf-question__strip {
-    --sf-thumb: 4.5rem;
-  }
-}
 .sf-question__strip .sf-question__picture {
-  flex: none;
-  inline-size: var(--sf-thumb);
+  min-inline-size: 0;
 }
 /* One that can't load says so, with Try again. */
 .sf-question__strip .sf-question__picture:has(.sf-media-failed) {
-  flex: 0 1 auto;
-  inline-size: auto;
+  grid-column: span 2;
 }
 .sf-question__strip void-image,
 .sf-question__strip void-image > img {
   display: block;
   box-sizing: border-box;
-  inline-size: var(--sf-thumb);
-  max-inline-size: none;
-}
-.sf-question__strip void-image > img {
-  block-size: var(--sf-thumb);
-  aspect-ratio: 1;
-  object-fit: cover;
+  inline-size: 100%;
+  max-inline-size: 100%;
 }
 
 /* ── Documents ──

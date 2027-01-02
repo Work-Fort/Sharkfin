@@ -55,6 +55,14 @@ function act(el: HTMLElement, name: string, context: Record<string, unknown>) {
   );
 }
 
+/** Opens an answered card again. */
+async function details(el: HTMLElement) {
+  flush();
+  el.querySelector<HTMLElement>('void-button.sf-question__toggle')!.click();
+  flush();
+  await new Promise((r) => setTimeout(r, 20));
+}
+
 /** Skips the Undo time of a one-tap answer, from the card's Send now or the one in `scope`. */
 function sendNow(el: HTMLElement, scope = '.sf-question > .sf-question__waiting') {
   flush();
@@ -85,7 +93,7 @@ describe('QuestionCard', () => {
     resolve({ response: { messageId: 7, responder: 'kazw', choices: ['A'], respondedAt: '2026-12-16T12:00:00Z' } });
     await new Promise((r) => setTimeout(r, 0));
     expect(el.querySelector('.sf-question')?.getAttribute('data-question-state')).toBe('answered');
-    expect(el.textContent).toContain('Answered by @kazw');
+    expect(el.querySelector('[role="status"]')?.textContent).toMatch(/^You answered\s+A: Ship first$/);
   });
 
   it('sends once for two actions in the same task, before Solid has applied `sending`', async () => {
@@ -229,6 +237,74 @@ function submit(el: HTMLElement, sourceComponentId: string, value: unknown): Cus
   return e;
 }
 
+describe('QuestionCard: after the answer', () => {
+  const answered: PromptResponse = { messageId: 7, responder: 'kazw', choices: ['B'], note: 'after Friday', respondedAt: '2026-12-16T12:00:00Z' };
+
+  it('closes to the question, the answer and its note, and opens again', async () => {
+    const el = await mount({ responses: [answered], onAnswer: vi.fn() });
+    const surface = el.querySelector('.sf-question__surface')!;
+    const toggle = el.querySelector('void-button.sf-question__toggle')!;
+    expect(surface.textContent).toContain('Which cadence?');
+    expect(surface.textContent).not.toContain('Ship first');
+    expect(el.querySelector('[role="status"]')!.textContent).toMatch(/^You answered\s+B: Bundle$/);
+    expect(el.querySelector('.sf-decision__given')!.textContent).toBe('after Friday');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    await details(el);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(surface.textContent).toContain('A: Ship first');
+    expect(surface.textContent).toContain('B: Bundle (chosen)');
+    await details(el);
+    expect(surface.textContent).not.toContain('Ship first');
+  });
+
+  it("names who answered when it was someone else", async () => {
+    const el = await mount({ responses: [{ ...answered, responder: 'ann' }], onAnswer: vi.fn() });
+    expect(el.querySelector('[role="status"]')!.textContent).toMatch(/^Answered by @ann at .+: B: Bundle$/);
+  });
+});
+
+describe('QuestionCard: text left in the field when an option that takes a note is chosen', () => {
+  afterEach(() => [7, 8, 9].forEach((id) => clearNote(id)));
+  const type = (el: HTMLElement, value: string) => {
+    el.querySelector('void-a2ui-surface void-textarea')!.dispatchEvent(new CustomEvent('void-input', { detail: { value }, bubbles: true }));
+    flush();
+  };
+  const noted: Prompt = { ...prompt, options: [{ ...prompt.options[0]!, allowNote: true }, ...prompt.options.slice(1)] };
+
+  it('goes along as a note, also with several answers', async () => {
+    const onAnswer = vi.fn().mockResolvedValue({});
+    const el = await mount({ prompt: noted, onAnswer });
+    type(el, ' one word ');
+    act(el, 'choose', { choice: 'A' });
+    sendNow(el);
+    expect(onAnswer).toHaveBeenLastCalledWith(7, { choices: ['A'], note: 'one word' });
+    dispose?.();
+    const several = await mount({ messageId: 8, prompt: { ...noted, mode: 'multi' }, onAnswer });
+    type(several, 'both');
+    act(several, 'submit', { choices: { A: true, B: true } });
+    expect(onAnswer).toHaveBeenLastCalledWith(8, { choices: ['A', 'B'], note: 'both' });
+  });
+
+  it('is not sent twice when it is the answer itself', async () => {
+    const onAnswer = vi.fn().mockResolvedValue({});
+    const el = await mount({ messageId: 9, prompt: noted, onAnswer });
+    type(el, 'Next week');
+    submit(el, 'other', 'Next week');
+    expect(onAnswer).toHaveBeenCalledWith(9, { otherText: 'Next week' });
+  });
+
+  it('is refused by an option beside it that takes none, and stays', async () => {
+    const onAnswer = vi.fn();
+    const el = await mount({ prompt: noted, onAnswer });
+    type(el, 'Not yet');
+    act(el, 'choose', { choice: 'B' });
+    flush();
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(el.querySelector('[data-question-waiting]')).toBeNull();
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('You typed text in Other.');
+  });
+});
+
 describe('QuestionCard: Enter in Other', () => {
   it('sends the Other text and takes the Enter', async () => {
     const onAnswer = vi.fn().mockResolvedValue({});
@@ -294,6 +370,7 @@ function type(el: HTMLElement, value: string) {
   flush();
 }
 const typedText = (el: HTMLElement) => (el.querySelector('void-a2ui-surface void-textarea') as HTMLElement & { value: string }).value;
+
 const WARNING = 'You typed text in Other. Press Send to submit your note, or clear the field before picking an option.';
 
 describe('QuestionCard: an option pressed with unsent text in Other', () => {
@@ -440,7 +517,7 @@ describe('QuestionCard pictures', () => {
     for: ['kazw'],
   };
 
-  it('lays picture options out in a card grid; the Other row stays a plain surface row', async () => {
+  it('lays picture options out in a card grid; the free text field stands under it', async () => {
     const el = await mount({
       prompt: { ...pictured, other: true },
       attachments: [pic('p1', 'red.png'), pic('p2', 'blue.png')],
@@ -457,11 +534,10 @@ describe('QuestionCard pictures', () => {
     // The option's own button, not the gallery's Select in the picture's viewer caption.
     const own = (c: Element) => [...c.querySelectorAll('void-button')].find((b) => !b.closest('.sf-gallery-actions'));
     expect(cells.map((c) => own(c)?.textContent?.trim())).toEqual(['A: Red', 'B: Blue']);
-    // Other and its Send button: the surface's own Row, not a grid.
-    const other = el.querySelector('void-a2ui-surface .void-a2ui-row')!;
-    expect(other).not.toBeNull();
+    const other = el.querySelector('void-a2ui-surface .sf-question__own')!;
     expect(other.closest('void-card-grid')).toBeNull();
-    expect(other.textContent).toContain('Send');
+    expect(grid.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(other.querySelector('void-button')!.getAttribute('aria-label')).toBe('Send');
     expect(el.querySelectorAll('void-a2ui-surface void-card-grid')).toHaveLength(1);
   });
 
@@ -843,6 +919,7 @@ describe('QuestionCard Markdown', () => {
       renderText,
       responses: [{ messageId: 7, responder: 'kazw', choices: ['A'], respondedAt: '2026-12-16T12:00:00Z' }],
     });
+    await details(el);
     await vi.waitFor(() => expect(el.querySelectorAll('.sf-question__surface code').length).toBeGreaterThanOrEqual(2));
     const surface = el.querySelector('.sf-question__surface')!;
     expect(surface.textContent).toContain('(chosen)');
@@ -954,7 +1031,7 @@ describe('QuestionCard gallery actions', () => {
     expect(button(bar(el, 'p1'), 'Select A')!.hasAttribute('disabled')).toBe(true);
     resolve({ response: { messageId: 7, responder: 'kazw', choices: ['A'], respondedAt: '2026-12-16T12:00:00Z' } });
     await tick();
-    flush();
+    await details(el);
     expect(bar(el, 'p1').querySelector('void-button')).toBeNull();
     expect(bar(el, 'p1').querySelector('void-badge')?.textContent).toBe('Answered: A');
     expect(bar(el, 'p2').querySelector('void-badge')?.textContent).toBe('Answered');
@@ -1141,6 +1218,7 @@ describe('QuestionCard gallery actions', () => {
   it('answered elsewhere: the bar shows whether this option was chosen, with no buttons', async () => {
     const responses: PromptResponse[] = [{ messageId: 7, responder: 'kazw', choices: ['A', 'C'], respondedAt: '2026-12-16T12:00:00Z' }];
     const el = await mount({ prompt: multi, attachments: files, responses, onAnswer: vi.fn() });
+    await details(el);
     await vi.waitFor(() => expect(bar(el, 'p1')).not.toBeNull());
     expect(bar(el, 'p1').querySelector('void-badge')?.textContent).toBe('Answered: A');
     expect(bar(el, 'p2').querySelector('void-badge')?.textContent).toBe('Answered');
