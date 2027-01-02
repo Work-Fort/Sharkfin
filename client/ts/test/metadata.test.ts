@@ -106,6 +106,26 @@ describe("metadata", () => {
     ]);
   });
 
+  it("says where avatars are, on user_list and user_profile.updated", async () => {
+    const url = await startServer((_req, ws) => {
+      const push = (d: unknown) => ws.send(JSON.stringify({ type: "user_profile.updated", d }));
+      push({ username: "a", avatar_ref: "av 2" });
+      push({ username: "a" });
+      return { users: [{ username: "a", online: true, type: "service", avatar_ref: "av_1" }, { username: "b", online: true, type: "user" }] };
+    });
+    const c = await connect(url);
+    const updates: unknown[] = [];
+    c.on("user_profile.updated", (u) => updates.push(u));
+    const base = url.replace("ws:", "http:").replace("/ws", "");
+    const [a, b] = await c.users();
+    expect(a).toMatchObject({ avatarRef: "av_1", avatarUrl: `${base}/api/v1/avatars/av_1` });
+    expect(b).not.toHaveProperty("avatarUrl");
+    expect(updates).toEqual([
+      { username: "a", avatarRef: "av 2", avatarUrl: `${base}/api/v1/avatars/av%202` },
+      { username: "a" },
+    ]);
+  });
+
   it("sends metadata on send_message as a JSON string (object or string input)", async () => {
     const seen: unknown[] = [];
     const url = await startServer((req) => {

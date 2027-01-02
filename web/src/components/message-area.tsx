@@ -1234,6 +1234,7 @@ export function MessageArea(props: MessageAreaProps) {
       <MessageDrawer
         open={drawerOpen()}
         message={drawerMessage()}
+        sender={props.usersByName?.get(drawerMessage()?.from ?? '')}
         channel={props.feedMode ? drawerMessage()?.channel : props.channel}
         currentUsername={props.currentUsername}
         canReact={props.canReact}

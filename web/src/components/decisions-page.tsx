@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 import { For, Show, createEffect, createMemo, createSignal, onSettled, untrack } from 'solid-js';
-import type { Channel, DM, DecisionItem, DecisionsScope } from '@workfort/sharkfin-client';
+import type { Channel, DM, DecisionItem, DecisionsScope, User } from '@workfort/sharkfin-client';
 import { watchBottomList } from '../lib/bottom-list';
 import { channelLabelOf } from '../lib/channel-tree';
 import { formatLocalizedTimestamp, formatTimestampForSpeech, formatTimestampTooltip } from '../lib/date';
 import type { DeepLinkTarget } from '../lib/deeplink';
 import { navUrl } from '../lib/nav-history';
 import { parseQuestion, questionMediaIds } from '../lib/question';
+import { isBotType } from '../lib/identity-type';
 import { voidEvents } from '../lib/void-events';
 import type { DecisionsStore } from '../stores/decisions';
 import { MessageAttachments, type RefreshLink } from './attachments';
+import { IdentityBadge } from './identity-badge';
 import { QuestionCard } from './question-card';
+import { SenderAvatar, senderName } from './sender-avatar';
 
 interface DecisionsPageProps {
   store: DecisionsStore;
@@ -18,6 +21,8 @@ interface DecisionsPageProps {
   dms: DM[];
   currentUsername?: string;
   currentUserType?: string;
+  /** Who sent a card, by username. */
+  usersByName?: ReadonlyMap<string, User>;
   refreshLink?: RefreshLink;
   onNavigateDeepLink: (target: DeepLinkTarget) => void;
 }
@@ -68,6 +73,12 @@ export function DecisionsPage(props: DecisionsPageProps) {
         setWithdrawing(false);
       }
     }
+    const sender = () => ({
+      name: message().from,
+      type: message().fromType,
+      user: props.usersByName?.get(message().from),
+      sentAt: message().sentAt,
+    });
     const target = (): DeepLinkTarget => ({
       channel: message().channel,
       ...(message().seq != null ? { seq: message().seq } : { messageId: message().id }),
@@ -121,6 +132,13 @@ export function DecisionsPage(props: DecisionsPageProps) {
               </void-button>
             </Show>
           </div>
+          <Show when={isBotType(sender().type)}>
+            <div class="sf-decisions__sender">
+              <SenderAvatar username={sender().name} type={sender().type} user={sender().user} size="sm" alt="" aria-hidden="true" />
+              <span class="sf-decisions__sender-name">{senderName(sender().name, sender().type, sender().user)}</span>
+              <IdentityBadge type={sender().type} />
+            </div>
+          </Show>
           <Show when={withdrawFailed()}>
             <div class="sf-decisions__notice" role="alert">Could not withdraw decision.</div>
           </Show>
@@ -138,7 +156,7 @@ export function DecisionsPage(props: DecisionsPageProps) {
                 attachments={message().attachments}
                 refreshLink={props.refreshLink}
                 group={`decision-${message().id}`}
-                sender={{ name: message().from, type: message().fromType, sentAt: message().sentAt }}
+                sender={sender()}
                 onNavigateDeepLink={props.onNavigateDeepLink}
                 fallback={<div class="sf-msg__text">{message().body}</div>}
               />
@@ -149,7 +167,7 @@ export function DecisionsPage(props: DecisionsPageProps) {
               attachments={listedFiles()}
               group={`decision-${message().id}`}
               refreshLink={props.refreshLink}
-              sender={{ name: message().from, type: message().fromType, sentAt: message().sentAt }}
+              sender={sender()}
               onNavigateDeepLink={props.onNavigateDeepLink}
             />
           </Show>

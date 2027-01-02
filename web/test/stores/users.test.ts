@@ -203,6 +203,27 @@ describe('createUserStore', () => {
     expect(client.off).toHaveBeenCalledWith('user.updated', expect.any(Function));
   });
 
+  it('sets and clears the avatar on user_profile.updated', async () => {
+    const client = createMockClient();
+    client.users.mockResolvedValue([{ username: 'flow', online: true, type: 'service', displayName: 'Workflows' }]);
+    let store!: ReturnType<typeof createUserStore>;
+    let dispose!: () => void;
+    createRoot((d) => {
+      dispose = d;
+      store = createUserStore(client);
+    });
+    await flushPromises();
+
+    client._emit('user_profile.updated', { username: 'flow', avatarRef: 'r1', avatarUrl: '/a/r1' });
+    expect(store.users()[0]).toMatchObject({ displayName: 'Workflows', online: true, avatarRef: 'r1', avatarUrl: '/a/r1' });
+    client._emit('user_profile.updated', { username: 'flow' });
+    expect(store.users()[0]?.avatarUrl).toBeUndefined();
+    expect(store.users()[0]?.displayName).toBe('Workflows');
+
+    dispose();
+    expect(client.off).toHaveBeenCalledWith('user_profile.updated', expect.any(Function));
+  });
+
   describe('UserStoreRefreshesOnUnknownUserPresence', () => {
     const alice: User = { username: 'alice', online: true, type: 'user' };
     const agent = (username: string): User => ({ username, online: true, type: 'agent' });

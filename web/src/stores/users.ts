@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { createSignal, onCleanup, untrack } from 'solid-js';
-import type { SharkfinClient, User, PresenceUpdate, UserUpdated } from '@workfort/sharkfin-client';
+import type { SharkfinClient, User, PresenceUpdate, UserProfileUpdated, UserUpdated } from '@workfort/sharkfin-client';
 
 export function createUserStore(client: SharkfinClient) {
   const [users, setUsers] = createSignal<User[]>([]);
@@ -72,6 +72,13 @@ export function createUserStore(client: SharkfinClient) {
   };
   client.on('user.updated', onUserUpdated);
   onCleanup(() => client.off('user.updated', onUserUpdated));
+
+  const onProfileUpdated = (raw: unknown) => {
+    const { username, avatarRef, avatarUrl } = raw as UserProfileUpdated;
+    setUsers((prev) => prev.map((u) => (u.username === username ? { ...u, avatarRef, avatarUrl } : u)));
+  };
+  client.on('user_profile.updated', onProfileUpdated);
+  onCleanup(() => client.off('user_profile.updated', onProfileUpdated));
 
   // autocompleteHidden may also depend on who holds a role handle. Fired for
   // claims, releases and team failover alike.

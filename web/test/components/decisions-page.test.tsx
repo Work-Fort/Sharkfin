@@ -63,6 +63,19 @@ describe('DecisionsPage', () => {
     expect(container.querySelector('.sf-question')).not.toBeNull();
   });
 
+  it('shows which service sent a card, and nothing for other senders', () => {
+    const from = (fromType: string) => ({ items: () => [{ ...decision, message: { ...decision.message, from: 'service-x', fromType } }] });
+    const user = { username: 'service-x', displayName: 'App X', online: true, type: 'service', avatarUrl: '/a/x' };
+    const { container } = show(from('service'), { usersByName: new Map([['service-x', user]]) });
+    const sender = container.querySelector('.sf-decisions__sender')!;
+    expect(sender.querySelector('.sf-decisions__sender-name')!.textContent).toBe('App X');
+    expect(sender.querySelector('void-badge')!.textContent).toBe('bot');
+    const avatar = sender.querySelector('void-avatar') as HTMLElement & { src?: string };
+    expect(avatar.src ?? avatar.getAttribute('src')).toBe('/a/x');
+    cleanup();
+    expect(show(from('agent')).container.querySelector('.sf-decisions__sender')).toBeNull();
+  });
+
   it('has a text for no cards in each tab', () => {
     expect(show().container.textContent).toContain('No open decisions waiting on you.');
     cleanup();

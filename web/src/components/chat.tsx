@@ -1207,6 +1207,7 @@ function ChatContent(props: { route?: string; username?: string }) {
             dms={channels.dms()}
             currentUsername={activeUsername()}
             currentUserType={usersByName().get(activeUsername())?.type}
+            usersByName={usersByName()}
             refreshLink={stores.attachmentLinks?.refresh}
             onNavigateDeepLink={navigateToDeepLink}
           />
@@ -1417,6 +1418,7 @@ function ChatContent(props: { route?: string; username?: string }) {
               <MessageInfoPanel
                 channel={channels.activeChannel()}
                 message={infoMessage()}
+                sender={usersByName().get(infoMessage()?.from ?? '')}
                 currentUsername={activeUsername()}
                 onClose={() => setInfoMessageId(null)}
               />
@@ -1597,6 +1599,7 @@ function ChatContent(props: { route?: string; username?: string }) {
             <MessageInfoPanel
               channel={infoMessage()?.channel ?? ''}
               message={infoMessage()}
+              sender={usersByName().get(infoMessage()?.from ?? '')}
               currentUsername={activeUsername()}
               onClose={() => setInfoMessageId(null)}
             />

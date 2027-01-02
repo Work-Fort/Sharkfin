@@ -160,6 +160,10 @@ export interface User {
   metadata?: UserMetadata;
   /** Leave out of @-mention suggestions (`autocomplete_hidden`); typed mentions still work. */
   autocompleteHidden?: boolean;
+  /** Names this version of the user's avatar (`avatar_ref`); unset when they have none. */
+  avatarRef?: string;
+  /** Where the avatar is, which needs the caller's session with the daemon. Set by the client from `avatarRef`. */
+  avatarUrl?: string;
 }
 
 /** An agent that people's posts in a channel wake while it is offline. */
@@ -1037,6 +1041,9 @@ export interface UserUpdated {
   /** Null when the user cleared their metadata. */
   metadata: UserMetadata | null;
 }
+
+/** Payload of a user_profile.updated broadcast. Without an avatar, the user has none now. */
+export type UserProfileUpdated = Pick<User, "username" | "avatarRef" | "avatarUrl">;
 
 /** Alias of PresenceUpdate. */
 export type PresenceEvent = PresenceUpdate;

@@ -1013,6 +1013,21 @@ void-drawer .sf-sidebar__order-error {
 .sf-decisions__context time {
   flex-shrink: 0;
 }
+.sf-decisions__sender {
+  display: flex;
+  align-items: center;
+  gap: var(--void-space-sm);
+  min-width: 0;
+  font-size: var(--void-text-sm);
+}
+.sf-decisions__sender > void-avatar {
+  flex-shrink: 0;
+}
+.sf-decisions__sender-name {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
 .sf-decisions__notice {
   display: flex;
   align-items: center;
@@ -2085,6 +2100,20 @@ void-drawer .sf-sidebar__order-error {
 }
 .sf-msg__avatar {
   margin-top: var(--void-space-1);
+}
+/* A service's own icon. Without one, or when it doesn't load, src is empty: initials in the theme's circle. */
+.sf-sender-avatar[src]:not([src='']) {
+  border-radius: var(--void-radius-md);
+  background: color-mix(in srgb, var(--void-color-accent) 18%, transparent);
+}
+.sf-sender-avatar[size='md'][src]:not([src='']) {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+.sf-sender-avatar > img {
+  width: 66%;
+  height: 66%;
+  object-fit: contain;
 }
 .sf-msg__avatar:focus-visible,
 .sf-mention:focus-visible {
