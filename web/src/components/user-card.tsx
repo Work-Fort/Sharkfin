@@ -11,7 +11,6 @@ import type { HoldStore } from '../stores/holds';
 import { AgentHold } from './agent-hold';
 import { IdentityBadge } from './identity-badge';
 import { SenderAvatar } from './sender-avatar';
-import { SharedProfile } from './shared-profile';
 import { StatusGlyph } from './status-emoji';
 import { carryHover } from '../lib/carry-hover';
 import { domEvent, voidEvents } from '../lib/void-events';
@@ -33,6 +32,16 @@ interface UserCardProps {
   heldHandle?: string;
 }
 
+/** What a card says about a name with nobody to show: as the shared card does, without the @. */
+function NameOnly(props: { name: string; text: string }) {
+  return (
+    <>
+      <span class="sf-user-card__name">{props.name}</span>
+      <div class="sf-muted">{props.text}</div>
+    </>
+  );
+}
+
 /** Identity, live presence, and the model and runtime behind a message. */
 export function UserCard(props: UserCardProps) {
   // Who they are now: an admin can change the type, and presence has different words for each.
@@ -50,7 +59,7 @@ export function UserCard(props: UserCardProps) {
 
   return (
     <div class="sf-user-card">
-      <Show when={props.user || props.type} fallback={<SharedProfile card={{ kind: 'unknown', name: props.username }} />}>
+      <Show when={props.user || props.type} fallback={<NameOnly name={props.username} text="No details available" />}>
         <div class="sf-user-card__head">
           <SenderAvatar
             size="lg"
@@ -253,7 +262,7 @@ export function MentionHoverCard(props: MentionHoverCardProps) {
         when={username()}
         fallback={
           <div class="sf-user-card">
-            <SharedProfile card={{ kind: 'unheld', handle: props.name }} />
+            <NameOnly name={props.name} text="Nobody holds this role right now" />
           </div>
         }
       >

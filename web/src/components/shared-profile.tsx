@@ -1,16 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { createEffect, createMemo, onCleanup } from 'solid-js';
 import { mountProfileCard, unmountProfileCard } from '@workfort/ui/profile';
-import type { ProfileCardProps } from '@workfort/ui/profile';
-
-/** The profile card that every WorkFort app shows. It is made again only when something on it changed. */
-export function SharedProfile(props: { card: ProfileCardProps }) {
-  const el = (<div />) as HTMLDivElement;
-  const card = createMemo(() => props.card, { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) });
-  createEffect(card, (next) => mountProfileCard(el, next));
-  onCleanup(() => unmountProfileCard(el));
-  return el;
-}
 
 /** The look of a mention comes with the card's styles, which the package adds when it first mounts something. */
 function addMentionStyles(): void {

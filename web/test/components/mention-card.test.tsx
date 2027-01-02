@@ -144,8 +144,16 @@ describe('mention card', () => {
   it('says when nobody holds a role handle', async () => {
     const { el } = await setup('over to @team', { handles: [held()] });
     const card = await openCard(el, 'team');
-    expect(card.querySelector('.wf-profile-name')?.textContent).toBe('team');
+    expect(card.querySelector('.sf-user-card__name')?.textContent).toBe('team');
     expect(card.textContent).toContain('Nobody holds this role right now');
+    expect(card.querySelector('.sf-user-card__status, void-avatar, void-badge')).toBeNull();
+  });
+
+  it('shows only the name of a holder it knows nothing about', async () => {
+    const { el } = await setup('over to @team', { handles: [held('stranger')] });
+    const card = await openCard(el, 'team');
+    expect(card.querySelector('.sf-user-card__name')?.textContent).toBe('stranger');
+    expect(card.textContent).toContain('No details available');
     expect(card.querySelector('.sf-user-card__status, void-avatar, void-badge')).toBeNull();
   });
 
@@ -153,7 +161,7 @@ describe('mention card', () => {
     const { el, client, setHandles } = await setup('over to @team', { handles: [held('helper')] });
     const trigger = mention(el, 'team');
     await openCard(el, 'team');
-    const name = () => el.querySelector('.sf-user-card__name, .wf-profile-name')?.textContent;
+    const name = () => el.querySelector('.sf-user-card__name')?.textContent;
 
     client._emit('presence', { username: 'helper', status: 'online', state: 'idle' });
     expect(el.querySelector('.sf-user-card__status')?.textContent).toContain('Idle');
