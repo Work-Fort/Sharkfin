@@ -39,9 +39,17 @@ export function createCameraAvailable(): () => boolean {
       });
     check();
     const stop = onCamerasChanged(check);
+    // A phone's WebView may list no camera at first, and not say when it does.
+    const recheck = () => {
+      if (!document.hidden && !available()) check();
+    };
+    document.addEventListener('visibilitychange', recheck);
+    window.addEventListener('focus', recheck);
     return () => {
       disposed = true;
       stop();
+      document.removeEventListener('visibilitychange', recheck);
+      window.removeEventListener('focus', recheck);
     };
   });
   return available;
