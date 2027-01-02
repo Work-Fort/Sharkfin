@@ -224,6 +224,30 @@ test('the keyboard scrolls the list', async ({ page }) => {
 test.describe('on a touch screen', () => {
   test.use({ hasTouch: true });
 
+  test('a parent channel keeps its arrow inside the row, and its name in line with the others', async ({ page }) => {
+    await addLongLists(page);
+    await openStandalone(page);
+    const sidebar = sidebarOf(page);
+    const parent = row(sidebar, 'lounge');
+    await expect(parent.locator('.sf-channel__chevron')).toBeVisible();
+    const box = async (of: Locator) => (await of.boundingBox())!;
+    const [item, arrow, icon, star] = [
+      await box(parent),
+      await box(parent.locator('.sf-channel__chevron')),
+      await box(parent.locator('.sf-channel__chevron svg')),
+      await box(parent.locator('.sf-channel__star')),
+    ];
+    expect(arrow.x, 'the arrow').toBeGreaterThanOrEqual(item.x);
+    for (const [name, part] of Object.entries({ arrow, star })) {
+      expect(Math.abs(part.y + part.height / 2 - (item.y + item.height / 2)), `${name} in the middle`).toBeLessThanOrEqual(1);
+    }
+    expect(icon.width, 'its icon').toBeLessThanOrEqual(arrow.width);
+    expect(star.x + star.width, 'the star').toBeLessThanOrEqual(item.x + item.width - 8);
+    const nameLeft = async (name: string) => (await box(row(sidebar, name).locator('.sf-channel__name'))).x;
+    expect(Math.abs((await nameLeft('lounge')) - (await nameLeft('general')))).toBeLessThanOrEqual(2);
+    await shoot(page, 'touch-sidebar');
+  });
+
   test('a finger scrolls the list', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'only Chromium can be sent a touch drag');
     await addLongLists(page);
@@ -234,12 +258,13 @@ test.describe('on a touch screen', () => {
       cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x: 100, y }] });
     const target = row(sidebar, channelName(20));
     const bottom = await listBottom(page, sidebar);
+    const top = (await shown(sidebar, 'void-tabs-content').boundingBox())!.y;
     await expect(target).not.toBeInViewport();
     await expect(async () => {
       // By what is still missing and a row more, as far as a finger gets in one go: a drag of a few pixels is a tap.
       const { off } = await settled(target);
       const by = Math.sign(off) * Math.min(400, Math.abs(off) + 40);
-      const from = by > 0 ? bottom - 20 : 280;
+      const from = by > 0 ? bottom - 20 : top + 20;
       await touch('touchStart', from);
       for (let i = 1; i <= 10; i++) await touch('touchMove', from - (by * i) / 10);
       await touch('touchEnd');

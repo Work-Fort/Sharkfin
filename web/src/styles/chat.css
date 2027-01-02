@@ -207,7 +207,8 @@ void-drawer .sf-sidebar__stats::after {
   flex: 1 1 auto;
   min-width: 0;
   font-size: var(--void-text-sm);
-  line-height: 1.25;
+  /* Room for the tails of letters such as g, which the clipping below would cut. */
+  line-height: 1.5;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -251,7 +252,7 @@ void-list-item.sf-channel-item--parent {
   height: 1.25rem;
   min-height: 1.25rem;
   padding: 0;
-  margin-right: -0.125rem;
+  margin-inline: 0 -0.125rem;
   line-height: 1;
   color: var(--void-color-text-muted);
 }
@@ -280,6 +281,22 @@ void-list-item.sf-channel-item--child {
 .sf-channel__add-sub,
 .sf-channel__star {
   visibility: hidden;
+}
+/* On a touch screen Voidable stretches a row's icon buttons, pulls them over its padding and draws their icons bigger,
+   which suits full-size buttons, not these. */
+:is(.sf-channel-item, .sf-dm-item) > :is(.sf-channel__chevron, .sf-channel__add-sub, .sf-channel__menu, .sf-channel__star) {
+  align-self: center;
+  margin-block: 0;
+}
+.sf-channel__add-sub,
+.sf-channel__menu,
+.sf-channel__star,
+.sf-channel__menu > void-dropdown-menu-trigger > void-button {
+  margin-inline: 0;
+}
+:is(.sf-channel-item, .sf-dm-item) :is(.sf-channel__chevron, .sf-channel__add-sub, .sf-channel__star, .sf-channel__menu void-button) > svg {
+  min-inline-size: 0;
+  min-block-size: 0;
 }
 /* Unseen, but Tab still gets to it: sorting must not need a mouse. */
 .sf-channel__menu {
