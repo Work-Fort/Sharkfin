@@ -360,9 +360,11 @@ func protoLinkPreviews(m *MediaService, messageID int64, previews domain.LinkPre
 }
 
 // withoutLinkPreviews is a message for an agent's tools, which have the link
-// itself: previews would only add text by strangers.
+// itself: previews would only add text by strangers. Nor do they need the
+// service card, whose body says the same.
 func withoutLinkPreviews(m *sharkfinv1.ChannelMessage) *sharkfinv1.ChannelMessage {
 	m.LinkPreviews, m.LinkPreviewsPending, m.LinkPreviewsRemoved = nil, false, false
+	m.ServiceCard = nil
 	return m
 }
 

@@ -85,6 +85,7 @@ import type {
   PolicyRevisionPage,
   Webhook,
   SendOptions,
+  ServiceCard,
   SendMessageResult,
   MessageTarget,
   Attachment,
@@ -170,6 +171,25 @@ function toCamelArray<T>(arr: unknown): T[] {
   // Older daemons send null for an empty list.
   if (!Array.isArray(arr)) return [];
   return arr.map((item) => toCamel<T>(item));
+}
+
+/** Convert a service card: its own fields, and those of its rows and actor. */
+function toServiceCard(raw: unknown): ServiceCard {
+  const card = toCamel<ServiceCard>(raw);
+  if (card.actor) card.actor = toCamel(card.actor);
+  if (card.items) card.items = toCamelArray(card.items);
+  return card;
+}
+
+/** The opposite of toServiceCard, for sending. */
+function fromServiceCard(card: ServiceCard): Record<string, unknown> {
+  const snake = (obj: object) =>
+    Object.fromEntries(Object.entries(obj).map(([k, v]) => [k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`), v]));
+  return {
+    ...snake(card),
+    ...(card.actor ? { actor: snake(card.actor) } : {}),
+    ...(card.items ? { items: card.items.map(snake) } : {}),
+  };
 }
 
 /** Convert a hold (snake_case ProtoJSON, which leaves out empty fields) to the public shape. */
@@ -674,6 +694,7 @@ export class SharkfinClient extends Emitter {
       checklistState?: ChecklistItemState[];
       reactions?: ReactionGroup[];
       linkPreviews?: LinkPreview[];
+      serviceCard?: ServiceCard;
     } & CustomContent,
   >(raw: unknown): T {
     const m = toCamel<T>(raw);
@@ -688,6 +709,7 @@ export class SharkfinClient extends Emitter {
     if (m && Array.isArray(m.attachments)) {
       m.attachments = m.attachments.map((a) => this.toAttachment(a));
     }
+    if (m?.serviceCard) m.serviceCard = toServiceCard(m.serviceCard);
     if (m && Array.isArray(m.linkPreviews)) {
       m.linkPreviews = m.linkPreviews.map((p) => this.toLinkPreview(p));
     }
@@ -1018,6 +1040,7 @@ export class SharkfinClient extends Emitter {
       d.custom_emoji_spans = opts.customEmojiSpans.map((s) => ({ start: s.start, end: s.end, asset_id: s.assetId }));
     }
     if (opts?.stickerId != null) d.sticker_id = opts.stickerId;
+    if (opts?.serviceCard) d.service_card = fromServiceCard(opts.serviceCard);
     const timeoutMs = opts?.idempotencyKey != null ? KEYED_SEND_TIMEOUT_MS : undefined;
     const data = (await this.request("send_message", d, timeoutMs)) as {
       id: number;

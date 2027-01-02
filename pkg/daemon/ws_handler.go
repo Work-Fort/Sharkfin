@@ -932,6 +932,15 @@ func (h *WSHandler) handleWSSendMessage(sendCh chan<- []byte, ref string, rawD j
 		sendError(sendCh, ref, err.Error())
 		return
 	}
+	serviceCard, err := socketServiceCard(members)
+	if err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
+	if metadata, err = applyServiceCard(metadata, serviceCard, members, d.Body, d.For); err != nil {
+		sendError(sendCh, ref, err.Error())
+		return
+	}
 	if metadata, err = applyCardFor(h.store, view, metadata, d.For); err != nil {
 		sendError(sendCh, ref, err.Error())
 		return

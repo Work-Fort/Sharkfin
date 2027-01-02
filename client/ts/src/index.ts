@@ -90,6 +90,7 @@ export type {
   PolicyRevisionPage,
   Webhook,
   SendOptions,
+  ServiceCard,
   SendMessageResult,
   MessageTarget,
   Attachment,

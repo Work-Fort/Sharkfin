@@ -14,6 +14,11 @@ import type {
   PolicyRevision as ProtoPolicyRevision,
   SetChannelDefaultRequest as ProtoSetChannelDefaultRequest,
   SetChannelDefaultResponse,
+  ServiceCard as ProtoServiceCard,
+  ServiceCardActor as ProtoServiceCardActor,
+  ServiceCardItem as ProtoServiceCardItem,
+  ServiceCardLink as ProtoServiceCardLink,
+  ServiceCardNotice as ProtoServiceCardNotice,
   SetChannelTeamResponse,
   SlashCommandGroup as ProtoSlashCommandGroup,
   SlashCommandMeter as ProtoSlashCommandMeter,
@@ -519,6 +524,19 @@ export interface ReactionEvent {
   customEmoji?: CustomMediaRef;
 }
 
+/**
+ * How a message from a service looks in clients that can show more than text. Read-only: it has links, and nothing to
+ * answer. All texts are plain text by the sender, never HTML; only `markdown` is Markdown. Empty fields are absent.
+ */
+export type ServiceCard = Pick<ProtoServiceCard, "layout"> &
+  Partial<Omit<Fields<ProtoServiceCard>, "layout" | "actor" | "notice" | "items" | "action">> & {
+    /** Who did it, as the sender says: not an identity that Sharkfin checked. */
+    actor?: Partial<Fields<ProtoServiceCardActor>>;
+    notice?: Partial<Fields<ProtoServiceCardNotice>>;
+    items?: Partial<Fields<ProtoServiceCardItem>>[];
+    action?: Partial<Fields<ProtoServiceCardLink>>;
+  };
+
 /** Message from history or unread_messages response. Wire format uses snake_case. */
 export interface Message {
   id?: number;
@@ -555,6 +573,8 @@ export interface Message {
   linkPreviews?: LinkPreview[];
   linkPreviewsPending?: boolean;
   linkPreviewsRemoved?: boolean;
+  /** Shown instead of `body`, which says the same in plain text. */
+  serviceCard?: ServiceCard;
 }
 
 /**
@@ -627,6 +647,8 @@ export interface BroadcastMessage {
   linkPreviews?: LinkPreview[];
   linkPreviewsPending?: boolean;
   linkPreviewsRemoved?: boolean;
+  /** Shown instead of `body`, which says the same in plain text. */
+  serviceCard?: ServiceCard;
 }
 
 /**
@@ -1206,6 +1228,8 @@ export interface SendOptions {
   customEmojiSpans?: Pick<CustomEmojiSpan, "start" | "end" | "assetId">[];
   /** Send a sticker. The body must be its name between colons, without customEmojiSpans. */
   stickerId?: string;
+  /** Show the message as a read-only card. The body is still required, and says the same in plain text. */
+  serviceCard?: ServiceCard;
 }
 
 /** Result of sendMessageResult. */

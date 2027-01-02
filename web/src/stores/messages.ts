@@ -170,6 +170,7 @@ function toMessage(msg: BroadcastMessage): Message {
     ...(hasExplicitMentions(msg) ? { mentionsExplicit: true } : {}),
     ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
     ...(msg.metadata ? { metadata: msg.metadata } : {}),
+    ...(msg.serviceCard ? { serviceCard: msg.serviceCard } : {}),
     ...customContent(msg),
   };
 }

@@ -450,6 +450,7 @@ func (h *Hub) BroadcastMessage(channelID int64, channelUUID string, channelName 
 		Mentions:         mentions,
 		MentionsExplicit: msg.MentionsExplicit,
 		Metadata:         msg.Metadata,
+		ServiceCard:      metadataServiceCard(msg.Metadata),
 	}
 	h.mu.RLock()
 	m, previews := h.media, h.previews

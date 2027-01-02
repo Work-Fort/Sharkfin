@@ -11,6 +11,7 @@ import type {
   ChecklistItemState,
   ReactionGroup,
   ReactionSelector,
+  ServiceCard,
   User,
   UserMetadata,
 } from '@workfort/sharkfin-client';
@@ -41,6 +42,8 @@ import { LiveDesignCard } from './live-design-card';
 import { QuestionCard } from './question-card';
 import { SenderAvatar, senderName } from './sender-avatar';
 import { AgentCard } from './agent-card';
+import { ServiceCardView } from './service-card';
+import { cardPings } from '../lib/service-card';
 import { cardActionMark, cardClosed, cardFor, cardMarkLabel, cardReaders, cardUpdatedAt, stripCardRef } from '../lib/card-action';
 import { CardRevision } from './card-revision';
 import { agentCardMediaIds, parseAgentCard } from '../lib/agent-card';
@@ -163,6 +166,8 @@ interface MessageProps {
   channelLabel?: string;
   /** Message metadata; `a2ui` + `a2ui_prompt` make it a question card. */
   metadata?: MessageMetadata;
+  /** Drawn in place of the body, which says the same in plain text. */
+  serviceCard?: ServiceCard;
   /** Answers to this question (history or the a2ui.responded push). */
   promptResponses?: PromptResponse[];
   /** The viewer's identity type, to decide who may answer. */
@@ -293,10 +298,11 @@ export function Message(props: MessageProps) {
   );
   const viewerSender = () => ({ name: props.from, type: props.fromType, user: props.sender, sentAt: props.sentAt });
   const marked = createMemo(() => markEmojis(props.body, emojiSpans()));
-  const question = createMemo(() => parseQuestion(props.metadata));
+  const serviceCard = createMemo(() => props.serviceCard);
+  const question = createMemo(() => (serviceCard() ? null : parseQuestion(props.metadata)));
   const commandCard = createMemo(() => parseCommandCard(props.metadata));
   /** The command card this message is drawn as: the app's tile and the card's own header replace the sender's. */
-  const appCard = () => (alert() || question() ? null : commandCard());
+  const appCard = () => (serviceCard() || alert() || question() ? null : commandCard());
   const replyTo = createMemo(() => parseReplyTo(props.metadata));
   // Offer a sender-only reply when reply_to routes elsewhere.
   const replyToOthers = createMemo(() => repliesGoElsewhere(replyTo(), props.from));
@@ -316,7 +322,7 @@ export function Message(props: MessageProps) {
   const listedFiles = createMemo(() => (design() ? [] : (props.attachments ?? [])).filter((a) => !questionMedia().has(a.id)));
   const hasFiles = () => listedFiles().length > 0;
   const hasText = () => props.body.trim() !== '' || !hasFiles();
-  const alert = createMemo(() => parseAlertBody(props.body));
+  const alert = createMemo(() => (serviceCard() ? null : parseAlertBody(props.body)));
   const canInteractReactions = () => Boolean(props.canReact && props.messageId != null && props.onToggleReaction);
 
   const renderTimestamp = (extraClass?: string) => {
@@ -400,7 +406,17 @@ export function Message(props: MessageProps) {
     return bodyMentionsUser(props.body, me);
   });
 
-  const renderRichText = (text: string, ctx?: { inLink?: boolean }): JSX.Element => {
+  /** Who the message calls without naming them in its service card. By value, so that no open mention card closes. */
+  const pings = createMemo(
+    () => {
+      const card = serviceCard();
+      return card ? cardPings(props.mentions, card.markdown, props.body, props.handlesBySlug) : [];
+    },
+    { equals: (a, b) => a.join() === b.join() },
+  );
+
+  /** `card`: text of a service card, which calls nobody. Only the message's mentions do. */
+  const renderRichText = (text: string, ctx?: { inLink?: boolean; card?: boolean }): JSX.Element => {
     // knownUsers is a new set on every presence event. Keep the rendered segments
     // when they come out the same, or an open mention card would be torn down.
     const segments = createMemo(
@@ -411,13 +427,14 @@ export function Message(props: MessageProps) {
       <For each={segments()}>
         {(seg) => {
           if (seg.type === 'mention') {
+            if (ctx?.card && BROADCAST_MENTIONS.has(seg.value.toLowerCase())) return <>@{seg.value}</>;
             // Reactive: in Scope the username and handles resolve after the
             // first render, and handle holders change live (handle.changed).
             const handle = () => props.handlesBySlug?.get(seg.value);
             const isSelf = () => {
               const me = props.currentUsername;
               const self = props.currentUsername === seg.value || Boolean(me && handle()?.holder === me);
-              if (props.mentionsExplicit) {
+              if (props.mentionsExplicit || ctx?.card) {
                 // Live messages list the handle itself; history lists its holder.
                 return self && Boolean(props.mentions?.some((m) => m === seg.value || m === me));
               }
@@ -500,6 +517,23 @@ export function Message(props: MessageProps) {
     );
   };
 
+  const renderCardText = (text: string, ctx?: { inLink?: boolean }) => renderRichText(text, { ...ctx, card: true });
+  const renderServiceCard = (card: Accessor<ServiceCard>) => (
+    <>
+      <Show when={pings().length > 0}>
+        <div class="sf-service-pings">
+          <For each={pings()}>{(name) => <span>{renderCardText(`@${name}`)}</span>}</For>
+        </div>
+      </Show>
+      <ServiceCardView
+        card={card()}
+        renderText={renderCardText}
+        renderCode={renderEntityCode}
+        onNavigateDeepLink={props.onNavigateDeepLink}
+      />
+    </>
+  );
+
   return (
     <div
       ref={(el) => {
@@ -510,8 +544,8 @@ export function Message(props: MessageProps) {
       class={`sf-msg${props.continuation ? ' sf-msg--cont' : ''}${
         props.highlighted ? ' sf-msg--highlighted' : ''
       }${props.infoActive ? ' sf-msg--info-active' : ''}${
-        isSelfMentioned() ? ' sf-msg--mentioned' : isBotType(props.fromType) ? ' sf-msg--bot' : ''
-      }${
+        isSelfMentioned() ? ' sf-msg--mentioned' : isBotType(props.fromType) && !serviceCard() ? ' sf-msg--bot' : ''
+      }${serviceCard() ? ` sf-msg--service-${serviceCard()!.layout}` : ''}${
         actionPickerOpen() || replyMenuOpen() ? ' sf-msg--picker-open' : ''
       }`}
       data-message-id={props.messageId}
@@ -628,9 +662,10 @@ export function Message(props: MessageProps) {
             onNavigateDeepLink={props.onNavigateDeepLink}
           />
         </Show>
+        <Show when={serviceCard()}>{renderServiceCard}</Show>
         <Show
           when={alert()}
-          fallback={
+          fallback={serviceCard() ? undefined :
             <Show when={question()} fallback={
               <Show when={commandCard()} fallback={
                 <Show when={agentCard()} fallback={designId() ? renderDesign() : renderText()}>
