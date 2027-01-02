@@ -21,8 +21,8 @@ test.afterAll(async () => {
 
 const user = (role: 'asker' | 'answerer' | 'bystander') => `${role}-${test.info().project.name}`;
 
-async function ask(channel: string, d: Record<string, unknown>): Promise<{ id: number }> {
-  return request('ask', { channel, ...d }, tokens().asker);
+async function ask(channel: string, d: Record<string, unknown>, token = tokens().asker): Promise<{ id: number }> {
+  return request('ask', { channel, ...d }, token);
 }
 
 async function open(page: Page, channel: string, token: string): Promise<void> {
@@ -335,8 +335,8 @@ test('pictures: each option shows its image; opening it never chooses', async ({
   await expect(page.locator('.sf-msg').last().locator('void-attachment-list, .sf-attachments')).toHaveCount(0);
 });
 
-/** Uploads PNGs of these colours as the asker; returns their attachment ids. */
-async function uploadPictures(page: Page, channel: string, files: Record<string, readonly number[]>): Promise<string[]> {
+/** Uploads PNGs of these colours as the asker (or `token`'s user); returns their attachment ids. */
+async function uploadPictures(page: Page, channel: string, files: Record<string, readonly number[]>, token = tokens().asker): Promise<string[]> {
   await page.goto('about:blank');
   const { daemonAddr } = getConfig();
   const ids: string[] = [];
@@ -344,7 +344,7 @@ async function uploadPictures(page: Page, channel: string, files: Record<string,
     const f = await png(page, name, 640 + i * 10, 400, `rgb(${rgb.join(',')})`);
     const res = await fetch(`http://${daemonAddr}/api/v1/channels/${channel}/attachments?filename=${name}`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${tokens().asker}`, 'Content-Type': 'image/png' },
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'image/png' },
       body: new Uint8Array(f.buffer),
     });
     expect(res.ok, `upload ${name}: ${res.status}`).toBe(true);
@@ -1030,8 +1030,16 @@ for (const view of ['channel', 'decisions'] as const) {
   });
 }
 
+interface ControlBox {
+  top: number;
+  bottom: number;
+  left: number;
+  /** Its label as drawn. */
+  text: { top: number; bottom: number };
+}
+
 /** The boxes of a card's option controls (buttons, or checkboxes when it takes several), in option order. */
-async function controlBoxes(page: Page, tag: 'void-button' | 'void-checkbox'): Promise<Array<{ top: number; bottom: number; left: number }>> {
+async function controlBoxes(page: Page, tag: 'void-button' | 'void-checkbox'): Promise<ControlBox[]> {
   for (const img of await card(page).locator('.sf-question__picture img').all()) await imageLoaded(img);
   await settled(page);
   return card(page)
@@ -1040,7 +1048,17 @@ async function controlBoxes(page: Page, tag: 'void-button' | 'void-checkbox'): P
     .evaluateAll((els) =>
       els.map((el) => {
         const r = el.getBoundingClientRect();
-        return { top: r.top, bottom: r.bottom, left: r.left };
+        // The lines of the label's text, without the control's own padding or box.
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const lines: DOMRect[] = [];
+        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+          if (!n.textContent!.trim()) continue;
+          const range = document.createRange();
+          range.selectNodeContents(n);
+          lines.push(...range.getClientRects());
+        }
+        const text = { top: Math.min(...lines.map((l) => l.top)), bottom: Math.max(...lines.map((l) => l.bottom)) };
+        return { top: r.top, bottom: r.bottom, left: r.left, text };
       }),
     );
 }
@@ -1055,14 +1073,14 @@ for (const [kind, tag, extra] of [
     await page.setViewportSize({ width: 1280, height: 900 });
     const channel = await newChannel();
     // Each row has one picture, on its first option and then on its second. Few uploads: they are rate limited.
-    const ids = await uploadPictures(page, channel, { 'red.png': [0xef, 0x44, 0x44], 'gold.png': [0xea, 0xb3, 0x08] });
+    const ids = await uploadPictures(page, channel, { 'red.png': [0xef, 0x44, 0x44], 'gold.png': [0xea, 0xb3, 0x08] }, tokens().layoutAsker);
     await ask(channel, {
       question: 'Which cover, some without a picture?',
       options: [{ label: 'Red', image: ids[0] }, { label: 'None' }, { label: 'Later' }, { label: 'Gold', image: ids[1] }],
       attachment_ids: ids,
       for: [user('answerer')],
       ...extra,
-    });
+    }, tokens().layoutAsker);
     await open(page, channel, tokens().answerer);
     await expect(card(page).locator('.sf-question__picture img')).toHaveCount(2);
     const boxes = await controlBoxes(page, tag);
@@ -1077,5 +1095,60 @@ for (const [kind, tag, extra] of [
       expect(left.top, `row ${row}: controls below the picture`).toBeGreaterThanOrEqual(picture.y + picture.height - 1);
     }
     await shot(page, `some-pictures-${kind.replace(' ', '-')}`);
+  });
+}
+
+// Both options with a picture, one label on two lines and the other on one (#workfort-design#1156).
+for (const [kind, tag, extra] of [
+  ['one answer', 'void-button', {}],
+  ['several', 'void-checkbox', { multi: true }],
+  ['checklist', 'void-checkbox', { checklist: true }],
+] as const) {
+  test(`pictures: a label on two lines beside one on one line lines up, ${kind}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const channel = await newChannel();
+    const ids = await uploadPictures(page, channel, { 'red.png': [0xef, 0x44, 0x44], 'blue.png': [0x3b, 0x82, 0xf6] }, tokens().layoutAsker);
+    await ask(channel, {
+      question: 'Which cover, one with a long label?',
+      options: [{ label: 'Red', image: ids[0] }, { label: GRID_OPTIONS[1].label, image: ids[1] }],
+      attachment_ids: ids,
+      for: [user('answerer')],
+      ...extra,
+    }, tokens().layoutAsker);
+    await open(page, channel, tokens().answerer);
+    await expect(card(page).locator('.sf-question__picture img')).toHaveCount(2);
+    const boxes = await controlBoxes(page, tag);
+    expect(boxes, 'one control per option').toHaveLength(2);
+    const [short, long] = [boxes[0]!, boxes[1]!];
+    expect(long.left, 'side by side').toBeGreaterThan(short.left);
+    // The options' grid starts above their pictures, over the end of the question: that stays clickable.
+    const covered = await card(page)
+      .locator('.sf-question__options')
+      .evaluate((grid) => {
+        const r = grid.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + 20, r.top + 2);
+        return !hit || grid.contains(hit);
+      });
+    expect(covered, 'the grid takes no clicks over the question').toBe(false);
+    expect(long.text.bottom - long.text.top, 'one label wraps').toBeGreaterThan((short.text.bottom - short.text.top) * 1.5);
+    expect(Math.abs(short.top - long.top), 'tops line up').toBeLessThanOrEqual(1);
+    const pictures = await card(page)
+      .locator('.sf-question__picture')
+      .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().bottom));
+    const gaps = [short.top - pictures[0]!, long.top - pictures[1]!] as const;
+    expect(gaps[0], 'below the picture').toBeGreaterThan(0);
+    expect(Math.abs(gaps[0] - gaps[1]), 'same gap below the pictures').toBeLessThanOrEqual(1);
+    if (tag === 'void-button') {
+      expect(Math.abs(short.bottom - long.bottom), 'bottoms line up').toBeLessThanOrEqual(1);
+      const middle = (b: { top: number; bottom: number }) => (b.top + b.bottom) / 2;
+      expect(Math.abs(middle(short.text) - middle(short)), 'short label in the middle of its button').toBeLessThanOrEqual(1.5);
+    } else {
+      const marks = await card(page)
+        .locator('.sf-question__options .void-checkbox-box')
+        .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+      expect(marks, 'one box per option').toHaveLength(2);
+      expect(Math.abs(marks[0]! - marks[1]!), 'boxes line up').toBeLessThanOrEqual(1);
+    }
+    await shot(page, `two-line-label-${kind.replace(' ', '-')}`);
   });
 }

@@ -206,10 +206,12 @@ export default async function globalSetup() {
     };
   }
   // Questions in chat: who asks (an agent), who may answer, and who only looks, in each browser.
-  const askTokens: Record<string, { asker: string; answerer: string; bystander: string }> = {};
+  // The layout tests at the end of question.spec.ts have a second asker, for the per-minute upload limit.
+  const askTokens: Record<string, { asker: string; layoutAsker: string; answerer: string; bystander: string }> = {};
   for (const [i, browser] of ['chromium', 'webkit'].entries()) {
     askTokens[browser] = {
       asker: await signJWT(`ask-asker-${i}-id`, `asker-${browser}`, 'Asker', 'agent'),
+      layoutAsker: await signJWT(`ask-layout-asker-${i}-id`, `layout-asker-${browser}`, 'Layout Asker', 'agent'),
       answerer: await signJWT(`ask-answerer-${i}-id`, `answerer-${browser}`, 'Answerer', 'user'),
       bystander: await signJWT(`ask-bystander-${i}-id`, `bystander-${browser}`, 'Bystander', 'user'),
     };

@@ -23,7 +23,7 @@ interface Config {
   everydayTokens: Record<string, { reader: string; writer: string }>;
   viewerTokens: Record<string, { reader: string; poster: string }>;
   replyHolderTokens: Record<string, string>;
-  askTokens: Record<string, { asker: string; answerer: string; bystander: string }>;
+  askTokens: Record<string, { asker: string; layoutAsker: string; answerer: string; bystander: string }>;
   askVideoTokens: Record<string, { asker: string; noteAsker: string; answerer: string }>;
   askGalleryTokens: Record<string, { asker: string; answerer: string; bystander: string }>;
   docTokens: Record<string, { reader: string; poster: string }>;
