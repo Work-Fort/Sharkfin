@@ -3499,7 +3499,8 @@ void-player.sf-media--unsized > video {
 .sf-sidebar-shapes__filter {
   box-sizing: border-box;
   height: var(--void-control-height-sm);
-  margin-top: var(--void-space-xs);
+  /* As .sf-profile has below it. */
+  margin-top: 1rem;
   border: 1px solid var(--void-color-border);
   border-radius: var(--void-radius-md);
 }

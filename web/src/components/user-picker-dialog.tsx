@@ -70,8 +70,6 @@ export function UserPickerDialog(props: UserPickerDialogProps) {
                       color="auto"
                       color-key={u.username}
                       size="sm"
-                      color="auto"
-                      color-key={u.username}
                       initials={initialsFor(u.username)}
                       alt={u.username}
                     />

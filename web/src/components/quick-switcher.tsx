@@ -248,8 +248,6 @@ export function QuickSwitcher(props: QuickSwitcherProps) {
                         color="auto"
                         color-key={item.label}
                         class="sf-dm__avatar"
-                        color="auto"
-                        color-key={item.label}
                         initials={initialsFor(item.label)}
                         alt={item.label}
                         size="sm"

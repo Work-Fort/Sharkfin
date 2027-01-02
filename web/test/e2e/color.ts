@@ -48,10 +48,20 @@ export async function installColorHelpers(page: Page): Promise<void> {
       const root = el.getRootNode();
       return root instanceof ShadowRoot ? root.host : null;
     };
+    // A ::before that fills the element from behind its content: where void-avatar has its color once it shows a status.
+    const fillOf = (el: Element): RGBA => {
+      const s = getComputedStyle(el, '::before');
+      const fills = s.content !== 'none' && s.position === 'absolute' && Number(s.zIndex) < 0 &&
+        [s.top, s.right, s.bottom, s.left].every((side) => side === '0px');
+      if (!fills) return [0, 0, 0, 0];
+      const color = rgba(s.backgroundColor);
+      color[3] *= Number(s.opacity);
+      return color;
+    };
     const bgOf = (el: Element | null): RGBA => {
       let color: RGBA = [0, 0, 0, 0];
       for (let node = el; node && color[3] < 1; node = parentOf(node)) {
-        color = over(color, rgba(getComputedStyle(node).backgroundColor));
+        color = over(over(color, fillOf(node)), rgba(getComputedStyle(node).backgroundColor));
       }
       return over(color, [255, 255, 255, 1]);
     };
