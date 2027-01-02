@@ -140,4 +140,38 @@ describe('DecisionsPage', () => {
     const loading = show({ items: () => [decision], hasMore: () => true, loadingMore: () => true });
     expect(loading.button('Loading older…')).toBeDefined();
   });
+
+  describe('files', () => {
+    const file = (id: string, filename: string, contentType: string) => ({
+      id, filename, contentType, sizeBytes: 1000, inline: !contentType.startsWith('application'), url: `/files/${id}`, urlExpiresAt: '2099-01-01T00:00:00Z',
+    });
+    const withFiles = (attachments: ReturnType<typeof file>[], prompt: object = {}): DecisionItem => ({
+      ...decision,
+      message: { ...decision.message, attachments, metadata: { ...metadata, a2ui_prompt: { ...metadata.a2ui_prompt, ...prompt } } },
+    });
+    const listed = (c: HTMLElement) => c.querySelector('.sf-decisions__body > .sf-msg__files-box');
+
+    it('shows those the card does not, below it and in its gallery', () => {
+      const d = withFiles([file('pic', 'drawing.png', 'image/png'), file('doc', 'spec.pdf', 'application/pdf')]);
+      const { container } = show({ items: () => [d] });
+      const box = listed(container)!;
+      expect(container.querySelector('.sf-question')!.compareDocumentPosition(box)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(box.querySelector('void-image')!.getAttribute('lightbox-group')).toBe('decision-9');
+      expect(box.querySelector('void-image img')!.getAttribute('alt')).toBe('drawing.png');
+      expect(box.querySelector('void-file-chip')!.getAttribute('name')).toBe('spec.pdf');
+    });
+
+    it("does not repeat the card's own media", () => {
+      const own = [file('pic', 'own.png', 'image/png'), file('opt', 'option.png', 'image/png')];
+      const prompt = { media: 'pic', options: [{ id: 'A', label: 'Yes', image: 'opt' }] };
+      expect(listed(show({ items: () => [withFiles(own, prompt)] }).container)).toBeNull();
+      cleanup();
+      const { container } = show({ items: () => [withFiles([...own, file('more', 'more.png', 'image/png')], prompt)] });
+      expect([...listed(container)!.querySelectorAll('void-image img')].map((i) => i.getAttribute('alt'))).toEqual(['more.png']);
+    });
+
+    it('adds nothing to a card without files', () => {
+      expect(listed(show({ items: () => [decision] }).container)).toBeNull();
+    });
+  });
 });

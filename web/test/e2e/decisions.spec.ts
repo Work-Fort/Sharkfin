@@ -2,7 +2,7 @@
 // withdrawing what the reader sent, live updates, and scrolling as in a chat. With DECISIONS_SHOTS_DIR set, also screenshots, dark and light, desktop and phone.
 import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
-import { request } from './files';
+import { fixture, imageLoaded, png, request, type TestFile } from './files';
 import { getConfig, openScopeHost } from './scope-host';
 
 const SHOTS = process.env.DECISIONS_SHOTS_DIR;
@@ -399,6 +399,94 @@ for (const host of ['standalone', 'scope'] as const) {
     await toggle.click();
     await expect(toggle).toBeChecked();
     await expect(items(page).last()).toContainText('Just in?');
+    await closeAll();
+    await page.waitForLoadState('networkidle');
+  });
+}
+
+async function upload(channel: string, f: TestFile): Promise<string> {
+  const res = await fetch(`http://${getConfig().daemonAddr}/api/v1/channels/${channel}/attachments?filename=${encodeURIComponent(f.name)}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${asker()}`, 'Content-Type': f.mimeType },
+    body: new Uint8Array(f.buffer),
+  });
+  expect(res.ok, `upload ${f.name}: ${res.status}`).toBe(true);
+  return ((await res.json()) as { attachment: { id: string } }).attachment.id;
+}
+
+for (const host of ['standalone', 'scope'] as const) {
+  test(`shows the files of a card below it, and its pictures large (${host})`, async ({ page }) => {
+    await closeAll();
+    const channel = `files-${host}-${Date.now().toString(36)}`;
+    await request('channel_create', { name: channel, public: true }, me());
+    await request('channel_join', { channel }, asker());
+    const ask = (question: string, more: object) =>
+      request('ask', { channel, question, options: [{ id: 'A', label: 'Approve' }], other: true, for: ['overseer'], ...more }, asker());
+    const drawing = await upload(channel, await png(page, 'drawing.png', 1600, 900));
+    const phone = await upload(channel, await png(page, 'phone.png', 390, 844, '#22c55e'));
+    const notes = await upload(channel, { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Notes') });
+    const pdf = await upload(channel, { name: 'plan.pdf', mimeType: 'application/pdf', buffer: fixture('handbook.pdf') });
+    const own = await upload(channel, await png(page, 'own.png', 800, 500, '#ef4444'));
+    const option = await upload(channel, await png(page, 'option.png', 800, 500, '#a855f7'));
+    // The card names none of these files, as a card of a Flow gate with attachments.
+    await ask('Approve the drawings?', { attachment_ids: [drawing, phone, notes, pdf] });
+    await ask('Only its own picture?', { media: own, attachment_ids: [own] });
+    await ask('Only the picture of an option?', {
+      options: [{ id: 'A', label: 'Approve', image: option }, { id: 'B', label: 'Reject' }], attachment_ids: [option],
+    });
+
+    if (host === 'scope') {
+      await openScopeHost(page, { token: me(), channel });
+    } else {
+      await page.setExtraHTTPHeaders({ Authorization: `Bearer ${me()}` });
+      await page.goto(`http://${getConfig().daemonAddr}/?channel=${channel}`);
+    }
+    await entry(page).click();
+    await expect(items(page)).toHaveCount(3);
+
+    // What a card shows itself isn't shown again below it.
+    for (const text of ['Only its own picture?', 'Only the picture of an option?']) {
+      await expect(item(page, text).locator('.sf-question img')).toHaveCount(1);
+      await expect(item(page, text).locator('img')).toHaveCount(1);
+      await expect(item(page, text).locator('.sf-msg__files')).toHaveCount(0);
+    }
+
+    const card = item(page, 'Approve the drawings?');
+    const files = card.locator('.sf-msg__files');
+    await expect(files.locator('void-image img')).toHaveCount(2);
+    await files.scrollIntoViewIfNeeded();
+    for (const img of await files.locator('void-image img').all()) await imageLoaded(img);
+    await expect(files).toContainText('notes.md');
+    await expect(files).toContainText('plan.pdf');
+    await shots(page, `${host}-13-files`);
+
+    const before = page.viewportSize()!;
+    for (const size of Object.values(VIEWPORTS)) {
+      await page.setViewportSize(size);
+      await expect.poll(() => scroller(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+      const outer = (await card.boundingBox())!;
+      for (const el of await files.locator(':scope > *').all()) {
+        const box = (await el.boundingBox())!;
+        expect(box.width).toBeGreaterThan(40);
+        expect(box.x).toBeGreaterThanOrEqual(outer.x - 1);
+        expect(box.x + box.width).toBeLessThanOrEqual(outer.x + outer.width + 1);
+      }
+      // A limit on the height, which the styles of the message list set elsewhere.
+      for (const img of await files.locator('void-image img').all()) {
+        expect((await img.boundingBox())!.height).toBeLessThanOrEqual(0.3 * size.height + 1);
+      }
+    }
+    await page.setViewportSize(before);
+
+    await files.getByRole('button', { name: 'View image: drawing.png' }).click();
+    const viewer = page.locator('dialog.void-lightbox-viewer[open]');
+    const large = viewer.locator('.void-lightbox-viewer-stage > img');
+    await expect(large).toHaveAttribute('alt', 'drawing.png');
+    await imageLoaded(large);
+    await viewer.getByRole('button', { name: /^Next/ }).click();
+    await expect(large).toHaveAttribute('alt', 'phone.png');
+    await page.keyboard.press('Escape');
+    await expect(viewer).toHaveCount(0);
     await closeAll();
     await page.waitForLoadState('networkidle');
   });
