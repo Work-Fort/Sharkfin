@@ -1,6 +1,6 @@
 // Decisions (/chat/decisions): the sidebar badge, answering in place, checklists, the jump to the channel, the tabs,
 // withdrawing what the reader sent, live updates, and scrolling as in a chat. With DECISIONS_SHOTS_DIR set, also screenshots, dark and light, desktop and phone.
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'fs';
 import { fixture, imageLoaded, png, request, type TestFile } from './files';
 import { getConfig, openScopeHost } from './scope-host';
@@ -415,7 +415,7 @@ async function upload(channel: string, f: TestFile): Promise<string> {
 }
 
 for (const host of ['standalone', 'scope'] as const) {
-  test(`shows the files of a card below it, and its pictures large (${host})`, async ({ page }) => {
+  test(`shows the pictures of a card in it and its other files below, in Decisions and in the channel (${host})`, async ({ page }) => {
     await closeAll();
     const channel = `files-${host}-${Date.now().toString(36)}`;
     await request('channel_create', { name: channel, public: true }, me());
@@ -430,6 +430,14 @@ for (const host of ['standalone', 'scope'] as const) {
     const option = await upload(channel, await png(page, 'option.png', 800, 500, '#a855f7'));
     // The card names none of these files, as a card of a Flow gate with attachments.
     await ask('Approve the drawings?', { attachment_ids: [drawing, phone, notes, pdf] });
+    const sheets: string[] = [];
+    for (const [i, colour] of ['#f59e0b', '#14b8a6', '#6366f1', '#ec4899'].entries()) {
+      sheets.push(await upload(channel, await png(page, `sheet-${i + 1}.png`, i % 2 ? 390 : 1600, i % 2 ? 844 : 900, colour)));
+    }
+    // As a gate card with four drawings: the card names the first, and the message has them all.
+    await ask('Approve the four sheets?', {
+      media: sheets[0], options: [{ id: 'A', label: 'Approve' }, { id: 'B', label: 'Send back' }], attachment_ids: sheets,
+    });
     await ask('Only its own picture?', { media: own, attachment_ids: [own] });
     await ask('Only the picture of an option?', {
       options: [{ id: 'A', label: 'Approve', image: option }, { id: 'B', label: 'Reject' }], attachment_ids: [option],
@@ -442,7 +450,7 @@ for (const host of ['standalone', 'scope'] as const) {
       await page.goto(`http://${getConfig().daemonAddr}/?channel=${channel}`);
     }
     await entry(page).click();
-    await expect(items(page)).toHaveCount(3);
+    await expect(items(page)).toHaveCount(4);
 
     // What a card shows itself isn't shown again below it.
     for (const text of ['Only its own picture?', 'Only the picture of an option?']) {
@@ -453,9 +461,10 @@ for (const host of ['standalone', 'scope'] as const) {
 
     const card = item(page, 'Approve the drawings?');
     const files = card.locator('.sf-msg__files');
-    await expect(files.locator('void-image img')).toHaveCount(2);
+    await expect(card.locator('.sf-question void-image > img')).toHaveCount(2);
+    await expect(files.locator('void-image')).toHaveCount(0);
     await files.scrollIntoViewIfNeeded();
-    for (const img of await files.locator('void-image img').all()) await imageLoaded(img);
+    for (const img of await card.locator('.sf-question void-image > img').all()) await imageLoaded(img);
     await expect(files).toContainText('notes.md');
     await expect(files).toContainText('plan.pdf');
     await shots(page, `${host}-13-files`);
@@ -471,14 +480,10 @@ for (const host of ['standalone', 'scope'] as const) {
         expect(box.x).toBeGreaterThanOrEqual(outer.x - 1);
         expect(box.x + box.width).toBeLessThanOrEqual(outer.x + outer.width + 1);
       }
-      // A limit on the height, which the styles of the message list set elsewhere.
-      for (const img of await files.locator('void-image img').all()) {
-        expect((await img.boundingBox())!.height).toBeLessThanOrEqual(0.3 * size.height + 1);
-      }
     }
     await page.setViewportSize(before);
 
-    await files.getByRole('button', { name: 'View image: drawing.png' }).click();
+    await card.getByRole('button', { name: 'View image: drawing.png' }).click();
     const viewer = page.locator('dialog.void-lightbox-viewer[open]');
     const large = viewer.locator('.void-lightbox-viewer-stage > img');
     await expect(large).toHaveAttribute('alt', 'drawing.png');
@@ -487,6 +492,66 @@ for (const host of ['standalone', 'scope'] as const) {
     await expect(large).toHaveAttribute('alt', 'phone.png');
     await page.keyboard.press('Escape');
     await expect(viewer).toHaveCount(0);
+
+    /** Four pictures in the card, above its options: one large, three small in a row that open the viewer. */
+    const fourSheets = async (within: Locator, name: string) => {
+      const question = within.locator('.sf-question');
+      const pictures = question.locator('void-image > img');
+      const small = question.locator('.sf-question__strip void-image > img');
+      await expect(pictures).toHaveCount(4);
+      await expect(small).toHaveCount(3);
+      await expect(within.locator('.sf-msg__files')).toHaveCount(0);
+      await expect(within.locator('void-image')).toHaveCount(4);
+      await question.scrollIntoViewIfNeeded();
+      for (const img of await pictures.all()) await imageLoaded(img);
+      for (const [vp, size] of Object.entries(VIEWPORTS)) {
+        await page.setViewportSize(size);
+        // 88 and 72 px where the root font is 16 px; the Scope host's is smaller.
+        const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+        const side = (vp === 'phone' ? 4.5 : 5.5) * rem;
+        await expect.poll(async () => (await small.first().boundingBox())!.width).toBeCloseTo(side, 0);
+        const outer = (await question.boundingBox())!;
+        const first = (await pictures.first().boundingBox())!;
+        expect(first.width).toBeGreaterThan(outer.width * 0.8);
+        const top = (await small.first().boundingBox())!.y;
+        expect(top).toBeGreaterThanOrEqual(first.y + first.height);
+        const option = (await question.getByRole('button', { name: 'A: Approve' }).boundingBox())!;
+        for (const img of await small.all()) {
+          const box = (await img.boundingBox())!;
+          expect(box.y).toBeCloseTo(top, 0);
+          expect(box.height).toBeCloseTo(side, 0);
+          expect(box.x + box.width).toBeLessThanOrEqual(outer.x + outer.width);
+          expect(box.y + box.height).toBeLessThanOrEqual(option.y);
+        }
+      }
+      await page.setViewportSize(before);
+      for (const n of [2, 3, 4]) {
+        const thumb = question.getByRole('button', { name: `View image: sheet-${n}.png` });
+        // The last one from the keyboard.
+        if (n === 4) await thumb.press('Enter');
+        else await thumb.click();
+        await expect(large).toHaveAttribute('alt', `sheet-${n}.png`);
+        await page.keyboard.press('Escape');
+        await expect(viewer).toHaveCount(0);
+      }
+      if (!SHOTS) return;
+      mkdirSync(SHOTS, { recursive: true });
+      for (const [vp, size] of Object.entries(VIEWPORTS)) {
+        await page.setViewportSize(size);
+        for (const theme of ['dark', 'light']) {
+          await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
+          await question.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+          await page.mouse.move(0, 0);
+          await page.waitForTimeout(400);
+          await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-${host}-${name}-${vp}-${theme}.png` });
+        }
+      }
+      await page.setViewportSize(before);
+    };
+    const sheetsCard = item(page, 'Approve the four sheets?');
+    await fourSheets(sheetsCard, '14-sheets-decisions');
+    await sheetsCard.getByRole('button', { name: 'View in channel' }).click();
+    await fourSheets(page.locator('.sf-msg', { hasText: 'Approve the four sheets?' }), '15-sheets-chat');
     await closeAll();
     await page.waitForLoadState('networkidle');
   });

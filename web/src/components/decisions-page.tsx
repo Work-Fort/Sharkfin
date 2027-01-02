@@ -54,9 +54,9 @@ export function DecisionsPage(props: DecisionsPageProps) {
       const me = props.currentUsername;
       return q && me && props.store.scope() === 'for_me' && !q.for?.includes(me) ? { ...q, for: [me] } : q;
     });
-    /** Files outside the card's own pictures and videos, as in the channel. */
+    /** Files the card does not show, as in the channel: it has every picture of the message. */
     const listedFiles = createMemo(() => {
-      const shown = questionMediaIds(prompt());
+      const shown = questionMediaIds(prompt(), message().attachments);
       return (message().attachments ?? []).filter((a) => !shown.has(a.id));
     });
     const [withdrawing, setWithdrawing] = createSignal(false);

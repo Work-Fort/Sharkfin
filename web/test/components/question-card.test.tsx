@@ -333,6 +333,46 @@ describe('QuestionCard pictures', () => {
     expect(el.querySelectorAll('void-a2ui-surface void-card-grid')).toHaveLength(1);
   });
 
+  describe("the message's other pictures", () => {
+    const four = ['p1', 'p2', 'p3', 'p4'].map((id) => pic(id, `${id}.png`));
+    const plain: Prompt = { ...prompt, other: false };
+    const alts = (el: Element, scope = '') => [...el.querySelectorAll(`${scope} void-image > img`)].map((i) => i.getAttribute('alt'));
+
+    it.each([
+      ['its own picture first', { ...plain, media: 'p2' }, 'p2.png', ['p1.png', 'p3.png', 'p4.png']],
+      ['the first picture when it names none', plain, 'p1.png', ['p2.png', 'p3.png', 'p4.png']],
+    ] as const)('one large, the others in a row under it, above the options: %s', async (_, p, large, small) => {
+      const el = await mount({ prompt: p as Prompt, attachments: four, onAnswer: vi.fn() });
+      await vi.waitFor(() => expect(el.querySelectorAll('.sf-question void-image')).toHaveLength(4));
+      expect(alts(el)).toEqual([large, ...small]);
+      const strip = el.querySelector('.sf-question__strip')!;
+      expect(alts(strip)).toEqual([...small]);
+      const option = [...el.querySelectorAll('void-button')].find((b) => b.textContent!.trim() === 'A: Ship first')!;
+      expect(strip.compareDocumentPosition(option) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect([...el.querySelectorAll('void-image')].every((i) => i.getAttribute('lightbox-group') === 'message-7')).toBe(true);
+    });
+
+    it('stay small, above the options, when the options have pictures', async () => {
+      const el = await mount({ prompt: pictured, attachments: four, onAnswer: vi.fn() });
+      await vi.waitFor(() => expect(el.querySelectorAll('.sf-question void-image')).toHaveLength(4));
+      expect(alts(el, '.sf-question__strip')).toEqual(['p3.png', 'p4.png']);
+      expect(alts(el, '.sf-question__options')).toEqual(['p1.png', 'p2.png']);
+    });
+
+    it('stand above the items of a checklist too', async () => {
+      const el = await mount({ prompt: { ...plain, kind: 'checklist', mode: 'checklist' }, attachments: four, onToggleChecklist: vi.fn() });
+      await vi.waitFor(() => expect(el.querySelectorAll('.sf-question void-image')).toHaveLength(4));
+      expect(alts(el, '.sf-question__strip')).toEqual(['p2.png', 'p3.png', 'p4.png']);
+    });
+
+    it('are listed as files when the card cannot be shown', async () => {
+      const el = await mount({ prompt: plain, attachments: four, onAnswer: vi.fn() });
+      el.querySelector('void-a2ui-surface')!.dispatchEvent(new CustomEvent('void-a2ui-error'));
+      await vi.waitFor(() => expect(alts(el, '.sf-msg__files')).toEqual(['p1.png', 'p2.png', 'p3.png', 'p4.png']));
+      expect(el.querySelector('.fallback')).not.toBeNull();
+    });
+  });
+
   it('options without pictures stay a column, with no grid', async () => {
     const el = await mount({ onAnswer: vi.fn() });
     await vi.waitFor(() => expect(el.querySelectorAll('void-a2ui-surface void-button')).not.toHaveLength(0));

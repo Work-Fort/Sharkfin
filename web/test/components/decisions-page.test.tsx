@@ -164,23 +164,35 @@ describe('DecisionsPage', () => {
     });
     const listed = (c: HTMLElement) => c.querySelector('.sf-decisions__body > .sf-msg__files-box');
 
-    it('shows those the card does not, below it and in its gallery', () => {
+    it('shows the pictures in the card, and only the other files below it', async () => {
       const d = withFiles([file('pic', 'drawing.png', 'image/png'), file('doc', 'spec.pdf', 'application/pdf')]);
       const { container } = show({ items: () => [d] });
       const box = listed(container)!;
       expect(container.querySelector('.sf-question')!.compareDocumentPosition(box)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-      expect(box.querySelector('void-image')!.getAttribute('lightbox-group')).toBe('decision-9');
-      expect(box.querySelector('void-image img')!.getAttribute('alt')).toBe('drawing.png');
+      expect(box.querySelector('void-image')).toBeNull();
+      await vi.waitFor(() => expect(container.querySelector('.sf-question void-image img')!.getAttribute('alt')).toBe('drawing.png'));
+      expect(container.querySelector('.sf-question void-image')!.getAttribute('lightbox-group')).toBe('decision-9');
       expect(box.querySelector('void-file-chip')!.getAttribute('name')).toBe('spec.pdf');
     });
 
-    it("does not repeat the card's own media", () => {
+    it("does not repeat the card's own media, and adds the other pictures to the card", async () => {
       const own = [file('pic', 'own.png', 'image/png'), file('opt', 'option.png', 'image/png')];
       const prompt = { media: 'pic', options: [{ id: 'A', label: 'Yes', image: 'opt' }] };
       expect(listed(show({ items: () => [withFiles(own, prompt)] }).container)).toBeNull();
       cleanup();
       const { container } = show({ items: () => [withFiles([...own, file('more', 'more.png', 'image/png')], prompt)] });
-      expect([...listed(container)!.querySelectorAll('void-image img')].map((i) => i.getAttribute('alt'))).toEqual(['more.png']);
+      expect(listed(container)).toBeNull();
+      await vi.waitFor(() =>
+        expect([...container.querySelectorAll('.sf-question__strip void-image img')].map((i) => i.getAttribute('alt'))).toEqual(['more.png']),
+      );
+    });
+
+    it('keeps the four drawings of one card inside it', async () => {
+      const drawings = ['one', 'two', 'three', 'four'].map((n) => file(n, `${n}.png`, 'image/png'));
+      const { container } = show({ items: () => [withFiles(drawings, { media: 'one' })] });
+      await vi.waitFor(() => expect(container.querySelectorAll('.sf-question void-image')).toHaveLength(4));
+      expect(container.querySelectorAll('.sf-question__strip void-image')).toHaveLength(3);
+      expect(container.querySelectorAll('.sf-msg__files')).toHaveLength(0);
     });
 
     it('adds nothing to a card without files', () => {
