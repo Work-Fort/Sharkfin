@@ -17,9 +17,10 @@ import { navUrl, type NavEntry } from '../lib/nav-history';
 import { dmPeerName, userPresenceStatus } from '../lib/dm';
 import { SoundToggleButton } from './sound-toggle';
 import { StarButton } from './star-button';
-import { ChannelOrderMenu } from './channel-order-menu';
+import { RowMenu } from './row-menu';
 import { stopNativeClick } from '../lib/stop-click';
 import { guardTaps } from '../lib/tap-guard';
+import { createTouchScreen } from '../lib/touch-screen';
 import { watchLongPress } from '../lib/long-press';
 import { watchRowDrag } from '../lib/row-drag';
 import {
@@ -187,6 +188,8 @@ export function ChannelSidebar(props: SidebarProps) {
     },
   );
   onSettled(() => guardTaps(navEl, TAP_CONTROLS));
+  const { touchScreen, watch: watchTouchScreen } = createTouchScreen();
+  onSettled(watchTouchScreen);
 
   // Sorting sub-channels: by dragging, or with the row's menu, which a right click or a long press opens too.
   const channelOf = (row: HTMLElement) => props.channels.find((c) => c.name === row.dataset.channel);
@@ -309,8 +312,9 @@ export function ChannelSidebar(props: SidebarProps) {
   const unreadDms = createMemo(() => listedDms().filter((dm) => isUnreadDm(dm, unreadMap())));
   const readDms = createMemo(() => listedDms().filter((dm) => !isUnreadDm(dm, unreadMap())));
 
+  // With a touch screen it is in the row's menu.
   const renderStar = (label: string, channel: string, starred: boolean | undefined) => (
-    <Show when={props.onToggleStar}>
+    <Show when={props.onToggleStar && !touchScreen()}>
       <StarButton
         class="sf-channel__star"
         label={label}
@@ -319,6 +323,11 @@ export function ChannelSidebar(props: SidebarProps) {
       />
     </Show>
   );
+
+  const menuStar = (channel: string, starred: boolean | undefined) =>
+    touchScreen() && props.onToggleStar
+      ? { starred: Boolean(starred), onToggle: (next: boolean) => props.onToggleStar?.(channel, next) }
+      : undefined;
 
   /** One channel row, the same in every section. */
   const renderChannelRow = (
@@ -336,6 +345,19 @@ export function ChannelSidebar(props: SidebarProps) {
       const target = siblings()[siblings().indexOf(ch) + step]?.uuid;
       const parent = sortIn();
       if (parent && target) void props.order?.move(parent, ch.uuid!, target, step < 0 ? 'before' : 'after');
+    };
+    const canAddSub = () => Boolean(props.onNewSubChannel && canCreateChannel() && !ch.parentName && !ch.archived);
+    const order = () => {
+      const parent = sortIn();
+      if (!parent) return undefined;
+      return {
+        canMoveUp: siblings().indexOf(ch) > 0,
+        canMoveDown: siblings().indexOf(ch) < siblings().length - 1,
+        canReset: (props.order?.childOrder(parent).length ?? 0) > 0,
+        onMoveUp: () => moveTo(-1),
+        onMoveDown: () => moveTo(1),
+        onReset: () => void props.order?.reset(parent),
+      };
     };
     return (
       <void-list-item
@@ -365,7 +387,7 @@ export function ChannelSidebar(props: SidebarProps) {
         >
           {opts.label}
         </span>
-        <Show when={props.onNewSubChannel && canCreateChannel() && !ch.parentName && !ch.archived}>
+        <Show when={canAddSub() && !touchScreen()}>
           <void-button
             size="sm"
             variant="ghost"
@@ -385,17 +407,13 @@ export function ChannelSidebar(props: SidebarProps) {
             +
           </void-button>
         </Show>
-        <Show when={sortIn()}>
-          {(parent) => (
-            <ChannelOrderMenu
-              canMoveUp={siblings().indexOf(ch) > 0}
-              canMoveDown={siblings().indexOf(ch) < siblings().length - 1}
-              canReset={(props.order?.childOrder(parent()).length ?? 0) > 0}
-              onMoveUp={() => moveTo(-1)}
-              onMoveDown={() => moveTo(1)}
-              onReset={() => void props.order?.reset(parent())}
-            />
-          )}
+        <Show when={sortIn() || (touchScreen() && (props.onToggleStar || canAddSub()))}>
+          <RowMenu
+            label="Channel actions"
+            order={order()}
+            star={menuStar(ch.name, ch.starred)}
+            onNewSubChannel={touchScreen() && canAddSub() ? () => props.onNewSubChannel?.(ch) : undefined}
+          />
         </Show>
         {renderStar(`#${ch.name}`, ch.name, ch.starred)}
         <Show when={count() > mentions()}>
@@ -483,7 +501,7 @@ export function ChannelSidebar(props: SidebarProps) {
         aria-current={dm.channel === selectedChannel() ? 'page' : undefined}
         ref={voidEvents('void-list-item', {
           'void-click': (e) => {
-            if ((e.target as HTMLElement | null)?.closest('.sf-channel__star')) return;
+            if ((e.target as HTMLElement | null)?.closest('.sf-channel__menu, .sf-channel__star')) return;
             pick(dm.channel);
           },
         })}
@@ -495,6 +513,9 @@ export function ChannelSidebar(props: SidebarProps) {
           size="sm"
         />
         <span class={`sf-dm__name${dmCount() > 0 ? ' sf-channel__name--mentioned' : ''}`}>{other()}</span>
+        <Show when={touchScreen() && props.onToggleStar}>
+          <RowMenu label="DM actions" star={menuStar(dm.channel, dm.starred)} />
+        </Show>
         {renderStar(`DM with @${other()}`, dm.channel, dm.starred)}
         <Show when={dmCount() > 0}>
           <void-badge size="sm" color="error" variant="filled" role="status">{dmCount()}</void-badge>

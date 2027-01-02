@@ -252,7 +252,7 @@ void-list-item.sf-channel-item--parent {
   height: 1.25rem;
   min-height: 1.25rem;
   padding: 0;
-  margin-inline: 0 -0.125rem;
+  margin-right: -0.125rem;
   line-height: 1;
   color: var(--void-color-text-muted);
 }
@@ -281,22 +281,6 @@ void-list-item.sf-channel-item--child {
 .sf-channel__add-sub,
 .sf-channel__star {
   visibility: hidden;
-}
-/* On a touch screen Voidable stretches a row's icon buttons, pulls them over its padding and draws their icons bigger,
-   which suits full-size buttons, not these. */
-:is(.sf-channel-item, .sf-dm-item) > :is(.sf-channel__chevron, .sf-channel__add-sub, .sf-channel__menu, .sf-channel__star) {
-  align-self: center;
-  margin-block: 0;
-}
-.sf-channel__add-sub,
-.sf-channel__menu,
-.sf-channel__star,
-.sf-channel__menu > void-dropdown-menu-trigger > void-button {
-  margin-inline: 0;
-}
-:is(.sf-channel-item, .sf-dm-item) :is(.sf-channel__chevron, .sf-channel__add-sub, .sf-channel__star, .sf-channel__menu void-button) > svg {
-  min-inline-size: 0;
-  min-block-size: 0;
 }
 /* Unseen, but Tab still gets to it: sorting must not need a mouse. */
 .sf-channel__menu {
@@ -343,6 +327,68 @@ void-list-item.sf-channel-item--child {
   height: 1.25rem;
   min-height: 1.25rem;
   padding: 0;
+}
+/* With a touch screen the arrow and the menu are as high as the row and 44px wide, and every name starts beside the room for
+   an arrow. The menu always shows, and the star and the "+" are in it. Voidable's own sizes for a row's buttons would take
+   more room from the names. */
+@media (any-pointer: coarse) {
+  .sf-sidebar {
+    --sf-channel-row-inset: 2.25rem;
+  }
+  void-list-item.sf-channel-item--parent,
+  .sf-sidebar__section > .sf-team__head {
+    padding-inline-start: 0;
+  }
+  void-list-item.sf-channel-item--child {
+    padding-inline-start: calc(var(--sf-channel-row-inset) + 0.875rem);
+  }
+  .sf-channel__chevron {
+    position: relative;
+    z-index: 1;
+    align-self: stretch;
+    width: 2.75rem;
+    min-width: 2.75rem;
+    height: auto;
+    min-height: 1.25rem;
+    margin-block: calc(-1 * var(--void-space-1));
+    /* It reaches over the "#", with its icon before that. */
+    margin-inline: 0 calc(var(--sf-channel-row-inset) - var(--void-space-xs, 0.25rem) - 2.75rem);
+    padding-inline-end: 0.75rem;
+  }
+  .sf-team__head > .sf-channel__chevron {
+    min-height: 2.75rem;
+  }
+  :is(.sf-channel-item, .sf-dm-item) {
+    --sf-action-size: 0px;
+  }
+  /* Always at the row's edge: before the counts, it would be where a finger opens the channel. */
+  :is(.sf-channel-item, .sf-dm-item) > .sf-channel__menu {
+    order: 1;
+    align-self: stretch;
+    width: 2.75rem;
+    min-width: 2.75rem;
+    height: auto;
+    margin-block: calc(-1 * var(--void-space-1));
+    margin-inline: 0 calc(-1 * var(--void-control-padding));
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .sf-channel__menu > void-dropdown-menu-trigger {
+    display: flex;
+    inline-size: 100%;
+  }
+  .sf-channel__menu > void-dropdown-menu-trigger > void-button {
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    margin: 0;
+  }
+  :is(.sf-channel__chevron, .sf-channel__menu void-button) > svg {
+    width: 1rem;
+    height: 1rem;
+    min-inline-size: 0;
+    min-block-size: 0;
+  }
 }
 /* Sorting sub-channels by dragging: the line shows where the row lands. */
 .sf-channel-item[data-dragging] {

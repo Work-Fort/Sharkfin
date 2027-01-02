@@ -48,7 +48,7 @@ interface Frame {
  * Adds the long lists to what the daemon answers, so 400 rows do not stay behind for the other specs, and
  * answers for those conversations itself.
  */
-async function addLongLists(page: Page, unread?: string) {
+async function addLongLists(page: Page, unread?: string, starred?: string) {
   await page.routeWebSocket(/\/ws(\?|$)/, (ws) => {
     const server = ws.connectToServer();
     const asked = new Map<string, string>();
@@ -65,7 +65,7 @@ async function addLongLists(page: Page, unread?: string) {
     server.onMessage((raw) => {
       const msg = JSON.parse(String(raw)) as Frame;
       const type = msg.ref ? asked.get(msg.ref) : undefined;
-      if (msg.ok && type === 'channel_list') msg.d.channels = [...(msg.d.channels ?? []), ...CROWD, ...CHANNELS];
+      if (msg.ok && type === 'channel_list') msg.d.channels = [...(msg.d.channels ?? []), ...CROWD, ...CHANNELS.map((c) => (c.name === starred ? { ...c, starred: true } : c))];
       if (msg.ok && type === 'dm_list') msg.d.dms = [...(msg.d.dms ?? []), ...DMS];
       if (msg.ok && type === 'unread_counts') {
         const counts = [...CROWD_UNREADS, ...(unread ? [unread] : [])].map((channel) => ({
@@ -224,29 +224,50 @@ test('the keyboard scrolls the list', async ({ page }) => {
 test.describe('on a touch screen', () => {
   test.use({ hasTouch: true });
 
-  test('a parent channel keeps its arrow inside the row, and its name in line with the others', async ({ page }) => {
-    await addLongLists(page);
-    await openStandalone(page);
-    const sidebar = sidebarOf(page);
-    const parent = row(sidebar, 'lounge');
-    await expect(parent.locator('.sf-channel__chevron')).toBeVisible();
-    const box = async (of: Locator) => (await of.boundingBox())!;
-    const [item, arrow, icon, star] = [
-      await box(parent),
-      await box(parent.locator('.sf-channel__chevron')),
-      await box(parent.locator('.sf-channel__chevron svg')),
-      await box(parent.locator('.sf-channel__star')),
-    ];
-    expect(arrow.x, 'the arrow').toBeGreaterThanOrEqual(item.x);
-    for (const [name, part] of Object.entries({ arrow, star })) {
-      expect(Math.abs(part.y + part.height / 2 - (item.y + item.height / 2)), `${name} in the middle`).toBeLessThanOrEqual(1);
-    }
-    expect(icon.width, 'its icon').toBeLessThanOrEqual(arrow.width);
-    expect(star.x + star.width, 'the star').toBeLessThanOrEqual(item.x + item.width - 8);
-    const nameLeft = async (name: string) => (await box(row(sidebar, name).locator('.sf-channel__name'))).x;
-    expect(Math.abs((await nameLeft('lounge')) - (await nameLeft('general')))).toBeLessThanOrEqual(2);
-    await shoot(page, 'touch-sidebar');
-  });
+  for (const [where, viewport] of [['laptop', { width: 1440, height: 900 }], ['phone', { width: 390, height: 844 }]] as const) {
+    test(`on a ${where} a row has an arrow and a menu a finger can hit, and the names line up`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      const starred = channelName(3);
+      await addLongLists(page, undefined, starred);
+      await openStandalone(page);
+      let sidebar = sidebarOf(page);
+      if (where === 'phone') {
+        await page.locator('.sf-standalone__menu-btn').tap();
+        sidebar = shown(page, 'void-drawer .sf-sidebar');
+      }
+      const parent = sidebar.locator('[data-section="channels"] [data-channel="lounge"]');
+      const plain = sidebar.locator('[data-section="channels"] [data-channel="general"]');
+      await parent.scrollIntoViewIfNeeded();
+      // Past the slide of the drawer.
+      await settled(parent);
+      const box = async (of: Locator) => (await of.boundingBox())!;
+      const [item, arrow, menu] = [
+        await box(parent),
+        await box(parent.locator('.sf-channel__chevron')),
+        await box(parent.locator('.sf-channel__menu void-button')),
+      ];
+      for (const [name, part] of Object.entries({ arrow, menu })) {
+        expect(part.width, `${name} width`).toBeGreaterThanOrEqual(43.5);
+        expect(part.height, `${name} height`).toBeGreaterThanOrEqual(item.height - 3);
+        expect(part.x, `${name} inside the row`).toBeGreaterThanOrEqual(item.x - 0.5);
+        expect(part.x + part.width, `${name} inside the row`).toBeLessThanOrEqual(item.x + item.width + 0.5);
+      }
+      await expect(sidebar.locator('.sf-channel__star, .sf-channel__add-sub')).toHaveCount(0);
+      const nameX = async (of: Locator) => (await box(of.locator('.sf-channel__name'))).x;
+      const starredRow = sidebar.locator(`[data-section="starred"] [data-channel="${starred}"]`);
+      for (const other of [plain, starredRow]) expect(Math.abs((await nameX(parent)) - (await nameX(other)))).toBeLessThanOrEqual(1);
+
+      await shoot(page, `touch-${where}`);
+      const arrowButton = parent.locator('.sf-channel__chevron');
+      await arrowButton.tap({ position: { x: 40, y: arrow.height / 2 } });
+      await expect(arrowButton).toHaveAttribute('aria-expanded', 'false');
+      await arrowButton.tap();
+      await expect(arrowButton).toHaveAttribute('aria-expanded', 'true');
+      await parent.locator('.sf-channel__menu void-button').tap();
+      await expect(parent.locator('void-dropdown-menu-item').filter({ hasText: /^Star$/ })).toBeInViewport({ ratio: 1 });
+      await shoot(page, `touch-${where}-menu`);
+    });
+  }
 
   test('a finger scrolls the list', async ({ page, browserName }) => {
     test.skip(browserName !== 'chromium', 'only Chromium can be sent a touch drag');

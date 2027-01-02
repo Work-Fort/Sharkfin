@@ -178,17 +178,17 @@ for (const place of PLACES) {
   }
 }
 
-test('a drag on the star or a header button presses nothing', async ({ page }) => {
+test("a drag on a row's menu or a header button presses nothing", async ({ page }) => {
   const sent = await addLists(page);
   const sidebar = await PLACES[0]!.open(page);
   const row = sidebar.locator('[data-channel="taps-list-40"]');
   await expect(row).toBeVisible();
   await center(row);
-  await dragWithClick(row.locator('.sf-channel__star'), 14);
+  await dragWithClick(row.locator('.sf-channel__menu void-button'), 14);
   await dragWithClick(sidebar.getByRole('button', { name: 'Settings', exact: true }), 14);
   await page.waitForTimeout(400);
   expect(sent).toEqual([]);
-  await expect(page.locator('void-dialog[open]')).toHaveCount(0);
+  await expect(page.locator('void-dialog[open], .sf-channel__menu[open]')).toHaveCount(0);
 });
 
 test('a mouse opens a row while the list still moves', async ({ page }) => {
