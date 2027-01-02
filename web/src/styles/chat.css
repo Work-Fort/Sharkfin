@@ -4587,6 +4587,39 @@ void-compose-input-suggestions > void-option[active] {
   aspect-ratio: 3 / 2;
   object-fit: contain;
 }
+/* The message's other pictures, small, in a row under the question's large one. */
+.sf-question__strip {
+  --sf-thumb: 5.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--void-space-sm);
+}
+@media (max-width: 40rem) {
+  .sf-question__strip {
+    --sf-thumb: 4.5rem;
+  }
+}
+.sf-question__strip .sf-question__picture {
+  flex: none;
+  inline-size: var(--sf-thumb);
+}
+/* One that can't load says so, with Try again. */
+.sf-question__strip .sf-question__picture:has(.sf-media-failed) {
+  flex: 0 1 auto;
+  inline-size: auto;
+}
+.sf-question__strip void-image,
+.sf-question__strip void-image > img {
+  display: block;
+  box-sizing: border-box;
+  inline-size: var(--sf-thumb);
+  max-inline-size: none;
+}
+.sf-question__strip void-image > img {
+  block-size: var(--sf-thumb);
+  aspect-ratio: 1;
+  object-fit: cover;
+}
 
 /* ── Documents ──
    A Markdown, PDF or Word file: one card with the file, View and Download, the buttons in the size and variant of the

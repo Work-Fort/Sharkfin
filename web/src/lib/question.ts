@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Questions in chat (A2UI): read a question message's metadata and build the card's A2UI surface.
 import type {
+  Attachment,
   ChecklistItemState,
   ChecklistUpdate,
   MessageMetadata,
@@ -8,6 +9,7 @@ import type {
   PromptOption,
   PromptResponse,
 } from '@workfort/sharkfin-client';
+import { attachmentKind } from './attachments';
 
 /** The basic catalog Voidable's surface renders (v0.9). */
 export const QUESTION_CATALOG_ID = 'https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json';
@@ -19,6 +21,8 @@ export const QUESTION_OPTIONS_ID = 'options';
 export const OTHER_FIELD_ID = 'other';
 /** The question's own video or picture, between the question and the options. */
 export const PROMPT_MEDIA_ID = 'prompt-media';
+/** The row of the message's other pictures, under the question's own. */
+export const PROMPT_STRIP_ID = 'prompt-strip';
 /** The free text answer's name when the question gives none. */
 export const DEFAULT_OTHER_LABEL = 'Other';
 export const ATTACHMENT_SCHEME = 'sharkfin-attachment:';
@@ -78,18 +82,35 @@ export function optionMediaId(o: PromptOption): string | undefined {
   return o.media || o.image || undefined;
 }
 
+/** A question's own pictures: the large one (or video), and the small ones in a row under it. */
+export interface PromptMedia {
+  primary?: string;
+  strip: string[];
+}
+
 /**
- * Attachment IDs a question shows on its card (the question's own media, the options' pictures and videos), which
- * the message's file list doesn't show again.
+ * The pictures a question shows above its options: its own media, then every other picture of the message that no
+ * option shows. Without media of its own the first of them is the large one, unless the options have pictures: those
+ * are what is compared, so the others stay small. A removed picture, or one without a link, stays in the file list.
  */
-export function questionMediaIds(prompt: Prompt | null): Set<string> {
-  const ids = new Set<string>();
-  if (prompt?.media) ids.add(prompt.media);
-  for (const o of prompt?.options ?? []) {
-    const id = optionMediaId(o);
-    if (id) ids.add(id);
-  }
-  return ids;
+export function promptMedia(prompt: Prompt, attachments: readonly Attachment[] | undefined): PromptMedia {
+  const named = new Set([prompt.media, ...prompt.options.map(optionMediaId)]);
+  const others = (attachments ?? [])
+    .filter((a) => a.url && !a.removal && attachmentKind(a) === 'image' && !named.has(a.id))
+    .map((a) => a.id);
+  if (prompt.media) return { primary: prompt.media, strip: others };
+  if (prompt.options.some(optionMediaId)) return { strip: others };
+  return { primary: others[0], strip: others.slice(1) };
+}
+
+/**
+ * Attachment IDs a question shows on its card (its own media, the message's other pictures, the options' pictures and
+ * videos), which the message's file list doesn't show again.
+ */
+export function questionMediaIds(prompt: Prompt | null, attachments?: readonly Attachment[]): Set<string> {
+  if (!prompt) return new Set();
+  const { primary, strip } = promptMedia(prompt, attachments);
+  return new Set([primary, ...strip, ...prompt.options.map(optionMediaId)].filter((id): id is string => Boolean(id)));
 }
 
 /** @deprecated The same as questionMediaIds: every attachment the card shows. */
@@ -162,14 +183,46 @@ function noteComponents(prompt: Prompt, timestamp: boolean): Component[] {
   return out;
 }
 
+/** The question's large picture or video, and the row of its other pictures. */
+function promptMediaComponents(prompt: Prompt, media: PromptMedia, kindOf?: QuestionMediaKindOf): { components: Component[]; children: string[] } {
+  const components: Component[] = [];
+  const children: string[] = [];
+  const picture = (id: string, attachment: string): Component => ({
+    id,
+    component: 'Image',
+    url: ATTACHMENT_SCHEME + attachment,
+    description: prompt.question,
+  });
+  if (media.primary) {
+    components.push(
+      kindOf?.(media.primary) === 'image'
+        ? picture(PROMPT_MEDIA_ID, media.primary)
+        : { id: PROMPT_MEDIA_ID, component: 'Video', url: ATTACHMENT_SCHEME + media.primary, accessibility: { label: prompt.question } },
+    );
+    children.push(PROMPT_MEDIA_ID);
+  }
+  if (media.strip.length > 0) {
+    const thumbs = media.strip.map((attachment, i) => picture(`${PROMPT_STRIP_ID}-${i}`, attachment));
+    components.push(...thumbs, { id: PROMPT_STRIP_ID, component: 'Row', children: thumbs.map((t) => t.id) });
+    children.push(PROMPT_STRIP_ID);
+  }
+  return { components, children };
+}
+
 /**
  * The card's A2UI messages: one button per option (pick one), checkboxes and Submit (several),
  * and a note field with its Send button under it (other). A picture sits above its option's button,
  * outside it, so looking at it never chooses. A video is a strict v0.9 `Video` (url and accessibility only), which
- * the card draws as a player that opens in the question's gallery; `kindOf` tells videos from pictures.
+ * the card draws as a player that opens in the question's gallery; `kindOf` tells videos from pictures. `media` is
+ * what stands above the options (see `promptMedia`).
  */
-export function buildQuestionSurface(prompt: Prompt, state: QuestionState, kindOf?: QuestionMediaKindOf): unknown[] {
-  if (isChecklist(prompt)) return buildChecklistSurface(prompt, state, kindOf);
+export function buildQuestionSurface(
+  prompt: Prompt,
+  state: QuestionState,
+  kindOf?: QuestionMediaKindOf,
+  media: PromptMedia = promptMedia(prompt, undefined),
+): unknown[] {
+  if (isChecklist(prompt)) return buildChecklistSurface(prompt, state, kindOf, media);
   const multi = prompt.mode === 'multi';
   const components: Component[] = [
     { id: 'root', component: 'Card', child: 'body' },
@@ -180,7 +233,8 @@ export function buildQuestionSurface(prompt: Prompt, state: QuestionState, kindO
     !picture && kindOf?.(attachment) !== 'image'
       ? { id, component: 'Video', url: ATTACHMENT_SCHEME + attachment, accessibility: { label } }
       : { id, component: 'Image', url: ATTACHMENT_SCHEME + attachment, description: label };
-  if (prompt.media) components.push(mediaComponent(PROMPT_MEDIA_ID, prompt.media, prompt.question, false));
+  const shown = promptMediaComponents(prompt, media, kindOf);
+  components.push(...shown.components);
   const optionIds: string[] = [];
   for (const o of prompt.options) {
     const id = o.id!;
@@ -221,7 +275,7 @@ export function buildQuestionSurface(prompt: Prompt, state: QuestionState, kindO
     component: hasMedia ? 'Row' : 'Column',
     children: optionIds,
   });
-  const children = prompt.media ? ['question', PROMPT_MEDIA_ID, QUESTION_OPTIONS_ID] : ['question', QUESTION_OPTIONS_ID];
+  const children = ['question', ...shown.children, QUESTION_OPTIONS_ID];
   if (multi && state.interactive) {
     components.push(
       { id: 'submit-text', component: 'Text', text: 'Submit' },
@@ -364,20 +418,14 @@ export function checklistProgress(prompt: Prompt, checked: ReadonlySet<string>):
  * The checklist card: one CheckBox per item bound to `/items/<id>` (read-only once the checklist is locked; the card
  * disables them), and the notes field with its Send button while it is open.
  */
-function buildChecklistSurface(prompt: Prompt, state: QuestionState, kindOf?: QuestionMediaKindOf): unknown[] {
+function buildChecklistSurface(prompt: Prompt, state: QuestionState, kindOf: QuestionMediaKindOf | undefined, media: PromptMedia): unknown[] {
   const components: Component[] = [
     { id: 'root', component: 'Card', child: 'body' },
     { id: 'question', component: 'Text', text: prompt.question, variant: 'body' },
   ];
-  const children = ['question'];
-  if (prompt.media) {
-    components.push(
-      kindOf?.(prompt.media) === 'image'
-        ? { id: PROMPT_MEDIA_ID, component: 'Image', url: ATTACHMENT_SCHEME + prompt.media, description: prompt.question }
-        : { id: PROMPT_MEDIA_ID, component: 'Video', url: ATTACHMENT_SCHEME + prompt.media, accessibility: { label: prompt.question } },
-    );
-    children.push(PROMPT_MEDIA_ID);
-  }
+  const shown = promptMediaComponents(prompt, media, kindOf);
+  components.push(...shown.components);
+  const children = ['question', ...shown.children];
   const items: Record<string, boolean> = {};
   const itemIds: string[] = [];
   for (const o of prompt.options) {

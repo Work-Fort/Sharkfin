@@ -309,9 +309,9 @@ export function Message(props: MessageProps) {
   // A card that can't be shown falls back to its text, so its files are listed as ordinary attachments.
   const [agentCardFailed, setAgentCardFailed] = createSignal(false);
   const questionMedia = createMemo(
-    () => new Set([...questionMediaIds(question()), ...(agentCardFailed() ? [] : agentCardMediaIds(agentCard()))]),
+    () => new Set([...questionMediaIds(question(), props.attachments), ...(agentCardFailed() ? [] : agentCardMediaIds(agentCard()))]),
   );
-  /** Files outside the question's pictures and videos (those sit in the card). */
+  /** Files outside the question's card, which shows every picture of its message. */
   const listedFiles = createMemo(() => (design() ? [] : (props.attachments ?? [])).filter((a) => !questionMedia().has(a.id)));
   const hasFiles = () => listedFiles().length > 0;
   const hasText = () => props.body.trim() !== '' || !hasFiles();

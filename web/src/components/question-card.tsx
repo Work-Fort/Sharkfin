@@ -19,6 +19,7 @@ import {
   TIMESTAMP_ACTION,
   otherLabel,
   PROMPT_MEDIA_ID,
+  PROMPT_STRIP_ID,
   QUESTION_OPTIONS_ID,
   QUESTION_SURFACE_ID,
   CHECKLIST_ITEM_PREFIX,
@@ -32,10 +33,11 @@ import {
   describeChecklistLock,
   isChecklist,
   optionMediaId,
+  promptMedia,
   type AnswerOutcome,
   type QuestionMediaKind,
 } from '../lib/question';
-import { QuestionImage, QuestionVideo, createQuestionGallery, type CaptionFold, type RefreshLink, type ViewerSender } from './attachments';
+import { MessageAttachments, QuestionImage, QuestionVideo, createQuestionGallery, type CaptionFold, type RefreshLink, type ViewerSender } from './attachments';
 import { inertRichText } from './inert-rich-text';
 import { InlineNodes, MarkdownContent, type RenderCode, type RenderText } from './markdown-content';
 
@@ -201,9 +203,11 @@ export function QuestionCard(props: QuestionCardProps) {
     const a = props.attachments?.find((x) => x.id === id);
     return a ? (attachmentKind(a) === 'image' ? 'image' : 'video') : undefined;
   };
+  // What stands above the options: the large picture or video, and the message's other pictures in a row under it.
+  const media = createMemo(() => promptMedia(props.prompt, props.attachments));
   // One viewer for all of them, in the card's order: Next from the first shows the second in the first one's dialog.
   const mediaIds = createMemo(() =>
-    [props.prompt.media, ...props.prompt.options.map(optionMediaId)].filter(
+    [media().primary, ...media().strip, ...props.prompt.options.map(optionMediaId)].filter(
       (id): id is string => Boolean(id && props.attachments?.some((a) => a.id === id && !a.removal)),
     ),
   );
@@ -216,7 +220,7 @@ export function QuestionCard(props: QuestionCardProps) {
     limit().over
       ? `The note is ${-limit().left} bytes over the ${MAX_NOTE_BYTES} byte limit. Shorten it to send; the text is kept.`
       : `${limit().left} bytes left in the note.`;
-  const payload = createMemo(() => buildQuestionSurface(props.prompt, { interactive: interactive(), chosen: chosen(), timestamp: hasNote() && videoIds().length > 0 }, kindOf), {
+  const payload = createMemo(() => buildQuestionSurface(props.prompt, { interactive: interactive(), chosen: chosen(), timestamp: hasNote() && videoIds().length > 0 }, kindOf, media()), {
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
 
@@ -252,7 +256,8 @@ export function QuestionCard(props: QuestionCardProps) {
   function galleryOption(attachmentId: string): PromptOption | undefined {
     const own = props.prompt.options.find((o) => optionMediaId(o) === attachmentId);
     if (own) return own;
-    return attachmentId === props.prompt.media && props.prompt.options.length === 1 ? props.prompt.options[0] : undefined;
+    const ofQuestion = attachmentId === media().primary || media().strip.includes(attachmentId);
+    return ofQuestion && props.prompt.options.length === 1 ? props.prompt.options[0] : undefined;
   }
 
   /** A one-tap answer before it is sent, with Undo and Send now: below the card, and in the gallery. */
@@ -637,15 +642,17 @@ export function QuestionCard(props: QuestionCardProps) {
             }
             return mod.defaultRenderers.Video(node as never, ctx as never, depth);
           },
-          // Picture options in shared grid tracks, so their columns line up across rows (#voidable#506);
+          // The message's other pictures: a row of small ones. Picture options in shared grid tracks, so their columns line up across rows (#voidable#506);
           // every other row (Other and its Send button) as the surface draws it.
           Row: (node: { componentId: string }, ctx: { renderNode: (n: unknown, depth?: number) => unknown }, depth: number) => {
-            if (node.componentId !== QUESTION_OPTIONS_ID) return mod.defaultRenderers.Row(node as never, ctx as never, depth);
+            const strip = node.componentId === PROMPT_STRIP_ID;
+            if (!strip && node.componentId !== QUESTION_OPTIONS_ID) return mod.defaultRenderers.Row(node as never, ctx as never, depth);
             const children = mod.unwrapValue<unknown[]>(mod.readProps(node as never).children);
             const nodes = Array.isArray(children) ? children.filter(isChildNode) : [];
-            return html`<void-card-grid class="sf-question__options">
-              ${nodes.map((child) => keyed(child.id, ctx.renderNode(child, depth + 1)))}
-            </void-card-grid>`;
+            const cells = nodes.map((child) => keyed(child.id, ctx.renderNode(child, depth + 1)));
+            return strip
+              ? html`<div class="sf-question__strip">${cells}</div>`
+              : html`<void-card-grid class="sf-question__options">${cells}</void-card-grid>`;
           },
           // The surface's only TextField is the note.
           TextField: mod.noteField,
@@ -1016,6 +1023,7 @@ export function QuestionCard(props: QuestionCardProps) {
     });
   }
 
+  const fallbackFiles = () => (props.attachments ?? []).filter((a) => mediaIds().includes(a.id));
   const forText = () => (props.prompt.for?.length ? props.prompt.for.map((u) => `@${u}`).join(', ') : 'any person');
 
   return (
@@ -1027,7 +1035,7 @@ export function QuestionCard(props: QuestionCardProps) {
           'sf-question--locked': Boolean(response()),
           'sf-question--readonly': !allowed(),
           'sf-question--pictures': props.prompt.options.some((o) => optionMediaId(o)),
-          'sf-question--media': Boolean(props.prompt.media),
+          'sf-question--media': Boolean(media().primary),
           'sf-question--checklist': checklist(),
         },
       ]}
@@ -1035,6 +1043,10 @@ export function QuestionCard(props: QuestionCardProps) {
       aria-busy={sending() ? 'true' : undefined}
     >
       <Show when={!ready() || failed()}>{props.fallback}</Show>
+      {/* The message's file list leaves the card's files out: without the card they are listed here. */}
+      <Show when={failed() && fallbackFiles().length > 0}>
+        <MessageAttachments attachments={fallbackFiles()} group={props.group} refreshLink={props.refreshLink} sender={props.sender} />
+      </Show>
       <div ref={host} class="sf-question__surface" hidden={!ready() || failed()} role="group" aria-label={`${checklist() ? 'Checklist' : 'Question'}: ${props.prompt.question}`} />
       <Show when={waiting() && !response()}>
         <WaitingAnswer />

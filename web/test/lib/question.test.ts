@@ -181,6 +181,20 @@ describe('questions with videos', () => {
     expect([...questionImageIds(gallery)].sort()).toEqual(['att_a', 'att_b', 'att_c']);
   });
 
+  it("lists the message's other pictures, but no other files, removed pictures or ones without a link", () => {
+    const file = (id: string, more: object = {}) => ({ id, filename: id, contentType: 'image/png', sizeBytes: 1, inline: true, url: `/${id}`, ...more }) as never;
+    const files = [
+      file('att_cut', { contentType: 'video/webm' }),
+      file('one'),
+      file('pdf', { contentType: 'application/pdf', inline: false }),
+      file('gone', { removal: {} }),
+      file('unlinked', { url: undefined }),
+      file('two'),
+    ];
+    expect([...questionMediaIds(review, files)]).toEqual(['att_cut', 'one', 'two']);
+    expect([...questionMediaIds(null, files)]).toEqual([]);
+  });
+
   it('prompt-level video between the question and the options, strict Video props only', () => {
     const c = comps(buildQuestionSurface(review, { interactive: true, chosen: new Set() }, kinds));
     const video = c.find((x) => x.id === 'prompt-media')!;
