@@ -85,7 +85,9 @@ describe('DecisionsPage', () => {
   });
 
   it('switches tabs; only people with channels have that of their channels', () => {
-    const tabs = (c: HTMLElement) => [...c.querySelectorAll('void-tabs-trigger')].map((t) => t.textContent);
+    // Without the short names for phones, which screen readers skip.
+    const tabs = (c: HTMLElement) =>
+      [...c.querySelectorAll('void-tabs-trigger')].map((t) => (t.querySelector('span:not([aria-hidden])') ?? t).textContent);
     const { container, store } = show();
     expect(tabs(container)).toEqual(['For you', 'Open in your channels', 'Sent by you']);
     container.querySelector('void-tabs')!.dispatchEvent(new CustomEvent('void-change', { detail: { value: 'untargeted' } }));

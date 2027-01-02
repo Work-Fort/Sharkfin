@@ -404,6 +404,61 @@ for (const host of ['standalone', 'scope'] as const) {
   });
 }
 
+for (const host of ['standalone', 'scope'] as const) {
+  test(`has large tabs, with short names that fit on a phone (${host})`, async ({ page }) => {
+    await closeAll();
+    const channel = `tabs-${host}-${Date.now().toString(36)}`;
+    await request('channel_create', { name: channel, public: true }, me());
+    await request('channel_join', { channel }, asker());
+    await request('ask', { channel, question: 'Anyone?', options: [{ label: 'Yes' }, { label: 'No' }] }, asker());
+    if (host === 'scope') {
+      await openScopeHost(page, { token: me(), channel });
+    } else {
+      await page.setExtraHTTPHeaders({ Authorization: `Bearer ${me()}` });
+      await page.goto(`http://${getConfig().daemonAddr}/?channel=${channel}`);
+    }
+    const look = (tab: Element) => [getComputedStyle(tab).fontSize, tab.getBoundingClientRect().height];
+    const sidebarTab = await page.locator('.sf-sidebar__tabs void-tabs-trigger:visible').first().evaluate(look);
+    await entry(page).click();
+    const tabs = page.locator('.sf-decisions void-tabs-trigger');
+    const list = page.locator('.sf-decisions void-tabs-list');
+    const full = ['For you', 'Open in your channels', 'Sent by you'];
+    const short = ['For you', 'Channels', 'Sent'];
+    // The names change at 768px.
+    for (const [width, names] of [[1280, full], [768, full], [767, short], [390, short], [320, short]] as const) {
+      await page.setViewportSize({ width, height: 780 });
+      // What is seen: a label hidden from view only is 1px wide.
+      const seen = () => tabs.evaluateAll((all) => all.map((tab) => {
+        const spans = [...tab.querySelectorAll('span')];
+        return spans.length ? spans.filter((s) => s.getBoundingClientRect().width > 1).map((s) => s.textContent).join('|') : tab.textContent;
+      }));
+      await expect.poll(seen).toEqual(names);
+      for (const name of full) await expect(list.getByRole('tab', { name, exact: true })).toHaveCount(1);
+      expect(await list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      // Even shares of the whole row on a phone; on a desktop each is as wide as its name.
+      const widths = await tabs.evaluateAll((all) => all.map((tab) => tab.getBoundingClientRect().width));
+      const row = (await list.boundingBox())!.width;
+      if (names === short) {
+        for (const w of widths) expect(Math.abs(w - row / 3)).toBeLessThan(1);
+        // No label is wider than its tab.
+        expect(await tabs.evaluateAll((all) => all.every((tab) => tab.scrollWidth <= tab.clientWidth))).toBe(true);
+      } else {
+        expect(widths[1]).toBeGreaterThan(widths[0] + 20);
+        expect(widths.reduce((a, b) => a + b)).toBeLessThan(row - 20);
+      }
+      for (const tab of await tabs.all()) {
+        // The same size as the sidebar's, so also one line high.
+        expect(await tab.evaluate(look)).toEqual(sidebarTab);
+        await tab.click();
+        await expect(tab).toHaveAttribute('active', '');
+        await expect(tab).toBeInViewport({ ratio: 1 });
+      }
+    }
+    await closeAll();
+    await page.waitForLoadState('networkidle');
+  });
+}
+
 async function upload(channel: string, f: TestFile): Promise<string> {
   const res = await fetch(`http://${getConfig().daemonAddr}/api/v1/channels/${channel}/attachments?filename=${encodeURIComponent(f.name)}`, {
     method: 'POST',
