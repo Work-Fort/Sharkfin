@@ -359,52 +359,38 @@ export function Message(props: MessageProps) {
     isOpen: Accessor<boolean>,
     setOpen: (open: boolean) => void,
     align: 'start' | 'end',
-    triggerClass: string | undefined,
-    triggerContent: JSX.Element,
-  ) => {
-    const trigger = (
-      <void-button
-        class={triggerClass}
-        size="sm"
-        variant="ghost"
-        aria-label="Add reaction"
-        title="Add reaction"
+    trigger: JSX.Element,
+  ) => (
+    <Show when={interactive()} fallback={trigger}>
+      <void-popover
+        class="sf-msg__react-popover"
+        side="top"
+        align={align}
+        close-on-select
+        ref={voidEvents('void-popover', {
+          'void-open': (e) => {
+            setOpen(true);
+            focusEmojiSearch(e.currentTarget as HTMLElement);
+          },
+          'void-close': () => setOpen(false),
+        })}
       >
-        {triggerContent}
-      </void-button>
-    );
-    return (
-      <Show when={interactive()} fallback={trigger}>
-        <void-popover
-          class="sf-msg__react-popover"
-          side="top"
-          align={align}
-          close-on-select
-          ref={voidEvents('void-popover', {
-            'void-open': (e) => {
-              setOpen(true);
-              focusEmojiSearch(e.currentTarget as HTMLElement);
-            },
-            'void-close': () => setOpen(false),
-          })}
-        >
-          <void-popover-trigger>{trigger}</void-popover-trigger>
-          <void-popover-content>
-            <Show when={isOpen()}>
-              <EmojiPicker
-                size="sm"
-                quick={QUICK_REACTIONS}
-                customMedia={props.customMedia}
-                onSelect={(picked) => {
-                  if (props.messageId != null) props.onToggleReaction?.(props.messageId, pickedSelector(picked));
-                }}
-              />
-            </Show>
-          </void-popover-content>
-        </void-popover>
-      </Show>
-    );
-  };
+        <void-popover-trigger>{trigger}</void-popover-trigger>
+        <void-popover-content>
+          <Show when={isOpen()}>
+            <EmojiPicker
+              size="sm"
+              quick={QUICK_REACTIONS}
+              customMedia={props.customMedia}
+              onSelect={(picked) => {
+                if (props.messageId != null) props.onToggleReaction?.(props.messageId, pickedSelector(picked));
+              }}
+            />
+          </Show>
+        </void-popover-content>
+      </void-popover>
+    </Show>
+  );
   const isSelfMentioned = createMemo(() => {
     const me = props.currentUsername;
     if (!me || props.from === me) return false;
@@ -804,7 +790,22 @@ export function Message(props: MessageProps) {
               }}
             </For>
             <Show when={canInteractReactions()}>
-              {renderReactionPicker(barPickerOpen, setBarPickerOpen, 'start', 'sf-msg__react-add', '+')}
+              {renderReactionPicker(
+                barPickerOpen,
+                setBarPickerOpen,
+                'start',
+                <button type="button" class="sf-msg__react-add" aria-label="Add reaction" title="Add reaction">
+                  {/* Tabler "mood-plus" */}
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M20.985 12.528a9 9 0 1 0 -8.45 8.456" />
+                    <path d="M16 19h6" />
+                    <path d="M19 16v6" />
+                    <path d="M9 10h.01" />
+                    <path d="M15 10h.01" />
+                    <path d="M9.5 15c.658 .64 1.56 1 2.5 1s1.842 -.36 2.5 -1" />
+                  </svg>
+                </button>,
+              )}
             </Show>
           </void-reaction-bar>
         </Show>
@@ -817,13 +818,14 @@ export function Message(props: MessageProps) {
                 actionPickerOpen,
                 setActionPickerOpen,
                 'end',
-                undefined,
-                <svg class="sf-msg__react-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <circle cx="8" cy="8" r="6.25" />
-                  <circle cx="5.8" cy="6.6" r="0.65" fill="currentColor" stroke="none" />
-                  <circle cx="10.2" cy="6.6" r="0.65" fill="currentColor" stroke="none" />
-                  <path d="M5.4 9.7c.65 1 1.55 1.55 2.6 1.55s1.95-.55 2.6-1.55" />
-                </svg>,
+                <void-button size="sm" variant="ghost" aria-label="Add reaction" title="Add reaction">
+                  <svg class="sf-msg__react-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="8" cy="8" r="6.25" />
+                    <circle cx="5.8" cy="6.6" r="0.65" fill="currentColor" stroke="none" />
+                    <circle cx="10.2" cy="6.6" r="0.65" fill="currentColor" stroke="none" />
+                    <path d="M5.4 9.7c.65 1 1.55 1.55 2.6 1.55s1.95-.55 2.6-1.55" />
+                  </svg>
+                </void-button>,
               )}
             </Show>
             <Show when={hasText()}>

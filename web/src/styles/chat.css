@@ -2272,6 +2272,34 @@ void-drawer .sf-sidebar__order-error {
 .sf-msg__reactions {
   margin-top: var(--void-space-xs);
 }
+/* The same pill as the small void-reactions beside it: keep in step with Voidable's reaction.css. */
+.sf-msg__react-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: var(--void-control-height-sm);
+  margin: 0;
+  padding: 0 var(--void-control-padding-sm);
+  border: var(--void-control-border-width) solid var(--void-control-border);
+  border-radius: var(--void-radius-full);
+  background: var(--void-color-control-fill);
+  color: var(--void-color-text-secondary);
+  cursor: pointer;
+  transition: background var(--void-duration-fast) var(--void-ease-in-out);
+}
+.sf-msg__react-add:hover {
+  background: color-mix(in srgb, var(--void-color-accent) 22%, transparent);
+}
+.sf-msg__react-add:focus-visible {
+  outline: var(--void-focus-ring-width) solid var(--void-focus-ring-color);
+  outline-offset: var(--void-focus-ring-offset);
+}
+.sf-msg__react-add svg {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
 .sf-msg__unreadable {
   margin-top: var(--void-space-xs);
   font-size: var(--void-text-xs);
@@ -5339,8 +5367,7 @@ void-compose-input-suggestions > void-option[active] {
 
 /* Thumb-sized reactions wherever there is a touch screen (#sharkfin#2003, #workfort-design#341): (any-pointer: coarse)
    also covers a touch laptop used with a mouse. Not a width breakpoint: a narrow desktop window without a touch screen
-   keeps the compact ones. Every size has a rem fallback for an older host theme without the token, and
-   min-height/min-width are set directly as well as through --void-button-height, which an older Voidable doesn't read.
+   keeps the compact ones. The height has a rem fallback for an older host theme without the token.
    The message action bar has no sizes here: Voidable grows its buttons' tap area without drawing them bigger. */
 @media (any-pointer: coarse) {
   .sf-msg__reactions {
@@ -5353,9 +5380,18 @@ void-compose-input-suggestions > void-option[active] {
   .sf-msg__reactions .sf-msg__react-add {
     min-height: var(--void-control-height, 2.25rem);
   }
-  .sf-msg__reactions .sf-msg__react-add {
-    --void-button-height: var(--void-control-height, 2.25rem);
-    min-width: var(--void-control-height, 2.25rem);
+  /* The tap area Voidable gives a reaction in a bar, under the controls beside it. */
+  .sf-msg__react-add {
+    position: relative;
+  }
+  .sf-msg__react-add::before {
+    content: '';
+    position: absolute;
+    z-index: -2;
+    inset: 50% auto auto 50%;
+    translate: -50% -50%;
+    min-inline-size: var(--void-hit-target);
+    min-block-size: var(--void-hit-target);
   }
 }
 
